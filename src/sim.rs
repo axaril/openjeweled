@@ -148,7 +148,10 @@ pub enum Event {
     /// The swap made no match, and the gems are going back.
     SwapRejected,
     /// A move and all its cascades have finished.
-    MoveFinished { move_id: MoveId, points: u32 },
+    MoveFinished {
+        move_id: MoveId,
+        points: u32,
+    },
     /// There were no moves left, so the board was recoloured.
     Shuffled,
 }
@@ -212,8 +215,10 @@ impl Sim {
                 for col in 0..SIZE {
                     colors[row][col] = loop {
                         let c = self.rng.color();
-                        let across = col >= 2 && colors[row][col - 1] == c && colors[row][col - 2] == c;
-                        let down = row >= 2 && colors[row - 1][col] == c && colors[row - 2][col] == c;
+                        let across =
+                            col >= 2 && colors[row][col - 1] == c && colors[row][col - 2] == c;
+                        let down =
+                            row >= 2 && colors[row - 1][col] == c && colors[row - 2][col] == c;
                         if !across && !down {
                             break c;
                         }
@@ -401,7 +406,9 @@ impl Sim {
                 let Cell::Empty(hole) = self.cells[row][col] else {
                     continue;
                 };
-                let above = (0..row).rev().find(|&r| self.gem(Pos::new(r, col)).is_some());
+                let above = (0..row)
+                    .rev()
+                    .find(|&r| self.gem(Pos::new(r, col)).is_some());
                 let Some(above) = above else { break };
                 let Cell::Gem(mut gem) = self.cells[above][col] else {
                     continue;
@@ -616,7 +623,9 @@ fn moves_in(colors: &Colors) -> Vec<Swap> {
     let mut colors = *colors;
     for a in positions() {
         for (row, col) in [(0, 1), (1, 0)] {
-            let Some(b) = a.offset(row, col) else { continue };
+            let Some(b) = a.offset(row, col) else {
+                continue;
+            };
             let (ca, cb) = (colors[a.row][a.col], colors[b.row][b.col]);
             if ca.is_none() || cb.is_none() || ca == cb {
                 continue;
@@ -781,7 +790,10 @@ pub(crate) mod tests {
         assert!(sim.swap(swap((6, 2), (7, 2))));
         let events = settle(&mut sim);
         let first = matches(&events)[0];
-        assert_eq!(first.cells, [(7, 0), (7, 1), (7, 2)].map(|(r, c)| Pos::new(r, c)));
+        assert_eq!(
+            first.cells,
+            [(7, 0), (7, 1), (7, 2)].map(|(r, c)| Pos::new(r, c))
+        );
         assert_eq!(first.origin, Pos::new(7, 2));
         assert_eq!((first.points, first.special), (50, None));
         assert_eq!(sim.gems().count(), SIZE * SIZE);
@@ -826,7 +838,10 @@ pub(crate) mod tests {
             classify(&list)
         };
         assert_eq!(cells(&[(0, 0), (0, 1), (0, 2)]), None);
-        assert_eq!(cells(&[(0, 0), (0, 1), (0, 2), (0, 3)]), Some(SpecialKind::Flame));
+        assert_eq!(
+            cells(&[(0, 0), (0, 1), (0, 2), (0, 3)]),
+            Some(SpecialKind::Flame)
+        );
         assert_eq!(
             cells(&[(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)]),
             Some(SpecialKind::Star)

@@ -179,8 +179,14 @@ mod tests {
         }
         for threshold in [200, 300, 400, 500, 600, 800, 1000] {
             let n = points.iter().filter(|&&p| p >= threshold).count();
-            println!("{threshold}+: 1 in {:.0} moves", points.len() as f64 / n as f64);
+            println!(
+                "{threshold}+: 1 in {:.0} moves",
+                points.len() as f64 / n as f64
+            );
         }
-        println!("average {}", points.iter().sum::<u32>() / points.len() as u32);
+        println!(
+            "average {}",
+            points.iter().sum::<u32>() / points.len() as u32
+        );
     }
 }

@@ -38,6 +38,12 @@ strip = true
 # Used for the web build: size matters more than speed.
 [profile.wasm-release]
 inherits = "release"
+# wasm-bindgen needs the target_features section that stripping removes.
+strip = false
 opt-level = "s"
 lto = "thin"
 codegen-units = 1
+
+[lints.clippy]
+# Bevy queries trip this constantly.
+type_complexity = "allow"
