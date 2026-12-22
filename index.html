@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+    <title>Begilded</title>
+    <link data-trunk rel="rust" data-cargo-profile-release="wasm-release" data-wasm-opt="0" />
+    <!-- Only the art the game loads; the whole assets folder is over 200 MB. -->
+    <link data-trunk rel="copy-file" href="assets/art/complete_backgrounds/snowy_cliffs_castle.png" data-target-path="assets/art/complete_backgrounds" />
+    <link data-trunk rel="copy-dir" href="assets/art/ui/in_game" data-target-path="assets/art/ui/in_game" />
+    <link data-trunk rel="copy-dir" href="assets/art/ui/zen_necklace" data-target-path="assets/art/ui/zen_necklace" />
+    <link data-trunk rel="copy-dir" href="assets/art/ui/compliments" data-target-path="assets/art/ui/compliments" />
+    <link data-trunk rel="copy-dir" href="assets/art/ui/dialog" data-target-path="assets/art/ui/dialog" />
+    <link data-trunk rel="copy-file" href="assets/art/ui/selector.png" data-target-path="assets/art/ui" />
+    <link data-trunk rel="copy-file" href="assets/art/ui/hintarrow.png" data-target-path="assets/art/ui" />
+    <link data-trunk rel="copy-file" href="assets/art/ui/replay.png" data-target-path="assets/art/ui" />
+    <link data-trunk rel="copy-file" href="assets/gems/special/sheets/gems_shadowed.png" data-target-path="assets/gems/special/sheets" />
+    <link data-trunk rel="copy-file" href="assets/gems/special/sheets/gem_shards.png" data-target-path="assets/gems/special/sheets" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas { display: block; touch-action: none; outline: none; }
+    </style>
+  </head>
+  <body></body>
+</html>
