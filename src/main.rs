@@ -4,6 +4,8 @@
 )]
 
 mod board;
+#[cfg(not(target_arch = "wasm32"))]
+mod demo;
 mod effects;
 mod game;
 mod input;
@@ -58,5 +60,7 @@ fn main() {
         effects::plugin,
         ui::plugin,
     ));
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(demo::plugin);
     app.run();
 }
