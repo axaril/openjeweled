@@ -27,8 +27,6 @@ pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
 /// The first of the buttons of debug mode, to the right of the board. The others are below.
 pub const DEBUG: Vec2 = Vec2::new(1815.0, 420.0);
 pub const DEBUG_SPACING: f32 = 80.0;
-/// The sign shown during a replay.
-const BADGE_Y: f32 = 100.0;
 const HINT_RADIUS: f32 = 93.0;
 const MENU_RADIUS: f32 = 52.0;
 
@@ -93,10 +91,6 @@ struct ScoreText {
 #[derive(Component)]
 struct LevelText;
 
-/// The blinking sign over a replay.
-#[derive(Component)]
-struct ReplayBadge;
-
 pub fn plugin(app: &mut App) {
     app.add_plugins((score::plugin, console::plugin, pill::plugin))
         .add_systems(
@@ -110,9 +104,7 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (show_and_hide, update_score, blink_badge)
-                .chain()
-                .in_set(Frame::Draw),
+            (show_and_hide, update_score).chain().in_set(Frame::Draw),
         );
 }
 
@@ -174,7 +166,7 @@ fn round_button(action: Action, center: Vec2, size: Vec2) -> Button {
 }
 
 /// The button that offers a replay, and what is shown during one.
-fn spawn_replay_controls(mut commands: Commands, assets: Res<AssetServer>) {
+fn spawn_replay_controls(mut commands: Commands) {
     spawn_labelled(
         &mut commands,
         Shown::ReplayOffered,
@@ -184,22 +176,11 @@ fn spawn_replay_controls(mut commands: Commands, assets: Res<AssetServer>) {
         Vec2::new(260.0, 56.0),
     );
 
-    // Dark strips behind the badge and the text.
-    for (y, size) in [
-        (BADGE_Y, Vec2::new(380.0, 74.0)),
-        (REPLAY.y, Vec2::new(280.0, 46.0)),
-    ] {
-        commands.spawn((
-            Shown::Replaying,
-            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.7), size),
-            at(BOARD_MIDDLE, y, z::POPUPS + 1.5),
-        ));
-    }
+    // A dark strip behind the text.
     commands.spawn((
         Shown::Replaying,
-        ReplayBadge,
-        Sprite::from_image(assets.load("art/ui/replay.png")),
-        at(BOARD_MIDDLE, BADGE_Y, z::POPUPS + 2.0),
+        Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.7), Vec2::new(280.0, 46.0)),
+        at(REPLAY.x, REPLAY.y, z::POPUPS + 1.5),
     ));
     commands.spawn((
         Shown::Replaying,
@@ -353,11 +334,6 @@ fn with_commas(n: u32) -> String {
         out.push(digit);
     }
     out
-}
-
-fn blink_badge(time: Res<Time>, mut badge: Single<&mut Sprite, With<ReplayBadge>>) {
-    let alpha = 0.8 + 0.2 * (time.elapsed_secs() * 5.0).sin();
-    badge.color.set_alpha(alpha);
 }
 
 #[cfg(test)]

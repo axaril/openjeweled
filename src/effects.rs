@@ -32,11 +32,11 @@ use warp::Warp;
 
 /// Points a move needs for each compliment, best first.
 const COMPLIMENTS: [(u32, &str); 5] = [
-    (1200, "unbelievable"),
-    (900, "extraordinary"),
-    (650, "spectacular"),
-    (450, "awesome"),
-    (AWESOME_POINTS, "excellent"),
+    (1200, "Unbelievable!"),
+    (900, "Extraordinary!"),
+    (650, "Spectacular!"),
+    (450, "Awesome!"),
+    (AWESOME_POINTS, "Excellent!"),
 ];
 
 /// Size of a shard, compared with the piece of the gem it is cut from.
@@ -66,7 +66,6 @@ struct EffectArt {
     ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
     charge: (Handle<Mesh>, Handle<ChargeMaterial>),
     strike: (Handle<Mesh>, Handle<StrikeMaterial>),
-    compliments: Vec<(u32, Handle<Image>)>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -88,7 +87,6 @@ pub fn plugin(app: &mut App) {
 
 fn load(
     mut commands: Commands,
-    assets: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GemMaterial>>,
     mut blasts: ResMut<Assets<BlastMaterial>>,
@@ -105,15 +103,6 @@ fn load(
             meshes.add(strike::quad()),
             strikes.add(StrikeMaterial::new()),
         ),
-        compliments: COMPLIMENTS
-            .iter()
-            .map(|(points, name)| {
-                (
-                    *points,
-                    assets.load(format!("art/ui/compliments/{name}.png")),
-                )
-            })
-            .collect(),
     });
 }
 
@@ -143,7 +132,7 @@ fn spawn(
         match event {
             Event::Matched(m) => show_match(&mut commands, &art, &mut counter, m),
             Event::Exploded(e) => show_explosion(&mut commands, &art, &mut counter, e),
-            Event::MoveFinished { points, .. } => show_compliment(&mut commands, &art, *points),
+            Event::MoveFinished { points, .. } => show_compliment(&mut commands, *points),
             Event::Shuffled => announce_shuffle(&mut commands),
             Event::SwapRejected => {}
         }
@@ -197,20 +186,21 @@ fn show_explosion(
     }
 }
 
-fn show_compliment(commands: &mut Commands, art: &EffectArt, points: u32) {
-    let earned = art.compliments.iter().find(|(least, _)| points >= *least);
-    if let Some((_, image)) = earned {
-        commands.spawn((
-            Sprite::from_image(image.clone()),
-            announcement_place(),
-            Fading::new(1.8).popping(),
-        ));
+fn show_compliment(commands: &mut Commands, points: u32) {
+    let earned = COMPLIMENTS.iter().find(|(least, _)| points >= *least);
+    if let Some((_, compliment)) = earned {
+        announce(commands, compliment, 1.8);
     }
 }
 
 fn announce_shuffle(commands: &mut Commands) {
+    announce(commands, "No more moves\nNew gems!", 2.5);
+}
+
+/// Show text over the middle of the board. `life` is in seconds.
+fn announce(commands: &mut Commands, text: &str, life: f32) {
     commands.spawn((
-        Text2d::new("No more moves\nNew gems!"),
+        Text2d::new(text),
         TextFont {
             font_size: FontSize::Px(80.0),
             ..default()
@@ -221,7 +211,7 @@ fn announce_shuffle(commands: &mut Commands) {
             color: Color::BLACK,
         },
         announcement_place(),
-        Fading::new(2.5).popping(),
+        Fading::new(life).popping(),
     ));
 }
 

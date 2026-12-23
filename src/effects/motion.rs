@@ -121,15 +121,11 @@ fn play(mut effects: Query<(&Fading, &Bursting, &mut MeshTag)>) {
     }
 }
 
-/// Fades pictures and text. The shaders fade the rest by its tag.
+/// Fades text. The shaders fade the rest by its tag.
 fn fade(
-    mut sprites: Query<(&Fading, &mut Sprite)>,
     mut texts: Query<(&Fading, &mut TextColor)>,
     mut shadows: Query<(&Fading, &mut Text2dShadow)>,
 ) {
-    for (fading, mut sprite) in &mut sprites {
-        sprite.color.set_alpha(fading.alpha());
-    }
     for (fading, mut text) in &mut texts {
         text.0.set_alpha(fading.alpha());
     }
