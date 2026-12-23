@@ -19,7 +19,7 @@ use bevy::{
 
 /// The most explosions that bend the picture at a time. Must match the constant in
 /// `warp.wesl`.
-const MAX_WAVES: usize = 8;
+const MAX_WAVES: usize = 24;
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "warp.wesl");
@@ -31,7 +31,7 @@ pub fn plugin(app: &mut App) {
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default, PartialEq, Debug)]
 #[extract_app(RenderApp)]
 pub struct Warp {
-    /// The middle in the picture (from 0 to 1, y down), and the progress from 0 to 1.
+    /// The middle in the picture (from 0 to 1, y down), the progress from 0 to 1, and the size.
     waves: [Vec4; MAX_WAVES],
     /// Size of the picture in cells.
     size: Vec2,
@@ -42,15 +42,15 @@ pub struct Warp {
 
 impl Warp {
     /// `view` is the part of the world that is seen. The explosions are given as a place in
-    /// the world and a progress. Any beyond [`MAX_WAVES`] are left out.
-    pub fn new(view: Rect, explosions: impl Iterator<Item = (Vec2, f32)>) -> Self {
+    /// the world, a progress and a size, which is 1 for a flame gem. Any beyond [`MAX_WAVES`] are left out.
+    pub fn new(view: Rect, explosions: impl Iterator<Item = (Vec2, f32, f32)>) -> Self {
         let mut warp = Self {
             size: view.size() / CELL,
             ..default()
         };
-        for (slot, (middle, progress)) in warp.waves.iter_mut().zip(explosions) {
+        for (slot, (middle, progress, size)) in warp.waves.iter_mut().zip(explosions) {
             let p = (middle - view.min) / view.size();
-            *slot = Vec4::new(p.x, 1.0 - p.y, progress, 0.0);
+            *slot = Vec4::new(p.x, 1.0 - p.y, progress, size);
             warp.count += 1;
         }
         warp
@@ -84,12 +84,15 @@ mod tests {
     #[test]
     fn waves_are_placed_in_the_picture() {
         let view = Rect::new(-CELL, -CELL, CELL * 3.0, CELL);
-        let warp = Warp::new(view, [(Vec2::new(0.0, CELL / 2.0), 0.3)].into_iter());
+        let warp = Warp::new(view, [(Vec2::new(0.0, CELL / 2.0), 0.3, 0.6)].into_iter());
         assert_eq!(warp.size, Vec2::new(4.0, 2.0));
-        assert_eq!(warp.waves[0], Vec4::new(0.25, 0.25, 0.3, 0.0));
+        assert_eq!(warp.waves[0], Vec4::new(0.25, 0.25, 0.3, 0.6));
         assert!(!warp.is_idle() && Warp::new(view, std::iter::empty()).is_idle());
         // Too many must do no harm.
-        let many = Warp::new(view, std::iter::repeat_n((Vec2::ZERO, 0.5), 20));
+        let many = Warp::new(
+            view,
+            std::iter::repeat_n((Vec2::ZERO, 0.5, 1.0), MAX_WAVES + 1),
+        );
         assert_eq!(many.count as usize, MAX_WAVES);
     }
 }

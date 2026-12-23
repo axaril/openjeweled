@@ -7,7 +7,7 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import jewels::common::shock_radius;
 
 // Must match MAX_WAVES in warp.rs.
-const MAX_WAVES: u32 = 8u;
+const MAX_WAVES: u32 = 24u;
 
 /// How far the ring shifts the picture, and how wide it is.
 const STRENGTH: f32 = 0.26;
@@ -16,9 +16,11 @@ const WIDTH: f32 = 0.42;
 const HAZE: f32 = 0.016;
 /// How much more blue is bent than red, which gives the ring coloured edges.
 const FRINGE: f32 = 0.14;
+/// Beyond this an explosion bends nothing that can be seen.
+const LIMIT: f32 = 3.5;
 
 struct Warp {
-    /// The middle, 0 to 1 with y down, and the progress of the explosion.
+    /// The middle, 0 to 1 with y down, the progress of the explosion, and its size.
     waves: array<vec4<f32>, MAX_WAVES>,
     /// Size of the picture in cells.
     size: vec2<f32>,
@@ -49,20 +51,25 @@ fn sample(uv: vec2<f32>) -> vec4<f32> {
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var shift = vec2<f32>(0.0);
     for (var i = 0u; i < warp.count; i++) {
-        let p = (in.uv - warp.waves[i].xy) * warp.size;
+        // A smaller one is the same picture, scaled down.
+        let size = warp.waves[i].w;
+        let p = (in.uv - warp.waves[i].xy) * warp.size / size;
         let t = warp.waves[i].z;
         let r = length(p);
+        if r > LIMIT {
+            continue;
+        }
 
         let wave = shock_radius(t);
         let off = (r - wave) / WIDTH;
         let ring = STRENGTH * exp(-off * off) * (1.0 - smoothstep(0.1, 0.7, t))
             // Weak until it has left the fire, to keep the points there readable.
             * smoothstep(0.7, 2.0, wave) * smoothstep(0.0, 0.5, r);
-        shift -= p / max(r, 0.001) * ring;
+        shift -= p / max(r, 0.001) * ring * size;
 
         let hot = HAZE * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.5, 1.0, t))
             * (1.0 - smoothstep(1.2, 2.4, r));
-        shift += hot * vec2<f32>(
+        shift += size * hot * vec2<f32>(
             sin(p.y * 9.0 + t * 21.0) + 0.6 * sin(p.x * 13.0 + p.y * 6.0 + t * 34.0),
             sin(p.x * 8.0 - t * 17.0) + 0.6 * sin(p.y * 14.0 - p.x * 5.0 + t * 29.0),
         );

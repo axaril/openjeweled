@@ -247,13 +247,40 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
         (strike.kind, strike.y, strike.col),
         (SpecialKind::Lightning, 7.0, 2)
     );
-    for p in positions() {
-        let hit = p.row == 7 || p.col == 2;
-        assert_eq!(is_clearing(&sim, p.row, p.col), hit, "{p:?}");
-    }
-    // The match took three of the fifteen.
-    assert_eq!((strike.gems.len(), strike.points), (12, 240));
+    // The match took three of the fifteen. Nothing is destroyed yet, not even those.
+    assert_eq!((strike.gems.len(), strike.points), (0, 240));
+    assert!(positions().all(|p| !is_clearing(&sim, p.row, p.col)));
     assert_eq!(sim.score, 50 + 240);
+    let mut struck = Vec::new();
+    let places: Vec<_> = sim.gems().map(|(p, gem)| (gem.id, p, gem.y)).collect();
+    // The timings may be tuned, so go on until both are over.
+    for tick in 1..=STRIKE_TICKS.max(STRIKE_DELAY + STRIKE_SPREAD) + CLEAR_TICKS + 1 {
+        for event in sim.step() {
+            if let Event::Struck(gem) = event {
+                struck.push((tick, gem.y, gem.col));
+            }
+        }
+        if tick <= STRIKE_TICKS {
+            for (p, gem) in sim.gems() {
+                assert!(places.contains(&(gem.id, p, gem.y)), "{p:?} fell at {tick}");
+            }
+        }
+    }
+    let fallen = |(p, gem): (Pos, &Gem)| !places.contains(&(gem.id, p, gem.y));
+    assert!(sim.gems().any(fallen), "now they fall");
+    // One cell after another, starting with the lightning gem.
+    let mut expected: Vec<_> = (0..7)
+        .map(|row| (row as f32, 2))
+        .chain((0..SIZE).map(|col| (7.0, col)))
+        .map(|(y, col): (f32, usize)| {
+            let away = (7.0 - y) + col.abs_diff(2) as f32;
+            (strike_delay(away, 7) + 1, y, col)
+        })
+        .collect();
+    let order = |a: &(u32, f32, usize), b: &(u32, f32, usize)| a.partial_cmp(b).unwrap();
+    expected.sort_by(order);
+    struck.sort_by(order);
+    assert_eq!(struck, expected);
     settle(&mut sim);
     assert_eq!(sim.gems().count(), SIZE * SIZE);
 }
@@ -273,7 +300,8 @@ fn special_gems_of_different_kinds_set_each_other_off() {
         let events = step_to_explosion(&mut sim);
         assert_eq!(explosions(&events)[0].kind, second);
         assert_eq!(explosions(&events)[0].col, 3);
-        assert!(is_clearing(&sim, 7, 3));
+        // A lightning gem waits for its own lightning.
+        assert_eq!(is_clearing(&sim, 7, 3), second == Flame);
         settle(&mut sim);
     }
 }
@@ -286,7 +314,12 @@ fn a_lightning_gem_in_a_match_of_four_goes_off_as_itself_and_becomes_a_flame_gem
     let events = step_to_explosion(&mut sim);
     assert_eq!(explosions(&events)[0].kind, SpecialKind::Lightning);
     assert!(sim.gem(Pos::new(6, 2)).unwrap().is_flame());
-    assert!(is_clearing(&sim, 6, 7) && is_clearing(&sim, 0, 2));
+    let struck = settle(&mut sim)
+        .iter()
+        .filter(|e| matches!(e, Event::Struck(_)))
+        .count();
+    // Its row and column, but for the gem that was made anew.
+    assert_eq!(struck, 14);
 }
 
 #[test]
@@ -400,12 +433,12 @@ fn levels() {
 /// Swap constantly, including mid-cascade, and check the board stays coherent.
 #[test]
 fn frantic_play_keeps_the_board_intact() {
-    let mut struck = 0;
+    let (mut exploded, mut struck) = (0, 0);
     for seed in 0..10 {
         let mut sim = Sim::new(seed);
         let mut rng = Rng::new(seed);
         let (mut started, mut finished, mut mid_fall) = (0, 0, 0);
-        let (mut exploded, mut points) = (0, 0);
+        let mut points = 0;
         for tick in 0..20_000 {
             if tick % 17 == 0 {
                 let moves = sim.available_moves();
@@ -444,9 +477,9 @@ fn frantic_play_keeps_the_board_intact() {
                 points += p;
             }
         }
-        assert!(started > 100 && mid_fall > 100 && exploded > 10);
+        assert!(started > 100 && mid_fall > 100);
         assert!(finished == started && sim.active.is_empty());
         assert_eq!(points, sim.score, "every point belongs to a move");
     }
-    assert!(struck > 10);
+    assert!(exploded > 100 && struck > 10);
 }

@@ -60,9 +60,12 @@ pub struct Explosion {
     /// The centre, in rows. Not a whole number if the gem was falling.
     pub y: f32,
     pub col: usize,
-    /// Without the special gem itself, or any others it has set off.
+    /// Those destroyed at once, without any special gems it has set off. For a flame gem, that
+    /// is all but itself. For a lightning gem it is none: an [`Event::Struck`] follows for each,
+    /// and for itself.
     pub gems: Vec<Blasted>,
     pub cause: Cause,
+    /// For all the gems it hits, including those that lightning has yet to destroy.
     pub points: u32,
 }
 
@@ -70,6 +73,9 @@ pub struct Explosion {
 pub enum Event {
     Matched(Match),
     Exploded(Explosion),
+    /// The lightning of a lightning gem has destroyed this gem, which may be the lightning gem
+    /// itself. Any other special gem goes off instead, as [`Event::Exploded`].
+    Struck(Blasted),
     /// The swap made no match, and the gems are going back.
     SwapRejected,
     /// A move and all its cascades have finished.

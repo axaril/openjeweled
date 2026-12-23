@@ -15,11 +15,14 @@ mod warp;
 
 use crate::{
     Frame,
-    game::SimEvent,
+    game::{Action, Game, SimEvent},
     gem::{self, GEM_COLORS, GemMaterial, Shard},
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
     replay::AWESOME_POINTS,
-    sim::{COLORS, Event, Explosion, Match, Pos, SpecialKind},
+    sim::{
+        Blasted, COLORS, Event, Explosion, Match, Pos, SIZE, STRIKE_DELAY, STRIKE_SPREAD,
+        SpecialKind, TICK_HZ, strike_reach,
+    },
 };
 use bevy::{prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
@@ -43,7 +46,7 @@ const COMPLIMENTS: [(u32, &str); 5] = [
 const SHARD_SCALE: f32 = 0.3;
 
 /// How long an explosion lasts, in seconds.
-const BLAST_LIFE: f32 = 0.8;
+const BLAST_LIFE: f32 = 0.6;
 
 /// How long the making of a flame gem is shown, in seconds.
 const IGNITE_LIFE: f32 = 0.7;
@@ -51,12 +54,24 @@ const IGNITE_LIFE: f32 = 0.7;
 /// The same for a lightning gem.
 const CHARGE_LIFE: f32 = 0.7;
 
-/// How long the lightning along a row and column lasts, in seconds.
-const STRIKE_LIFE: f32 = 0.65;
+/// How long the flash at a gem that lightning destroys lasts, in seconds.
+const ZAP_FLASH: f32 = 0.32;
+
+/// How long the lightning is drawn, in seconds: until the last flash is over.
+const STRIKE_LIFE: f32 = (STRIKE_DELAY + STRIKE_SPREAD) as f32 / TICK_HZ as f32 + ZAP_FLASH;
+
+/// How long the picture is bent around each gem that lightning destroys, in seconds.
+const ZAP_LIFE: f32 = 0.6;
+
+/// Size of that bend, compared with the one around a flame gem. It is smaller as there are many.
+const ZAP_SIZE: f32 = 0.6;
 
 /// An explosion, which bends the picture.
 #[derive(Component)]
-struct Exploding;
+struct Exploding {
+    /// 1 for that of a flame gem.
+    size: f32,
+}
 
 #[derive(Resource)]
 struct EffectArt {
@@ -65,7 +80,8 @@ struct EffectArt {
     blast: (Handle<Mesh>, Handle<BlastMaterial>),
     ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
     charge: (Handle<Mesh>, Handle<ChargeMaterial>),
-    strike: (Handle<Mesh>, Handle<StrikeMaterial>),
+    /// By how many cells the lightning goes, see [`strike_reach`].
+    strikes: [(Handle<Mesh>, Handle<StrikeMaterial>); SIZE],
 }
 
 pub fn plugin(app: &mut App) {
@@ -81,7 +97,17 @@ pub fn plugin(app: &mut App) {
     .add_systems(Startup, load)
     .add_systems(
         Update,
-        ((spawn, motion::systems(), bend).chain(), tape::play).in_set(Frame::Draw),
+        (
+            (
+                spawn,
+                clear,
+                motion::systems().run_if(|game: Res<Game>| !game.is_paused()),
+                bend,
+            )
+                .chain(),
+            tape::play,
+        )
+            .in_set(Frame::Draw),
     );
 }
 
@@ -94,15 +120,16 @@ fn load(
     mut charges: ResMut<Assets<ChargeMaterial>>,
     mut strikes: ResMut<Assets<StrikeMaterial>>,
 ) {
+    let strip = meshes.add(strike::quad());
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
         charge: (meshes.add(charge::quad()), charges.add(ChargeMaterial {})),
-        strike: (
-            meshes.add(strike::quad()),
-            strikes.add(StrikeMaterial::new()),
-        ),
+        strikes: std::array::from_fn(|reach| {
+            let material = StrikeMaterial::new(reach, STRIKE_LIFE, ZAP_FLASH);
+            (strip.clone(), strikes.add(material))
+        }),
     });
 }
 
@@ -132,11 +159,32 @@ fn spawn(
         match event {
             Event::Matched(m) => show_match(&mut commands, &art, &mut counter, m),
             Event::Exploded(e) => show_explosion(&mut commands, &art, &mut counter, e),
+            Event::Struck(gem) => zap(&mut commands, &art, &mut counter, gem),
             Event::MoveFinished { points, .. } => show_compliment(&mut commands, *points),
             Event::Shuffled => announce_shuffle(&mut commands),
             Event::SwapRejected => {}
         }
     }
+}
+
+/// Take the effects away when another board is shown, where they would be out of place.
+fn clear(
+    mut commands: Commands,
+    game: Res<Game>,
+    mut actions: MessageReader<Action>,
+    mut was_replaying: Local<bool>,
+    effects: Query<Entity, With<Fading>>,
+) {
+    let is_new = actions
+        .read()
+        .any(|action| matches!(action, Action::NewGame));
+    let is_replaying = game.is_replaying();
+    if is_new || is_replaying != *was_replaying {
+        for effect in &effects {
+            commands.entity(effect).despawn();
+        }
+    }
+    *was_replaying = is_replaying;
 }
 
 /// Matched gems only shrink away, in `draw_gems`. Shards are for explosions.
@@ -169,7 +217,8 @@ fn show_explosion(
     }
     let center = cell_center(explosion.y, explosion.col as f32);
     if explosion.kind == SpecialKind::Lightning {
-        strike(commands, art, counter, center);
+        let reach = strike_reach(explosion.y, explosion.col);
+        strike(commands, art, counter, center, reach);
     } else {
         explode(commands, art, counter, center);
     }
@@ -281,7 +330,10 @@ fn ignite(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, cente
 fn explode(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, center: Vec2) {
     // Behind the shards, which fly out of it.
     let place = at(center.x, center.y, z::SHARDS - 1.0);
-    commands.spawn((play(&art.blast, counter, place, BLAST_LIFE), Exploding));
+    commands.spawn((
+        play(&art.blast, counter, place, BLAST_LIFE),
+        Exploding { size: 1.0 },
+    ));
 }
 
 /// A lightning gem is made.
@@ -290,13 +342,31 @@ fn charge(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, cente
     commands.spawn(play(&art.charge, counter, place, CHARGE_LIFE));
 }
 
-/// A lightning gem goes off, along its row and its column.
-fn strike(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, center: Vec2) {
+/// A lightning gem goes off, along its row and its column. `reach` is how many cells it goes.
+fn strike(
+    commands: &mut Commands,
+    art: &EffectArt,
+    counter: &mut Counter,
+    center: Vec2,
+    reach: usize,
+) {
     for angle in [0.0, FRAC_PI_2] {
         let place =
             at(center.x, center.y, z::SHARDS - 1.0).with_rotation(Quat::from_rotation_z(angle));
-        commands.spawn(play(&art.strike, counter, place, STRIKE_LIFE));
+        commands.spawn(play(&art.strikes[reach], counter, place, STRIKE_LIFE));
     }
+}
+
+/// Lightning destroys a gem, which breaks. `strike.wesl` draws the flash.
+fn zap(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, gem: &Blasted) {
+    let center = cell_center(gem.y, gem.col as f32);
+    scatter_shards(commands, &art.shards[gem.color], counter, center);
+    // Bends the picture without drawing anything.
+    commands.spawn((
+        at(center.x, center.y, z::SHARDS),
+        Fading::new(ZAP_LIFE),
+        Exploding { size: ZAP_SIZE },
+    ));
 }
 
 /// An effect that a shader plays once. `life` is in seconds.
@@ -321,7 +391,7 @@ fn play<M: Material2d>(
 fn bend(
     mut commands: Commands,
     time: Res<Time>,
-    explosions: Query<(&Transform, &Fading), With<Exploding>>,
+    explosions: Query<(&Transform, &Fading, &Exploding)>,
     camera: Single<(Entity, &Transform, &Projection, Option<&mut Warp>), With<Camera2d>>,
 ) {
     let (camera, place, projection, old) = camera.into_inner();
@@ -335,9 +405,9 @@ fn bend(
     };
     let warp = Warp::new(
         view,
-        explosions
-            .iter()
-            .map(|(place, fading)| (place.translation.xy(), fading.progress())),
+        explosions.iter().map(|(place, fading, exploding)| {
+            (place.translation.xy(), fading.progress(), exploding.size)
+        }),
     );
     // It also runs for a moment at the start, so that the shader is ready when it is needed.
     if warp.is_idle() && time.elapsed_secs() > 1.0 {

@@ -3,7 +3,7 @@
 use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at},
     material::blend_premultiplied,
-    sim::SIZE,
+    sim::{SIZE, STRIKE_DELAY, STRIKE_SPREAD, TICK_HZ},
 };
 use bevy::{
     asset::embedded_asset,
@@ -25,21 +25,34 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(Material2dPlugin::<StrikeMaterial>::default());
 }
 
-/// All of them share one. What differs between them is in the tag, see [`pack`](super::burst::pack).
+/// Those that go equally far share one. What else differs between them is in the tag, see [`pack`](super::burst::pack).
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct StrikeMaterial {
     /// The lower left and the upper right corner of the board, in the world but in
     /// cells. The lightning ends there.
     #[uniform(0)]
     board: Vec4,
+    /// How many cells the lightning goes, and the progress at which it destroys the first gem
+    /// and the last. Then how long the flash at each lasts, as a part of the whole.
+    #[uniform(1)]
+    timing: Vec4,
 }
 
 impl StrikeMaterial {
-    pub fn new() -> Self {
+    /// `reach` is how many cells the lightning goes. `life` is how long it is drawn and `flash`
+    /// how long it flashes at each gem, both in seconds.
+    pub fn new(reach: usize, life: f32, flash: f32) -> Self {
+        let progress = |ticks| ticks as f32 / TICK_HZ as f32 / life;
         let corner = |x, y| at(BOARD.x + x, BOARD.y + y, 0.0).translation.xy() / CELL;
         let (low, high) = (corner(0.0, BOARD_SIZE), corner(BOARD_SIZE, 0.0));
         Self {
             board: Vec4::new(low.x, low.y, high.x, high.y),
+            timing: Vec4::new(
+                reach as f32,
+                progress(STRIKE_DELAY),
+                progress(STRIKE_DELAY + STRIKE_SPREAD),
+                flash / life,
+            ),
         }
     }
 }

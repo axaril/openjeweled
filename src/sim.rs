@@ -35,6 +35,12 @@ const SWAP_TICKS: u32 = 24;
 const CLEAR_TICKS: u32 = 30;
 /// How long a special gem caught in an explosion waits before it goes off too.
 const FUSE_TICKS: u32 = 14;
+/// How long a lightning gem takes to go off. Until then nothing starts to fall.
+pub const STRIKE_TICKS: u32 = 150;
+/// How long its lightning plays before it destroys anything.
+pub const STRIKE_DELAY: u32 = 90;
+/// How long it then takes to destroy the gems, one after another from the lightning gem outwards.
+pub const STRIKE_SPREAD: u32 = 60;
 /// How far the explosion of a flame gem reaches from its centre, in cells: 3 x 3.
 const BLAST_REACH: f32 = 1.5;
 /// Points for each gem an explosion destroys, multiplied by the position in the chain.
@@ -92,9 +98,34 @@ impl Gem {
         self.special == Some(SpecialKind::Lightning)
     }
 
+    /// Whether the gem waits to be destroyed by lightning. It stays where it is until then.
+    fn is_held(&self) -> bool {
+        self.fuse.is_some_and(|fuse| fuse.struck)
+    }
+
     /// Whether the gem is being destroyed, or is about to be.
     fn is_doomed(&self) -> bool {
         self.fuse.is_some() || matches!(self.state, GemState::Clearing { .. })
+    }
+
+    /// Have lightning from a lightning gem at `y` and `from_col` destroy this gem in its turn.
+    fn strike(&mut self, col: usize, y: f32, from_col: usize, cause: Cause) {
+        let away = (self.y - y).abs().max(col.abs_diff(from_col) as f32);
+        self.vy = 0.0;
+        self.fuse = Some(Fuse {
+            ticks: strike_delay(away, strike_reach(y, from_col)),
+            cause,
+            struck: true,
+            spent: false,
+        });
+    }
+
+    fn blasted(&self, col: usize) -> Blasted {
+        Blasted {
+            y: self.y,
+            col,
+            color: self.color,
+        }
     }
 
     /// Progress of the current swap or clear, 0 to 1.
@@ -112,6 +143,10 @@ impl Gem {
 struct Fuse {
     ticks: u32,
     cause: Cause,
+    /// Whether it was lit by lightning.
+    struck: bool,
+    /// Whether the gem has gone off already, if it is a special gem.
+    spent: bool,
 }
 
 /// A special gem that is to go off on this tick. The gem itself may already have been made
@@ -158,6 +193,8 @@ pub struct Sim {
     next_gem: u32,
     next_move: MoveId,
     active: Vec<ActiveMove>,
+    /// Ticks until gems may start to fall again, after a lightning gem has gone off.
+    hold: u32,
     pub tick: u64,
     pub score: u32,
 }
@@ -170,6 +207,7 @@ impl Sim {
             next_gem: 0,
             next_move: 0,
             active: Vec::new(),
+            hold: 0,
             tick: 0,
             score: 0,
         };
@@ -315,8 +353,13 @@ impl Sim {
         self.tick += 1;
         self.advance_clears();
         let swapped = self.advance_swaps(&mut events);
-        self.apply_gravity();
-        self.spawn_gems();
+        if self.hold > 0 {
+            // Only gems that are falling already go on, to the cells they own.
+            self.hold -= 1;
+        } else {
+            self.apply_gravity();
+            self.spawn_gems();
+        }
         self.move_falling_gems();
         self.find_matches(&swapped, &mut events);
         self.finish_moves(&mut events);
@@ -417,8 +460,9 @@ impl Sim {
                 let Cell::Gem(mut gem) = self.cells[above][col] else {
                     continue;
                 };
-                // A swapping or clearing gem holds up everything above it.
-                if gem.state != GemState::Free {
+                // A gem that is swapping, clearing or waiting for lightning holds up everything
+                // above it.
+                if gem.state != GemState::Free || gem.is_held() {
                     continue;
                 }
                 let cause = Cause::strongest(gem.cause, hole);
@@ -491,7 +535,7 @@ impl Sim {
                     continue;
                 };
                 let floor = row as f32;
-                if gem.state == GemState::Free && gem.y < floor {
+                if gem.state == GemState::Free && !gem.is_held() && gem.y < floor {
                     gem.vy = (gem.vy + GRAVITY * DT).min(MAX_FALL);
                     gem.y += gem.vy * DT;
                     if let Some((y, vy)) = below
@@ -513,9 +557,10 @@ impl Sim {
     /// Clear the matches among the gems at rest, and set off the special gems that were hit.
     /// `swapped` are the cells whose swap completed on this tick.
     fn find_matches(&mut self, swapped: &[Pos], events: &mut Vec<Event>) {
-        let mut going_off = self.burn_fuses();
+        let mut going_off = self.burn_fuses(events);
         // Special gems created on this tick, which are safe from its explosions.
         let mut created = Vec::new();
+        let mut matched_cells = Vec::new();
         for (color, cells) in match_groups(&self.colors_at_rest()) {
             // Matches only form when a gem comes to rest, and those always carry a cause,
             // except for the opening drop, which is dealt without matches.
@@ -530,13 +575,42 @@ impl Sim {
             if matched.special.is_some_and(SpecialKind::is_created) {
                 created.push(matched.origin);
             }
+            matched_cells.extend_from_slice(&matched.cells);
             events.push(Event::Matched(matched));
         }
         for detonation in going_off {
+            if detonation.kind == SpecialKind::Lightning {
+                self.hold = STRIKE_TICKS;
+                self.delay_clears(&detonation, &matched_cells);
+            }
             let explosion = self.explode(detonation, &created);
             events.push(Event::Exploded(explosion));
         }
         self.release_resting_gems();
+    }
+
+    /// Have a lightning gem, and the gems matched with it that are in its row or column, wait
+    /// for the lightning like the others it hits.
+    fn delay_clears(&mut self, detonation: &Detonation, matched: &[Pos]) {
+        let &Detonation { at, kind, cause } = detonation;
+        let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
+        for p in positions() {
+            let is_center = p == at;
+            let Some(gem) = self.gem_mut(p) else { continue };
+            // Other special gems in the match go off by themselves.
+            let is_included = is_center
+                || matched.contains(&p)
+                    && gem.special.is_none()
+                    && kind.reaches(gem.y - y, p.col.abs_diff(at.col));
+            // Those that started on this tick. A gem made anew is not clearing.
+            if is_included && matches!(gem.state, GemState::Clearing { ticks: 0, .. }) {
+                gem.state = GemState::Free;
+                gem.strike(p.col, y, at.col, cause);
+                if let Some(fuse) = &mut gem.fuse {
+                    fuse.spent = true;
+                }
+            }
+        }
     }
 
     fn strongest_cause(&self, cells: &[Pos]) -> Option<Cause> {
@@ -601,23 +675,36 @@ impl Sim {
         }
     }
 
-    /// Clear the gems whose fuse has run out. Returns the special gems among them.
-    fn burn_fuses(&mut self) -> Vec<Detonation> {
+    /// Clear the gems whose fuse has run out. Returns the special gems among them, and reports
+    /// the others if lightning struck them.
+    fn burn_fuses(&mut self, events: &mut Vec<Event>) -> Vec<Detonation> {
         let mut going_off = Vec::new();
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
-                && gem.state == GemState::Free
                 && let Some(fuse) = &mut gem.fuse
             {
                 if fuse.ticks > 0 {
                     fuse.ticks -= 1;
                     continue;
                 }
-                let cause = fuse.cause;
+                // A swap ends first.
+                if gem.state != GemState::Free {
+                    continue;
+                }
+                let Fuse {
+                    cause,
+                    struck,
+                    spent,
+                    ..
+                } = *fuse;
                 gem.fuse = None;
                 gem.state = GemState::Clearing { ticks: 0, cause };
-                if let Some(kind) = gem.special {
+                if let Some(kind) = gem.special
+                    && !spent
+                {
                     going_off.push(Detonation { at: p, kind, cause });
+                } else if struck {
+                    events.push(Event::Struck(gem.blasted(p.col)));
                 }
             }
         }
@@ -626,7 +713,7 @@ impl Sim {
 
     /// Destroy the gems within reach of a special gem, except those in `spared`. They are hit
     /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
-    /// is not.
+    /// is not. Lightning settles at once what it hits, but destroys it later.
     fn explode(&mut self, detonation: Detonation, spared: &[Pos]) -> Explosion {
         let Detonation {
             at: center,
@@ -634,6 +721,7 @@ impl Sim {
             cause,
         } = detonation;
         let y = self.gem(center).map_or(center.row as f32, |gem| gem.y);
+        let is_strike = kind == SpecialKind::Lightning;
         let mut gems = Vec::new();
         let mut hits = 0;
         for p in positions() {
@@ -650,18 +738,23 @@ impl Sim {
             }
             hits += 1;
             let is_special = gem.special.is_some();
+            if is_strike {
+                gem.strike(p.col, y, center.col, cause);
+                continue;
+            }
             if is_special || gem.state != GemState::Free {
                 let ticks = if is_special { FUSE_TICKS } else { 0 };
-                gem.fuse = Some(Fuse { ticks, cause });
+                gem.fuse = Some(Fuse {
+                    ticks,
+                    cause,
+                    struck: false,
+                    spent: false,
+                });
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
             if !is_special {
-                gems.push(Blasted {
-                    y: gem.y,
-                    col: p.col,
-                    color: gem.color,
-                });
+                gems.push(gem.blasted(p.col));
             }
         }
         let points = BLAST_POINTS * hits * (cause.depth + 1);
@@ -731,6 +824,18 @@ impl SpecialKind {
             Self::Hypercube => false,
         }
     }
+}
+
+/// How many cells it is from a lightning gem to the edge of the board farthest from it.
+pub fn strike_reach(y: f32, col: usize) -> usize {
+    let last = SIZE - 1;
+    let row = (y.round().max(0.0) as usize).min(last);
+    row.max(last - row).max(col).max(last - col)
+}
+
+/// When lightning that goes `reach` cells destroys a gem that is `away` cells from its start.
+fn strike_delay(away: f32, reach: usize) -> u32 {
+    STRIKE_DELAY + (away / reach as f32 * STRIKE_SPREAD as f32).round() as u32
 }
 
 /// 50, 100, 250, 400... for 3, 4, 5, 6... gems, multiplied by the position in the chain.

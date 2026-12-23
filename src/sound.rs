@@ -256,6 +256,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<(Sound, f32)
             }
             Event::MoveFinished { .. } => {}
             Event::Shuffled => sounds.push((Sound::Shuffle, 1.0)),
+            _ => {}
         }
     }
     sounds.extend(deepest.map(|depth| (Sound::Match, match_speed(depth))));
