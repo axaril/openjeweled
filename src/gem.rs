@@ -3,13 +3,15 @@
 //!
 //! `cuts` lists the shapes, `looks` the colours and lamps. `solid` does the geometry, and
 //! `mesh` turns it into meshes. `flame` and `lightning` are what
-//! surrounds a special gem, and `aura` is what those two share.
+//! surrounds a special gem, and `aura` is what those two share. `hypercube` is drawn in place of a
+//! gem.
 //!
 //! Space: 1 unit is half a cell, x right, y up, z towards the player.
 
 pub mod aura;
 mod cuts;
 pub mod flame;
+pub mod hypercube;
 pub mod lightning;
 mod looks;
 mod mesh;
@@ -48,6 +50,7 @@ pub fn plugin(app: &mut App) {
         Material2dPlugin::<GemMaterial>::default(),
         aura::plugin,
         flame::plugin,
+        hypercube::plugin,
         lightning::plugin,
     ));
 }
@@ -116,9 +119,14 @@ pub struct Lights {
 
 /// A special gem as the shader wants it. `brightness` is 0 to 1.
 pub fn light(gem: u32, middle: Vec2, brightness: f32) -> Vec4 {
-    // The same phase as `flame.wesl` gets from the tag.
-    let phase = (gem as f32 * 7.31) % TAU;
-    (middle / (CELL / 2.0)).extend(brightness).extend(phase)
+    (middle / (CELL / 2.0))
+        .extend(brightness)
+        .extend(phase(gem))
+}
+
+/// Keeps special gems from moving in step, in radians. The same as `flame.wesl` gets from the tag.
+pub fn phase(gem: u32) -> f32 {
+    (gem as f32 * 7.31) % TAU
 }
 
 impl Material2d for GemMaterial {

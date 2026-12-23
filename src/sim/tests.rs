@@ -377,13 +377,138 @@ fn a_lightning_gem_in_a_match_of_four_goes_off_as_itself_and_becomes_a_flame_gem
     assert_eq!(struck, 14);
 }
 
+/// Where the gems of a colour are, without the hypercubes.
+fn places_of(sim: &Sim, color: usize) -> Vec<u32> {
+    sim.gems()
+        .filter(|(_, gem)| gem.color == color && !gem.is_hypercube())
+        .map(|(_, gem)| gem.id)
+        .collect()
+}
+
+#[test]
+fn a_hypercube_matches_nothing_but_can_always_be_swapped() {
+    let mut sim = board(PLAIN);
+    let moves = sim.available_moves().len();
+    // The last 0 of a row.
+    sim.gem_mut(Pos::new(6, 2)).unwrap().special = Some(SpecialKind::Hypercube);
+    let cube_moves = |sim: &Sim| {
+        sim.available_moves()
+            .iter()
+            .filter(|swap| swap.from == Pos::new(6, 2))
+            .count()
+    };
+    assert_eq!(cube_moves(&sim), 4);
+    assert!(sim.available_moves().len() >= moves);
+    assert!(!moves_in(&sim.colors_at_rest()).contains(&swap((6, 2), (7, 2))));
+}
+
+#[test]
+fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
+    // One of its targets is special, and goes off in its turn.
+    let color = sim.gem(Pos::new(3, 4)).unwrap().color;
+    let doomed = places_of(&sim, color);
+    let before: Vec<u32> = sim.gems().map(|(_, gem)| gem.id).collect();
+    let cube = sim.gem(Pos::new(3, 3)).unwrap().id;
+    // Whichever of the two is picked up.
+    for pair in [swap((3, 3), (3, 4)), swap((3, 4), (3, 3))] {
+        let mut sim = sim.clone();
+        assert!(sim.swap(pair));
+        let events = step_to_explosion(&mut sim);
+        let blast = explosions(&events)[0].clone();
+        assert_eq!((blast.kind, blast.color), (SpecialKind::Hypercube, color));
+        assert_eq!((blast.y, blast.col), (3.0, 4));
+        assert!(!events.contains(&Event::SwapRejected));
+        assert_eq!(blast.targets.len(), doomed.len());
+        assert_eq!(blast.points, 20 * doomed.len() as u32);
+        assert!(sim.gem(Pos::new(3, 4)).unwrap().is_spent());
+        let mut struck = Vec::new();
+        for _ in 0..STRIKE_TICKS + 1 {
+            struck.extend(sim.step().into_iter().filter_map(|e| match e {
+                Event::Struck(gem) => Some(gem.color),
+                _ => None,
+            }));
+        }
+        // It goes last itself.
+        assert_eq!(struck.len(), doomed.len() + 1);
+        assert_eq!(struck.iter().filter(|c| **c == EVERY_COLOR).count(), 1);
+        // All others are still there, and new gems are falling in.
+        let left: Vec<u32> = sim.gems().map(|(_, gem)| gem.id).collect();
+        for id in &before {
+            let is_gone = *id == cube || doomed.contains(id);
+            assert_eq!(left.contains(id), !is_gone);
+        }
+        settle(&mut sim);
+        assert_eq!(sim.gems().count(), SIZE * SIZE);
+    }
+}
+
+#[test]
+fn two_hypercubes_destroy_the_whole_board() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
+    make_special(&mut sim, 3, 4, SpecialKind::Hypercube);
+    let before: Vec<u32> = sim.gems().map(|(_, gem)| gem.id).collect();
+    assert!(sim.swap(swap((3, 3), (3, 4))));
+    let events = step_to_explosion(&mut sim);
+    let blast = explosions(&events)[0];
+    assert_eq!((blast.color, blast.targets.len()), (EVERY_COLOR, 63));
+    let mut went_off = 0;
+    for _ in 0..STRIKE_TICKS + 1 {
+        went_off += explosions(&sim.step()).len();
+    }
+    assert_eq!(went_off, 0, "the second has nothing left to do");
+    assert!(sim.gems().all(|(_, gem)| !before.contains(&gem.id)));
+    settle(&mut sim);
+}
+
+#[test]
+fn a_hypercube_that_is_hit_destroys_the_colour_of_what_hit_it() {
+    for kind in [SpecialKind::Flame, SpecialKind::Lightning] {
+        let mut sim = board(PLAIN);
+        make_special(&mut sim, 6, 2, kind);
+        make_special(&mut sim, 7, 3, SpecialKind::Hypercube);
+        assert!(sim.swap(swap((6, 2), (7, 2))));
+        assert_eq!(explosions(&step_to_explosion(&mut sim))[0].kind, kind);
+        let events = step_to_explosion(&mut sim);
+        let blast = explosions(&events)[0];
+        assert_eq!((blast.kind, blast.color), (SpecialKind::Hypercube, 0));
+        settle(&mut sim);
+    }
+}
+
+#[test]
+fn a_hypercube_sets_off_the_special_gems_it_hits() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
+    let color = sim.gem(Pos::new(3, 4)).unwrap().color;
+    let (hit, _) = sim
+        .gems()
+        .find(|(p, gem)| gem.color == color && p.row > 4)
+        .unwrap();
+    make_flame(&mut sim, hit.row, hit.col);
+    assert!(sim.swap(swap((3, 3), (3, 4))));
+    step_to_explosion(&mut sim);
+    let events = step_to_explosion(&mut sim);
+    let blast = explosions(&events)[0];
+    assert_eq!((blast.kind, blast.col), (SpecialKind::Flame, hit.col));
+    settle(&mut sim);
+}
+
 #[test]
 fn prepared_setups_take_one_swap_to_use() {
     for seed in 0..30 {
         let mut sim = Sim::new(seed);
         assert_eq!(sim.prepare(Setup::Flame), None, "still falling");
         settle(&mut sim);
-        let setups = [Setup::Flame, Setup::Lightning, Setup::Five, Setup::Multi];
+        let setups = [
+            Setup::Flame,
+            Setup::Lightning,
+            Setup::Five,
+            Setup::Multi,
+            Setup::Hypercube,
+        ];
         let swaps = setups.map(|setup| sim.prepare(setup).unwrap());
         assert!(sim.is_settled());
         assert!(match_groups(&sim.colors_at_rest()).is_empty());
@@ -398,15 +523,15 @@ fn prepared_setups_take_one_swap_to_use() {
             // The gem that went the other way may have made a match too.
             let matched = matches(&events)
                 .into_iter()
-                .find(|m| m.cells.contains(&swap.to))
-                .unwrap();
+                .find(|m| m.cells.contains(&swap.to));
             let kinds: Vec<_> = explosions(&events).iter().map(|e| e.kind).collect();
             match setup {
                 Setup::Flame => assert_eq!(kinds, [SpecialKind::Flame]),
                 Setup::Lightning => assert_eq!(kinds, [SpecialKind::Lightning]),
-                Setup::Five => assert!(matched.earns(SpecialKind::Hypercube)),
+                Setup::Hypercube => assert_eq!(kinds, [SpecialKind::Hypercube]),
+                Setup::Five => assert!(matched.unwrap().earns(SpecialKind::Hypercube)),
                 Setup::Multi => {
-                    let kinds: Vec<_> = matched.specials.iter().map(|e| e.kind).collect();
+                    let kinds: Vec<_> = matched.unwrap().specials.iter().map(|e| e.kind).collect();
                     assert_eq!(kinds, [SpecialKind::Lightning, SpecialKind::Flame]);
                 }
                 Setup::Waiting => unreachable!("has its own test"),
@@ -484,7 +609,7 @@ fn a_swapped_match_does_not_wait_in_vain() {
 }
 
 #[test]
-fn a_match_of_four_does_not_wait_for_a_fifth_that_leaves_no_gem() {
+fn a_match_of_four_waits_for_a_fifth_and_becomes_a_hypercube() {
     let mut sim = board(FOUR);
     let gem = sim.gem_mut(Pos::new(6, 4)).unwrap();
     gem.color = 0;
@@ -492,7 +617,8 @@ fn a_match_of_four_does_not_wait_for_a_fifth_that_leaves_no_gem() {
         sim.gem_mut(Pos::new(row, 4)).unwrap().y -= 6.0;
     }
     assert!(sim.swap(swap((5, 2), (6, 2))));
-    assert_eq!(step_to_match(&mut sim).cells.len(), 4);
+    assert_eq!(step_to_match(&mut sim).cells.len(), 5);
+    assert!(sim.gem(Pos::new(6, 2)).unwrap().is_hypercube());
 }
 
 #[test]
@@ -634,7 +760,7 @@ fn levels() {
 /// Swap constantly, including mid-cascade, and check the board stays coherent.
 #[test]
 fn frantic_play_keeps_the_board_intact() {
-    let (mut exploded, mut struck) = (0, 0);
+    let (mut exploded, mut struck, mut cubes) = (0, 0, 0);
     for seed in 0..10 {
         let mut sim = Sim::new(seed);
         let mut rng = Rng::new(seed);
@@ -655,6 +781,7 @@ fn frantic_play_keeps_the_board_intact() {
                 if let Event::Exploded(e) = &event {
                     exploded += u32::from(e.kind == SpecialKind::Flame);
                     struck += u32::from(e.kind == SpecialKind::Lightning);
+                    cubes += u32::from(e.kind == SpecialKind::Hypercube);
                 }
                 if let Event::MoveFinished { points: p, .. } = event {
                     finished += 1;
@@ -682,5 +809,5 @@ fn frantic_play_keeps_the_board_intact() {
         assert!(finished == started && sim.active.is_empty());
         assert_eq!(points, sim.score, "every point belongs to a move");
     }
-    assert!(exploded > 100 && struck > 10);
+    assert!(exploded > 100 && struck > 10 && cubes > 0);
 }

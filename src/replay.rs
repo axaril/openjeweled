@@ -213,6 +213,7 @@ mod tests {
             Setup::Five,
             Setup::Waiting,
             Setup::Multi,
+            Setup::Hypercube,
         ] {
             let mut session = Session::new(3);
             while !session.sim().is_settled() {

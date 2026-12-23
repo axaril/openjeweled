@@ -37,7 +37,7 @@ pub const REPLAY: Vec2 = Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1118.0);
 pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 38.0);
 /// The first of the buttons of debug mode. The others are below.
 pub const DEBUG: Vec2 = Vec2::new(SIDEBAR_MIDDLE, 595.0);
-pub const DEBUG_SPACING: f32 = 58.0;
+pub const DEBUG_SPACING: f32 = 48.0;
 /// The height of the other rows.
 const ROW: f32 = 72.0;
 
@@ -221,6 +221,7 @@ fn spawn_debug(mut commands: Commands) {
         ("FIVE", "3", Action::Prepare(Setup::Five)),
         ("WAITING", "4", Action::Prepare(Setup::Waiting)),
         ("MULTI", "5", Action::Prepare(Setup::Multi)),
+        ("HYPERCUBE", "6", Action::Prepare(Setup::Hypercube)),
     ];
     let size = Vec2::new(WIDTH, DEBUG_SPACING);
     spawn_rows(&mut commands, Shown::Debug, &rows, DEBUG, size, z::HUD);

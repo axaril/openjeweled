@@ -77,6 +77,9 @@ impl Sim {
 
     /// Prefer colours for new gems that leave a move on the board once everything lands.
     fn recolor_until_playable(&mut self, spawned: &[Pos]) {
+        if self.has_hypercube() {
+            return;
+        }
         for _ in 0..RECOLOR_ATTEMPTS {
             let landed = self.colors_where(|p| self.gem(p).is_some_and(|gem| !gem.is_doomed()));
             if has_move(&landed) {

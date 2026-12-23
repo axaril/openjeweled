@@ -2,7 +2,7 @@
 //! one swap to use.
 
 use super::{
-    COLORS, Pos, Sim, SpecialKind, Swap,
+    COLORS, Gem, Pos, Sim, SpecialKind, Swap,
     matching::{Colors, makes_match, match_groups, moves_in},
     positions,
 };
@@ -21,6 +21,8 @@ pub enum Setup {
     Waiting,
     /// An L or T with a line of four, which leaves both a lightning gem and a flame gem.
     Multi,
+    /// A hypercube. If there is one already, beside it, so that the two can be swapped.
+    Hypercube,
 }
 
 /// How many rows the fourth gem falls. It has to take longer than the swap.
@@ -31,6 +33,7 @@ impl Setup {
         match self {
             Self::Flame => Some(SpecialKind::Flame),
             Self::Lightning => Some(SpecialKind::Lightning),
+            Self::Hypercube => Some(SpecialKind::Hypercube),
             Self::Five | Self::Waiting | Self::Multi => None,
         }
     }
@@ -67,6 +70,9 @@ impl Sim {
         if !self.is_settled() {
             return None;
         }
+        if setup == Setup::Hypercube {
+            return self.prepare_hypercube();
+        }
         let mut plans = plans(setup);
         let mut spoiling = None;
         while !plans.is_empty() {
@@ -83,6 +89,40 @@ impl Sim {
         spoiling.map(|plan| self.carry_out(&plan, setup))
     }
 
+    /// Turn a gem into a hypercube, and return the swap that uses it.
+    fn prepare_hypercube(&mut self) -> Option<Swap> {
+        let is_plain = |p| self.gem(p).is_some_and(|gem| gem.special.is_none());
+        let is_cube = |p| self.gem(p).is_some_and(Gem::is_hypercube);
+        let beside = |from: Pos| positions().filter(move |to| from.adjacent(*to));
+        let mut swaps: Vec<Swap> = positions()
+            .filter(|&from| is_plain(from))
+            .flat_map(|from| beside(from).map(move |to| Swap { from, to }))
+            .filter(|swap| is_cube(swap.to) || is_plain(swap.to))
+            .collect();
+        if swaps.iter().any(|swap| is_cube(swap.to)) {
+            swaps.retain(|swap| is_cube(swap.to));
+        }
+        // As in `spares_others`.
+        let colors = self.colors_at_rest();
+        let before = self.worthwhile(&colors);
+        let spares_others = |swap: &Swap| {
+            let mut colors = colors;
+            colors[swap.from.row][swap.from.col] = None;
+            let after = self.worthwhile(&colors);
+            before.iter().all(|found| after.contains(found))
+        };
+        let sparing: Vec<Swap> = swaps.iter().copied().filter(spares_others).collect();
+        if !sparing.is_empty() {
+            swaps = sparing;
+        }
+        if swaps.is_empty() {
+            return None;
+        }
+        let swap = swaps[self.rng.next() as usize % swaps.len()];
+        self.gem_mut(swap.from)?.special = Some(SpecialKind::Hypercube);
+        Some(swap)
+    }
+
     fn colors_after(&self, plan: &Plan) -> Colors {
         let mut colors = self.colors_at_rest();
         for p in plan.colored() {
@@ -95,6 +135,10 @@ impl Sim {
     fn is_possible(&self, plan: &Plan) -> bool {
         let is_plain = |p| self.gem(p).is_some_and(|gem| gem.special.is_none());
         let before = self.colors_after(plan);
+        // Swapping a hypercube would set it off.
+        if self.gem(plan.swap.to).is_some_and(Gem::is_hypercube) {
+            return false;
+        }
         if !plan.colored().all(is_plain) || plan.colored().any(|p| makes_match(&before, p)) {
             return false;
         }
@@ -197,6 +241,8 @@ fn shapes(setup: Setup, to: Pos) -> Vec<Vec<Pos>> {
     match setup {
         Setup::Flame | Setup::Lightning => [across(3), down(3)].concat(),
         Setup::Five => [across(5), down(5)].concat(),
+        // It needs no match.
+        Setup::Hypercube => Vec::new(),
         // The falling gem must land in a row, and be in sight all the way.
         Setup::Waiting if to.row < LIFT => Vec::new(),
         Setup::Waiting => across(4),

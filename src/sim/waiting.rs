@@ -40,7 +40,7 @@ impl Sim {
                 if gem.is_doomed() || gem.y < IN_SIGHT {
                     break;
                 }
-                if gem.state == GemState::Free {
+                if gem.state == GemState::Free && !gem.is_hypercube() {
                     colors[p.row][p.col] = Some(gem.color);
                 }
             }
@@ -51,11 +51,6 @@ impl Sim {
 
 /// Whether `more` is the match `now` with further gems, and leaves no fewer special gems.
 fn is_better(more: &[Pos], now: &[Pos]) -> bool {
-    let created = |cells: &[Pos]| {
-        earned_specials(cells, cells[0])
-            .iter()
-            .filter(|earned| earned.kind.is_created())
-            .count()
-    };
+    let created = |cells: &[Pos]| earned_specials(cells, cells[0]).len();
     more.len() > now.len() && now.iter().all(|p| more.contains(p)) && created(more) >= created(now)
 }

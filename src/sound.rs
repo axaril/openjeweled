@@ -34,10 +34,11 @@ enum Sound {
     Five,
     MakeFlame,
     MakeLightning,
-    /// A flame gem and a lightning gem going off.
+    /// A flame gem, a lightning gem and a hypercube going off.
     Blast,
     Zap,
-    /// The gems hit by either.
+    Prism,
+    /// The gems hit by any of them.
     Shatter,
     /// Gems landing on each other.
     Land,
@@ -50,7 +51,7 @@ enum Sound {
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 25] = [
+const LOUDNESS: [(Sound, f32); 26] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -65,6 +66,7 @@ const LOUDNESS: [(Sound, f32); 25] = [
     (Sound::MakeLightning, 0.09),
     (Sound::Blast, 0.09),
     (Sound::Zap, 0.18),
+    (Sound::Prism, 0.15),
     (Sound::Shatter, 0.125),
     (Sound::Land, 0.032),
     (Sound::Praise(0), 0.14),
@@ -243,10 +245,14 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             }
             Event::Exploded(e) => {
                 sounds.push(match e.kind {
+                    SpecialKind::Flame => Sound::Blast,
                     SpecialKind::Lightning => Sound::Zap,
-                    _ => Sound::Blast,
+                    SpecialKind::Hypercube => Sound::Prism,
                 });
-                sounds.push(Sound::Shatter);
+                // The light of a hypercube takes a while to break anything.
+                if e.kind != SpecialKind::Hypercube {
+                    sounds.push(Sound::Shatter);
+                }
             }
             Event::Struck(_) => sounds.push(Sound::Shatter),
             Event::Landed => has_landed = true,

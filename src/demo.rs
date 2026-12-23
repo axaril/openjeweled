@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug` or `multi` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi` or `cube` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     input::{Pointer, read_pointer},
     layout::pos_center,
     replay::AWESOME_POINTS,
-    sim::{Event, Pos, Sim, SpecialKind, Swap},
+    sim::{Event, Gem, Pos, Setup, Sim, SpecialKind, Swap},
     sound::Muted,
     ui::{DEBUG, DEBUG_SPACING, HINT, MENU, REPLAY, RESUME},
 };
@@ -137,6 +137,7 @@ pub fn plugin(app: &mut App) {
         ("lightning", lightning()),
         ("debug", debug()),
         ("multi", multi()),
+        ("cube", cube()),
     ]
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
@@ -357,6 +358,7 @@ fn debug() -> Vec<Step> {
         Wait(0.35),
         Shot("13d-debug-five-matched"),
         Wait(4.0),
+        Check("it leaves a hypercube", has_cube),
         Check("no flame gem yet", |g| !has_flame(g)),
         // Swaps by itself, and the match waits for a fourth gem.
         button(3.0),
@@ -392,6 +394,82 @@ fn multi() -> Vec<Step> {
         Do(Action::ToggleDebug),
         Wait(0.2),
     ]
+}
+
+/// Hypercubes, prepared in debug mode: one made and used, and then two swapped with each other.
+fn cube() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(7),
+        Wait(0.5),
+        Do(Action::ToggleDebug),
+        Do(Action::Prepare(Setup::Five)),
+        Wait(2.5),
+        DragHint,
+        Wait(0.3),
+        Shot("15-cube-created"),
+        Wait(0.12),
+        Shot("15-cube-created-b"),
+        Wait(0.15),
+        Shot("15-cube-created-c"),
+        Wait(2.5),
+        Check("there is a hypercube", has_cube),
+        Shot("15b-cube"),
+        // Far enough apart to see it turn inside out.
+        Wait(0.8),
+        Shot("15b-cube-b"),
+        Wait(0.8),
+        Shot("15b-cube-c"),
+        Wait(0.8),
+        Shot("15b-cube-d"),
+        Wait(0.8),
+        Shot("15b-cube-e"),
+        Wait(0.8),
+        Shot("15b-cube-f"),
+        ClickSpecial,
+        Wait(0.4),
+        Check("hypercube is selected", |g| g.selected.is_some()),
+        Shot("15c-cube-selected"),
+        ClickSpecial,
+        Wait(0.5),
+        PlayFor(|e| matches!(e, Event::Exploded(e) if e.kind == SpecialKind::Hypercube)),
+        Wait(0.45),
+        Shot("16-prism"),
+        Wait(0.25),
+        Shot("16b-prism"),
+        Wait(0.25),
+        Shot("16c-prism"),
+        Wait(0.2),
+        Shot("16d-prism"),
+        Wait(0.2),
+        Shot("16e-prism"),
+        Wait(4.0),
+        Check("hypercube is gone", |g| !has_cube(g)),
+        Do(Action::Prepare(Setup::Hypercube)),
+        Wait(0.3),
+        Do(Action::Prepare(Setup::Hypercube)),
+        Wait(0.6),
+        Check("two hypercubes are prepared", |g| {
+            let is_cube = |(_, gem): &(Pos, &Gem)| gem.is_hypercube();
+            g.visible_sim().gems().filter(is_cube).count() == 2
+        }),
+        Shot("17-two-cubes"),
+        DragHint,
+        Wait(0.75),
+        Shot("17b-all"),
+        Wait(0.4),
+        Shot("17c-all"),
+        Wait(0.25),
+        Shot("17d-all"),
+        Wait(4.0),
+        Check("both are gone", |g| !has_cube(g)),
+        Do(Action::ToggleDebug),
+        Wait(0.2),
+    ]
+}
+
+fn has_cube(game: &Game) -> bool {
+    game.visible_sim().gems().any(|(_, gem)| gem.is_hypercube())
 }
 
 fn has_lightning(game: &Game) -> bool {

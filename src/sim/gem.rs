@@ -1,6 +1,8 @@
 //! A gem, and what the cells of the board hold.
 
-use super::{Blasted, Cause, Pos, SpecialKind, explosions::delay_until_struck, strike_reach};
+use super::{
+    Blasted, Cause, EVERY_COLOR, Pos, SpecialKind, explosions::delay_until_struck, strike_reach,
+};
 
 /// How long a swap takes.
 pub(super) const SWAP_TICKS: u32 = 24;
@@ -26,13 +28,14 @@ pub enum GemState {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Gem {
     pub id: u32,
+    /// For a hypercube it means nothing until it is set off. Then it is that of the gems it
+    /// destroys, or [`EVERY_COLOR`].
     pub color: usize,
     /// Vertical position in rows. A gem owns the cell it is falling to, so `y <= row`.
     pub y: f32,
     /// Falling speed in rows per second.
     pub(super) vy: f32,
     pub state: GemState,
-    /// Never a [`SpecialKind::Hypercube`] so far.
     pub special: Option<SpecialKind>,
     /// Burns down while the gem is free, so a gem hit in mid-swap finishes the swap first.
     pub(super) fuse: Option<Fuse>,
@@ -53,7 +56,16 @@ impl Gem {
         self.special == Some(SpecialKind::Lightning)
     }
 
-    /// Whether the gem waits to be destroyed by lightning. It stays where it is until then.
+    pub fn is_hypercube(&self) -> bool {
+        self.special == Some(SpecialKind::Hypercube)
+    }
+
+    /// Whether the gem has gone off, but is still there while it destroys others.
+    pub fn is_spent(&self) -> bool {
+        self.fuse.is_some_and(|fuse| fuse.spent)
+    }
+
+    /// Whether the gem waits to be destroyed by lightning or a hypercube. It stays where it is until then.
     pub(super) fn is_held(&self) -> bool {
         self.fuse.is_some_and(|fuse| fuse.struck)
     }
@@ -63,7 +75,7 @@ impl Gem {
         self.fuse.is_some() || matches!(self.state, GemState::Clearing { .. })
     }
 
-    /// Have lightning from a lightning gem at `y` and `from_col` destroy this gem in its turn.
+    /// Have a lightning gem or a hypercube at `y` and `from_col` destroy this gem in its turn.
     pub(super) fn strike(&mut self, col: usize, y: f32, from_col: usize, cause: Cause) {
         let away = (self.y - y).abs().max(col.abs_diff(from_col) as f32);
         self.vy = 0.0;
@@ -79,7 +91,11 @@ impl Gem {
         Blasted {
             y: self.y,
             col,
-            color: self.color,
+            color: if self.is_hypercube() {
+                EVERY_COLOR
+            } else {
+                self.color
+            },
         }
     }
 
@@ -98,7 +114,7 @@ impl Gem {
 pub(super) struct Fuse {
     pub(super) ticks: u32,
     pub(super) cause: Cause,
-    /// Whether it was lit by lightning.
+    /// Whether it was lit by a lightning gem or a hypercube.
     pub(super) struck: bool,
     /// Whether the gem has gone off already, if it is a special gem.
     pub(super) spent: bool,

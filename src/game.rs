@@ -339,6 +339,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
         (KeyCode::Digit3, Setup::Five),
         (KeyCode::Digit4, Setup::Waiting),
         (KeyCode::Digit5, Setup::Multi),
+        (KeyCode::Digit6, Setup::Hypercube),
     ] {
         if keys.just_pressed(key) {
             actions.write(Action::Prepare(setup));

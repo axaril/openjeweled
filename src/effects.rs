@@ -1,7 +1,8 @@
 //! Short-lived decoration: shards, score popups, compliments and explosions. This spawns
 //! them in answer to [`SimEvent`]s; `motion` moves them and takes them away. `blast` draws
 //! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
-//! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off.
+//! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `prism`
+//! draws a hypercube going off.
 //! `tape` makes a replay look like an old video tape.
 
 mod blast;
@@ -9,6 +10,7 @@ mod burst;
 mod charge;
 mod ignite;
 mod motion;
+mod prism;
 mod strike;
 mod tape;
 mod warp;
@@ -20,8 +22,8 @@ use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, pos_center, z},
     replay::AWESOME_POINTS,
     sim::{
-        Blasted, COLORS, Event, Explosion, Match, Pos, SIZE, STRIKE_DELAY, STRIKE_SPREAD,
-        SpecialKind, TICK_HZ, strike_reach,
+        Blasted, COLORS, EVERY_COLOR, Event, Explosion, Match, Pos, SIZE, STRIKE_DELAY,
+        STRIKE_SPREAD, SpecialKind, TICK_HZ, delay_until_struck, strike_reach,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
@@ -29,6 +31,7 @@ use blast::BlastMaterial;
 use charge::ChargeMaterial;
 use ignite::IgniteMaterial;
 use motion::{Bursting, Fading, Tumbling};
+use prism::PrismMaterial;
 use std::f32::consts::FRAC_PI_2;
 use strike::StrikeMaterial;
 use warp::Exploding;
@@ -72,6 +75,15 @@ const ZAP_LIFE: f32 = 0.6;
 /// Size of the warp for lightning gem destroys.
 const ZAP_SIZE: f32 = 1.0;
 
+/// The same where a hypercube is made.
+const FOLD_LIFE: f32 = 0.7;
+const FOLD_SIZE: f32 = 0.8;
+
+/// How bright the beams of a hypercube are, to one colour and to the whole board. There are so
+/// many of the latter that they would blind.
+const BEAMS: f32 = 1.0;
+const ALL_BEAMS: f32 = 0.4;
+
 #[derive(Resource)]
 struct EffectArt {
     /// By colour.
@@ -81,6 +93,8 @@ struct EffectArt {
     charge: (Handle<Mesh>, Handle<ChargeMaterial>),
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
     strikes: [[(Handle<Mesh>, Handle<StrikeMaterial>); SIZE]; COLORS],
+    /// By the colour of the gems, and then the same, dimmer, for when they are all destroyed.
+    prisms: [[(Handle<Mesh>, Handle<PrismMaterial>); COLORS + 1]; 2],
 }
 
 pub fn plugin(app: &mut App) {
@@ -90,6 +104,7 @@ pub fn plugin(app: &mut App) {
         ignite::plugin,
         charge::plugin,
         strike::plugin,
+        prism::plugin,
         warp::plugin,
         tape::plugin,
     ))
@@ -118,8 +133,10 @@ fn load(
     mut ignitions: ResMut<Assets<IgniteMaterial>>,
     mut charges: ResMut<Assets<ChargeMaterial>>,
     mut strikes: ResMut<Assets<StrikeMaterial>>,
+    mut prisms: ResMut<Assets<PrismMaterial>>,
 ) {
     let strip = meshes.add(strike::quad());
+    let beam = meshes.add(prism::quad());
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
@@ -129,6 +146,14 @@ fn load(
             std::array::from_fn(|reach| {
                 let material = StrikeMaterial::new(color, reach, STRIKE_LIFE, ZAP_FLASH);
                 (strip.clone(), strikes.add(material))
+            })
+        }),
+        prisms: [BEAMS, ALL_BEAMS].map(|brightness| {
+            std::array::from_fn(|color| {
+                // Another hypercube is white.
+                let color = GEM_COLORS.get(color).copied().unwrap_or(Color::WHITE);
+                let material = PrismMaterial::new(color, brightness, ZAP_FLASH / STRIKE_LIFE);
+                (beam.clone(), prisms.add(material))
             })
         }),
     });
@@ -179,7 +204,9 @@ impl Stage<'_, '_> {
             match earned.kind {
                 SpecialKind::Flame => self.ignite(center(&earned.at)),
                 SpecialKind::Lightning => self.charge(center(&earned.at)),
-                SpecialKind::Hypercube => {}
+                SpecialKind::Hypercube => {
+                    self.warp(center(&earned.at), FOLD_LIFE, FOLD_SIZE);
+                }
             }
         }
         let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
@@ -192,11 +219,13 @@ impl Stage<'_, '_> {
             self.scatter_shards(gem.color, from);
         }
         let center = cell_center(explosion.y, explosion.col as f32);
-        if explosion.kind == SpecialKind::Lightning {
-            let reach = strike_reach(explosion.y, explosion.col);
-            self.strike(center, explosion.color, reach);
-        } else {
-            self.explode(center);
+        match explosion.kind {
+            SpecialKind::Flame => self.explode(center),
+            SpecialKind::Lightning => {
+                let reach = strike_reach(explosion.y, explosion.col);
+                self.strike(center, explosion.color, reach);
+            }
+            SpecialKind::Hypercube => self.refract(center, explosion),
         }
         if explosion.points > 0 {
             // Lower, to keep clear of the points for the match.
@@ -232,7 +261,14 @@ impl Stage<'_, '_> {
 
     /// Break the gem centred on `from`. The pieces start out in their places in the gem.
     fn scatter_shards(&mut self, color: usize, from: Vec2) {
-        for shard in &self.art.shards[color] {
+        for (piece, shard) in self.art.shards[color % COLORS].iter().enumerate() {
+            // A hypercube breaks into pieces of every colour.
+            let shard = if color == EVERY_COLOR {
+                let pieces = &self.art.shards[piece % COLORS];
+                &pieces[piece % pieces.len()]
+            } else {
+                shard
+            };
             let n = self.counter.next();
             let outwards = shard.offset.xy().to_angle();
             let angle = outwards + (spread(n) - 0.5) * 1.5;
@@ -319,7 +355,33 @@ impl Stage<'_, '_> {
         }
     }
 
-    /// Lightning destroys a gem, which breaks. `strike.wesl` draws the flash.
+    /// A hypercube goes off, and sends light to every gem that it destroys.
+    fn refract(&mut self, center: Vec2, explosion: &Explosion) {
+        let reach = strike_reach(explosion.y, explosion.col);
+        let beams = usize::from(explosion.color == EVERY_COLOR);
+        for gem in &explosion.targets {
+            let away = (gem.y - explosion.y)
+                .abs()
+                .max(gem.col.abs_diff(explosion.col) as f32);
+            let hit = delay_until_struck(away, reach) as f32 / TICK_HZ as f32 / STRIKE_LIFE;
+            let seed = prism::seed(hit, self.counter.next().wrapping_mul(157));
+            let from = at(center, z::SHARDS - 1.0);
+            let to = at(cell_center(gem.y, gem.col as f32), 0.0);
+            let way = (to.translation - from.translation).xy();
+            let (mesh, material) = &self.art.prisms[beams][gem.color];
+            self.commands.spawn((
+                Mesh2d(mesh.clone()),
+                MeshMaterial2d(material.clone()),
+                burst::pack(0.0, seed),
+                prism::place(from, way),
+                Fading::new(STRIKE_LIFE),
+                Bursting { seed },
+            ));
+        }
+    }
+
+    /// Lightning or a hypercube destroys a gem, which breaks. `strike.wesl` or `prism.wesl` draws
+    /// the flash.
     fn zap(&mut self, gem: &Blasted) {
         let center = cell_center(gem.y, gem.col as f32);
         self.scatter_shards(gem.color, center);

@@ -2,15 +2,16 @@
 
 use crate::{
     Frame,
-    game::{Game, SimEvent},
+    game::Game,
     gem::{
         self, GemMaterial, Lights,
         aura::{self, Aura, Edge},
         flame::FlameMaterial,
+        hypercube::{self, HypercubeMaterial},
         lightning::LightningMaterial,
     },
     layout::{BOARD, CELL, at, cell_center, pos_center, z},
-    sim::{COLORS, Event, Gem, GemState, Pos, SpecialKind, positions},
+    sim::{COLORS, Gem, GemState, Pos, SpecialKind, positions},
 };
 use bevy::{
     ecs::{query::QueryData, system::SystemParam},
@@ -22,6 +23,9 @@ use std::f32::consts::{PI, TAU};
 
 /// How fast the selected gem turns, in radians per second.
 const SPIN: f32 = TAU / 2.0;
+/// How many times faster a hypercube turns while it is selected, and while it goes off.
+const EAGER: f32 = 2.2;
+const FRENZY: f32 = 9.0;
 
 /// What the gems are drawn with, and the entities that draw them.
 #[derive(Resource)]
@@ -49,8 +53,20 @@ struct GemView {
     fire: Option<AuraView<FlameMaterial>>,
     /// The sparks, if it is a lightning gem.
     sparks: Option<AuraView<LightningMaterial>>,
-    /// How brightly a special gem shines on others. Rises to 1 once it is made.
+    /// The hypercube that is drawn in its place, if it is one.
+    cube: Option<CubeView>,
+    /// How brightly a special gem shines on others. Rises to 1 once it is made. A hypercube
+    /// takes the place of the gem as this rises.
     shine: f32,
+}
+
+/// A hypercube on screen.
+struct CubeView {
+    entity: Entity,
+    material: Handle<HypercubeMaterial>,
+    /// See [`hypercube::Pose`].
+    turn: f32,
+    charge: f32,
 }
 
 /// What surrounds a special gem on screen.
@@ -64,12 +80,32 @@ struct AuraView<M: Aura> {
 impl GemView {
     /// Turn, glow and shine a little further. `gem` is what it shows.
     fn advance(&mut self, gem: &Gem, selected: bool, dt: f32) {
-        self.animate(selected, gem::NEUTRAL_TURNS[gem.color], dt);
+        self.animate(selected, gem::NEUTRAL_TURNS[look(gem)], dt);
         self.shine = if gem.special.is_some() {
             (self.shine + dt * 3.0).min(1.0)
         } else {
             0.0
         };
+        if let Some(cube) = &mut self.cube {
+            // It is made in a flash, which wears off. When it goes off, it lights up for good.
+            let (target, rate) = if gem.is_spent() {
+                (1.0, 5.0)
+            } else {
+                (0.0, 3.0)
+            };
+            cube.charge += (target - cube.charge) * (1.0 - (-dt * rate).exp());
+            let speed = 1.0 + (EAGER - 1.0) * self.glow + (FRENZY - 1.0) * cube.charge;
+            cube.turn += dt * speed;
+        }
+    }
+
+    /// How much of the gem itself is seen. A hypercube covers it.
+    fn gem_alpha(&self) -> f32 {
+        if self.cube.is_some() {
+            1.0 - self.shine
+        } else {
+            1.0
+        }
     }
 
     /// `neutral` is the turn after which this gem looks the same again.
@@ -86,6 +122,11 @@ impl GemView {
             self.angle = if step >= left { 0.0 } else { self.angle + step };
         }
     }
+}
+
+/// Which look and cut a gem has. A hypercube may have no colour, but is not drawn as a gem.
+fn look(gem: &Gem) -> usize {
+    gem.color.min(COLORS - 1)
 }
 
 /// Where and how a gem is drawn at this moment.
@@ -149,7 +190,7 @@ impl Pose {
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, (load, spawn_tiles))
-        .add_systems(Update, (draw_gems, log_specials).in_set(Frame::Draw));
+        .add_systems(Update, draw_gems.in_set(Frame::Draw));
 }
 
 fn load(
@@ -202,6 +243,7 @@ fn draw_gems(
     mut views: Query<GemParts>,
     mut fires: Auras<FlameMaterial>,
     mut sparks: Auras<LightningMaterial>,
+    mut cubes: Cubes,
     mut gem_materials: ResMut<Assets<GemMaterial>>,
 ) {
     let mut unused = std::mem::take(&mut art.entities);
@@ -240,12 +282,14 @@ fn draw_gems(
             &mut view.sparks,
             gem.is_lightning(),
         );
+        cubes.replace(&mut commands, &art, &turned, view, pose.alpha);
         if parts.transform.translation.z != pose.depth {
             // Bevy only looks at the depth of a 2D mesh when it is queued,
             // which a change of material causes and a move does not.
             parts.material.set_changed();
             fires.requeue(&parts.view.fire);
             sparks.requeue(&parts.view.sparks);
+            cubes.requeue(&parts.view.cube);
         }
         parts.show(&art, gem, &pose);
         add_light(&mut lights, gem, &pose, parts.view.shine);
@@ -265,7 +309,7 @@ fn draw_gems(
 }
 
 fn spawn_gem(commands: &mut Commands, art: &GemArt, gem: &Gem, pose: &Pose) -> Entity {
-    let (mesh, material) = &art.looks[gem.color];
+    let (mesh, material) = &art.looks[look(gem)];
     commands
         .spawn((
             GemView::default(),
@@ -280,11 +324,12 @@ fn spawn_gem(commands: &mut Commands, art: &GemArt, gem: &Gem, pose: &Pose) -> E
 impl GemPartsItem<'_, '_> {
     /// Make it look like `gem`, touching only what has changed.
     fn show(&mut self, art: &GemArt, gem: &Gem, pose: &Pose) {
+        let alpha = pose.alpha * self.view.gem_alpha();
         self.tag
-            .set_if_neq(gem::pack(self.view.angle, pose.alpha, self.view.glow));
+            .set_if_neq(gem::pack(self.view.angle, alpha, self.view.glow));
         self.transform.set_if_neq(pose.transform());
         // The colour changes when the board is shuffled.
-        let (mesh, material) = &art.looks[gem.color];
+        let (mesh, material) = &art.looks[look(gem)];
         if self.mesh.0 != *mesh {
             self.mesh.0 = mesh.clone();
             self.material.0 = material.clone();
@@ -365,19 +410,68 @@ impl<M: Aura> Auras<'_, '_, M> {
     }
 }
 
-/// Hypercubes do not exist yet. Matches that earn one are logged; when they are added,
-/// `Earned::at` is where the gem should appear.
-fn log_specials(mut events: MessageReader<SimEvent>) {
-    for SimEvent(event) in events.read() {
-        if let Event::Matched(m) = event {
-            for earned in &m.specials {
-                if earned.kind == SpecialKind::Hypercube {
-                    debug!(
-                        "Hypercube earned at {:?} (gem colour {})",
-                        earned.at, m.color
-                    );
-                }
+/// What draws the hypercubes.
+#[derive(SystemParam)]
+struct Cubes<'w, 's> {
+    materials: ResMut<'w, Assets<HypercubeMaterial>>,
+    placed: Query<'w, 's, &'static mut MeshMaterial2d<HypercubeMaterial>>,
+}
+
+impl Cubes<'_, '_> {
+    /// Draw a hypercube in place of the gem if it is one, as it is turned at this moment.
+    fn replace(
+        &mut self,
+        commands: &mut Commands,
+        art: &GemArt,
+        turned: &Turned,
+        view: &mut GemView,
+        alpha: f32,
+    ) {
+        if !turned.gem.is_hypercube() {
+            if let Some(cube) = view.cube.take() {
+                commands.entity(cube.entity).despawn();
             }
+            return;
+        }
+        let (turn, charge) = view
+            .cube
+            .as_ref()
+            .map_or((0.0, 1.0), |c| (c.turn, c.charge));
+        let pose = hypercube::Pose {
+            turn,
+            alpha: alpha * view.shine,
+            glow: view.glow,
+            charge,
+            phase: gem::phase(turned.gem.id),
+        };
+        let look = HypercubeMaterial::new(&pose, art.top);
+        if let Some(cube) = &view.cube {
+            if let Some(mut material) = self.materials.get_mut(&cube.material) {
+                *material = look;
+            }
+        } else {
+            let material = self.materials.add(look);
+            let bundle = (
+                Mesh2d(art.aura_quad.clone()),
+                MeshMaterial2d(material.clone()),
+                Transform::from_xyz(0.0, 0.0, HypercubeMaterial::DEPTH),
+                ChildOf(turned.entity),
+            );
+            view.cube = Some(CubeView {
+                entity: commands.spawn(bundle).id(),
+                material,
+                turn,
+                charge,
+            });
+        }
+    }
+
+    /// Have Bevy look at the depth of a hypercube again.
+    fn requeue(&mut self, cube: &Option<CubeView>) {
+        if let Some(cube) = cube
+            && let Ok(mut material) = self.placed.get_mut(cube.entity)
+        {
+            material.set_changed();
         }
     }
 }

@@ -20,7 +20,7 @@ mod tests;
 mod waiting;
 
 pub use event::*;
-pub use explosions::{STRIKE_DELAY, STRIKE_SPREAD, strike_reach};
+pub use explosions::{STRIKE_DELAY, STRIKE_SPREAD, delay_until_struck, strike_reach};
 pub use gem::{Gem, GemState};
 pub use grid::*;
 pub use setup::Setup;
@@ -34,6 +34,8 @@ use rng::Rng;
 pub const SIZE: usize = 8;
 /// How many colours of gem there are. A colour is an index below this.
 pub const COLORS: usize = 7;
+/// Stands in for a colour where a hypercube destroys them all, and as that of its own pieces.
+pub const EVERY_COLOR: usize = COLORS;
 pub const TICK_HZ: f64 = 120.0;
 
 /// A move whose cascades are still running, and what it has scored so far.
@@ -51,7 +53,7 @@ pub struct Sim {
     next_gem: u32,
     next_move: MoveId,
     active: Vec<ActiveMove>,
-    /// Ticks until gems may start to fall again, after a lightning gem has gone off.
+    /// Ticks until gems may start to fall again, after a lightning gem or a hypercube has gone off.
     hold: u32,
     /// The cells whose swap completed on this tick, or whose match has been waiting since.
     swapped: Vec<Pos>,
@@ -160,7 +162,29 @@ impl Sim {
 
     /// Swaps that would match right now, using only gems at rest.
     pub fn available_moves(&self) -> Vec<Swap> {
-        moves_in(&self.colors_where(|p| self.is_at_rest(p) && !self.waiting.contains(&p)))
+        let is_ready = |p| self.is_at_rest(p) && !self.waiting.contains(&p);
+        let mut moves = moves_in(&self.colors_where(is_ready));
+        moves.extend(self.hypercube_moves());
+        moves
+    }
+
+    /// A hypercube can be swapped with any gem beside it.
+    fn hypercube_moves(&self) -> impl Iterator<Item = Swap> {
+        self.gems()
+            .filter(|(_, gem)| gem.is_hypercube())
+            .flat_map(|(from, _)| {
+                [(0, 1), (1, 0), (0, -1), (-1, 0)]
+                    .into_iter()
+                    .filter_map(move |(row, col)| from.offset(row, col))
+                    .map(move |to| Swap { from, to })
+            })
+            .filter(|&swap| self.can_swap(swap))
+    }
+
+    /// Whether there is a hypercube that is not being destroyed. If so, there is always a move.
+    fn has_hypercube(&self) -> bool {
+        self.gems()
+            .any(|(_, gem)| gem.is_hypercube() && !gem.is_doomed())
     }
 
     /// One of them, which differs from moment to moment.
@@ -179,10 +203,11 @@ impl Sim {
         self.colors_where(|p| self.is_at_rest(p))
     }
 
+    /// Leaves out the hypercubes, which match nothing.
     fn colors_where(&self, include: impl Fn(Pos) -> bool) -> Colors {
         let mut colors = [[None; SIZE]; SIZE];
         for (p, gem) in self.gems() {
-            if include(p) {
+            if include(p) && !gem.is_hypercube() {
                 colors[p.row][p.col] = Some(gem.color);
             }
         }
@@ -281,7 +306,9 @@ impl Sim {
         let mut landed = Vec::new();
         for (a, b, returning) in done {
             self.exchange(a, b);
-            if !returning && self.is_swap_wasted(a, b) {
+            if self.trigger_hypercube(a, b) {
+                landed.extend([a, b]);
+            } else if !returning && self.is_swap_wasted(a, b) {
                 if let Some(cause) = self.gem(a).and_then(|gem| gem.cause) {
                     self.begin_swap(Swap { from: a, to: b }, cause, true);
                 }
@@ -346,12 +373,12 @@ impl Sim {
                 })
             }));
             let matched = self.clear_match(color, cells, cause);
-            created.extend(matched.created().map(|earned| earned.at));
+            created.extend(matched.specials.iter().map(|earned| earned.at));
             matched_cells.extend_from_slice(&matched.cells);
             events.push(Event::Matched(matched));
         }
         for detonation in going_off {
-            if detonation.kind == SpecialKind::Lightning {
+            if detonation.kind.strikes() {
                 self.hold = STRIKE_TICKS;
                 self.delay_clears(&detonation, &matched_cells);
             } else if self.hold > 0 {
@@ -391,7 +418,7 @@ impl Sim {
         };
         for &p in &matched.cells {
             let Some(gem) = self.gem_mut(p) else { continue };
-            if let Some(earned) = matched.created().find(|earned| earned.at == p) {
+            if let Some(earned) = matched.specials.iter().find(|earned| earned.at == p) {
                 // If it was a special gem already, it goes off and is made anew.
                 gem.special = Some(earned.kind);
             } else {
@@ -448,7 +475,7 @@ impl Sim {
 
     /// Recolour the board if it has come to rest without a move left.
     fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
-        if !self.is_settled() || has_move(&self.colors_at_rest()) {
+        if !self.is_settled() || self.has_hypercube() || has_move(&self.colors_at_rest()) {
             return;
         }
         let colors = self.fresh_colors();

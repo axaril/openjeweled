@@ -214,6 +214,22 @@ pub fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
             t.rush(0.0, 2.6, (850.0, 800.0), 1.0, 0.1, sustain);
             t.rush(0.0, 2.6, (50.0, 45.0), 1.0, 0.06, sustain);
         }
+        Sound::Prism => {
+            // Glass that sings: a scale runs up as the light spreads, over a chord that swells
+            // until the gems break, at about 0.75 s.
+            for (i, step) in (5..19).enumerate() {
+                let at = 0.05 * i as f32;
+                t.ring(at, note(step), 0.32, 0.12 + 0.012 * i as f32);
+                t.pair(at, note(step + 5), 0.004, 0.2, 0.08);
+            }
+            for step in [0, 2, 3, 5] {
+                t.glide(0.0, 1.5, (note(5 + step), note(5 + step)), 0.22, swell);
+            }
+            t.glide(0.0, 1.5, (73.0, 73.4), 0.4, swell);
+            t.rush(0.0, 1.5, (3000.0, 9500.0), 1.2, 0.2, swell);
+            t.crackle(0.6, 0.8, 40, (5000.0, 10000.0), 0.2);
+            t.echo(0.16, 0.2);
+        }
         Sound::Shatter => {
             // A heavy thump and a long spray of splinters.
             t.rush(0.0, 1.9, (78.0, 48.0), 0.7, 0.95, linger);

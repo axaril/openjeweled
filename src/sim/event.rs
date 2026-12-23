@@ -20,16 +20,14 @@ impl Cause {
 }
 
 /// A kind of special gem.
-///
-/// Every match is classified and reported in [`Event::Matched`], but hypercubes are not
-/// created yet: all the gems of such a match clear as usual.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SpecialKind {
     /// Four in a line. When matched, destroys the gems around it.
     Flame,
     /// An L, T or + shape. When matched, destroys the gems in its row and column.
     Lightning,
-    /// Five or more in a line.
+    /// Five or more in a line. It has no colour and matches nothing. When swapped with a gem,
+    /// destroys all gems of that colour; with another hypercube, the whole board.
     Hypercube,
 }
 
@@ -58,11 +56,6 @@ impl Match {
     pub fn earns(&self, kind: SpecialKind) -> bool {
         self.specials.iter().any(|earned| earned.kind == kind)
     }
-
-    /// The special gems that it leaves behind.
-    pub(super) fn created(&self) -> impl Iterator<Item = &Earned> {
-        self.specials.iter().filter(|e| e.kind.is_created())
-    }
 }
 
 /// A gem destroyed by an explosion, where it was drawn at the time.
@@ -70,6 +63,7 @@ impl Match {
 pub struct Blasted {
     pub y: f32,
     pub col: usize,
+    /// [`EVERY_COLOR`](super::EVERY_COLOR) for a hypercube.
     pub color: usize,
 }
 
@@ -77,15 +71,18 @@ pub struct Blasted {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Explosion {
     pub kind: SpecialKind,
-    /// Of the special gem.
+    /// Of the special gem. For a hypercube, that of the gems it destroys, or
+    /// [`EVERY_COLOR`](super::EVERY_COLOR).
     pub color: usize,
     /// The centre, in rows. Not a whole number if the gem was falling.
     pub y: f32,
     pub col: usize,
     /// Those destroyed at once, without any special gems it has set off. For a flame gem, that
-    /// is all but itself. For a lightning gem it is none: an [`Event::Struck`] follows for each,
-    /// and for itself.
+    /// is all but itself. For a lightning gem or a hypercube it is none: an [`Event::Struck`]
+    /// follows for each, and for itself.
     pub gems: Vec<Blasted>,
+    /// Those that a lightning gem or a hypercube has yet to destroy, special gems included.
+    pub targets: Vec<Blasted>,
     pub cause: Cause,
     /// For all the gems it hits, including those that lightning has yet to destroy.
     pub points: u32,
@@ -95,8 +92,7 @@ pub struct Explosion {
 pub enum Event {
     Matched(Match),
     Exploded(Explosion),
-    /// The lightning of a lightning gem has destroyed this gem, which may be the lightning gem
-    /// itself. Any other special gem goes off instead, as [`Event::Exploded`].
+    /// A lightning gem or a hypercube has destroyed this gem, which may be itself. Any other special gem goes off instead, as [`Event::Exploded`].
     Struck(Blasted),
     /// One or more gems have landed on this tick, on another gem or at the bottom.
     Landed,
