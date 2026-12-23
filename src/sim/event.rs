@@ -83,6 +83,8 @@ pub struct Explosion {
     pub gems: Vec<Blasted>,
     /// Those that a lightning gem or a hypercube has yet to destroy, special gems included.
     pub targets: Vec<Blasted>,
+    /// Which of the targets a hypercube was swapped with, if that set it off.
+    pub first: Option<usize>,
     pub cause: Cause,
     /// For all the gems it hits, including those that lightning has yet to destroy.
     pub points: u32,

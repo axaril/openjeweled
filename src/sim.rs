@@ -20,12 +20,15 @@ mod tests;
 mod waiting;
 
 pub use event::*;
-pub use explosions::{STRIKE_DELAY, STRIKE_SPREAD, delay_until_struck, strike_reach};
+pub use explosions::{
+    CUBE_DELAY, CUBE_SPREAD, LAST_IN_ORDER, STRIKE_DELAY, STRIKE_SPREAD, delay_until_struck,
+    reading_order, strike_reach,
+};
 pub use gem::{Gem, GemState};
 pub use grid::*;
 pub use setup::Setup;
 
-use explosions::{Detonation, STRIKE_TICKS};
+use explosions::Detonation;
 use gem::{CLEAR_TICKS, Cell, SWAP_TICKS};
 use matching::{Colors, crossing, earned_specials, has_move, makes_match, match_groups, moves_in};
 use rng::Rng;
@@ -370,6 +373,7 @@ impl Sim {
                     kind,
                     color,
                     cause,
+                    partner: None,
                 })
             }));
             let matched = self.clear_match(color, cells, cause);
@@ -379,7 +383,7 @@ impl Sim {
         }
         for detonation in going_off {
             if detonation.kind.strikes() {
-                self.hold = STRIKE_TICKS;
+                self.hold = self.hold.max(detonation.kind.strike_ticks());
                 self.delay_clears(&detonation, &matched_cells);
             } else if self.hold > 0 {
                 // Set off by lightning, perhaps. What it destroys must be gone too.

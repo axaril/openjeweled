@@ -1,8 +1,6 @@
 //! A gem, and what the cells of the board hold.
 
-use super::{
-    Blasted, Cause, EVERY_COLOR, Pos, SpecialKind, explosions::delay_until_struck, strike_reach,
-};
+use super::{Blasted, Cause, EVERY_COLOR, Pos, SpecialKind};
 
 /// How long a swap takes.
 pub(super) const SWAP_TICKS: u32 = 24;
@@ -75,15 +73,15 @@ impl Gem {
         self.fuse.is_some() || matches!(self.state, GemState::Clearing { .. })
     }
 
-    /// Have a lightning gem or a hypercube at `y` and `from_col` destroy this gem in its turn.
-    pub(super) fn strike(&mut self, col: usize, y: f32, from_col: usize, cause: Cause) {
-        let away = (self.y - y).abs().max(col.abs_diff(from_col) as f32);
+    /// Have a lightning gem or a hypercube destroy this gem after so many ticks.
+    pub(super) fn strike(&mut self, ticks: u32, cause: Cause) {
         self.vy = 0.0;
         self.fuse = Some(Fuse {
-            ticks: delay_until_struck(away, strike_reach(y, from_col)),
+            ticks,
             cause,
             struck: true,
             spent: false,
+            partner: None,
         });
     }
 
@@ -118,6 +116,8 @@ pub(super) struct Fuse {
     pub(super) struck: bool,
     /// Whether the gem has gone off already, if it is a special gem.
     pub(super) spent: bool,
+    /// The id of the gem that a hypercube was swapped with, if that set it off.
+    pub(super) partner: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

@@ -1,17 +1,17 @@
 //! Short-lived decoration: shards, score popups, compliments and explosions. This spawns
 //! them in answer to [`SimEvent`]s; `motion` moves them and takes them away. `blast` draws
 //! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
-//! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `prism`
+//! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `chain`
 //! and `flare` draw a hypercube going off.
 //! `tape` makes a replay look like an old video tape.
 
 mod blast;
 mod burst;
+mod chain;
 mod charge;
 mod flare;
 mod ignite;
 mod motion;
-mod prism;
 mod strike;
 mod tape;
 mod warp;
@@ -23,17 +23,18 @@ use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, pos_center, z},
     replay::AWESOME_POINTS,
     sim::{
-        Blasted, COLORS, EVERY_COLOR, Event, Explosion, Match, Pos, SIZE, STRIKE_DELAY,
-        STRIKE_SPREAD, SpecialKind, TICK_HZ, delay_until_struck, strike_reach,
+        Blasted, COLORS, CUBE_DELAY, CUBE_SPREAD, EVERY_COLOR, Event, Explosion, Match, Pos, SIZE,
+        STRIKE_DELAY, STRIKE_SPREAD, SpecialKind, TICK_HZ, delay_until_struck, reading_order,
+        strike_reach,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
+use chain::ChainMaterial;
 use charge::ChargeMaterial;
 use flare::FlareMaterial;
 use ignite::IgniteMaterial;
 use motion::{Bursting, Fading, Tumbling};
-use prism::PrismMaterial;
 use std::f32::consts::FRAC_PI_2;
 use strike::StrikeMaterial;
 use warp::Exploding;
@@ -83,12 +84,17 @@ const FOLD_SIZE: f32 = 0.8;
 
 /// How long the ring and the flares around a hypercube that goes off last, in seconds: until it
 /// breaks.
-const FLARE_LIFE: f32 = (STRIKE_DELAY + STRIKE_SPREAD) as f32 / TICK_HZ as f32;
+const FLARE_LIFE: f32 = (CUBE_DELAY + CUBE_SPREAD) as f32 / TICK_HZ as f32;
 
-/// How bright the beams of a hypercube are, to one colour and to the whole board. There are so
-/// many of the latter that they would blind.
-const BEAMS: f32 = 1.0;
-const ALL_BEAMS: f32 = 0.4;
+/// How long the flash at a gem that a hypercube destroys lasts, and how long its lightning is drawn,
+/// in seconds. The latter ends just as the last gem has vanished, 1.5 seconds after it went off.
+const CHAIN_FLASH: f32 = 0.25;
+const CHAIN_LIFE: f32 = FLARE_LIFE + CHAIN_FLASH;
+
+/// How bright the lightning of a hypercube is, to one colour and to the whole board, which has a lot
+/// more of it.
+const CHAINS: f32 = 1.0;
+const ALL_CHAINS: f32 = 0.75;
 
 #[derive(Resource)]
 struct EffectArt {
@@ -101,7 +107,7 @@ struct EffectArt {
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
     strikes: [[(Handle<Mesh>, Handle<StrikeMaterial>); SIZE]; COLORS],
     /// By the colour of the gems, and then the same, dimmer, for when they are all destroyed.
-    prisms: [[(Handle<Mesh>, Handle<PrismMaterial>); COLORS + 1]; 2],
+    chains: [[(Handle<Mesh>, Handle<ChainMaterial>); COLORS + 1]; 2],
 }
 
 pub fn plugin(app: &mut App) {
@@ -112,7 +118,7 @@ pub fn plugin(app: &mut App) {
         charge::plugin,
         flare::plugin,
         strike::plugin,
-        prism::plugin,
+        chain::plugin,
         warp::plugin,
         tape::plugin,
     ))
@@ -142,10 +148,10 @@ fn load(
     mut charges: ResMut<Assets<ChargeMaterial>>,
     mut flares: ResMut<Assets<FlareMaterial>>,
     mut strikes: ResMut<Assets<StrikeMaterial>>,
-    mut prisms: ResMut<Assets<PrismMaterial>>,
+    mut chains: ResMut<Assets<ChainMaterial>>,
 ) {
     let strip = meshes.add(strike::quad());
-    let beam = meshes.add(prism::quad());
+    let leap = meshes.add(chain::quad());
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
@@ -158,12 +164,13 @@ fn load(
                 (strip.clone(), strikes.add(material))
             })
         }),
-        prisms: [BEAMS, ALL_BEAMS].map(|brightness| {
+        chains: [(CHAINS, chain::LEAPS), (ALL_CHAINS, chain::SWEEP)].map(|(brightness, pace)| {
             std::array::from_fn(|color| {
                 // Another hypercube is white.
                 let color = GEM_COLORS.get(color).copied().unwrap_or(Color::WHITE);
-                let material = PrismMaterial::new(color, brightness, ZAP_FLASH / STRIKE_LIFE);
-                (beam.clone(), prisms.add(material))
+                let material =
+                    ChainMaterial::new(color, brightness, CHAIN_FLASH / CHAIN_LIFE, pace);
+                (leap.clone(), chains.add(material))
             })
         }),
     });
@@ -365,37 +372,50 @@ impl Stage<'_, '_> {
         }
     }
 
-    /// A hypercube goes off, and sends light to every gem that it destroys.
+    /// A hypercube goes off. Its lightning leaps from gem to gem, to all that it destroys.
     fn refract(&mut self, center: Vec2, explosion: &Explosion) {
-        // In front of the hypercube and its beams.
+        // In front of the hypercube and its lightning.
         let place = at(center, z::SHARDS + 1.0);
         let seed = self.counter.next() as u16;
         self.commands
             .spawn(play(&self.art.flare, seed, place, FLARE_LIFE));
-        let reach = strike_reach(explosion.y, explosion.col);
-        let beams = usize::from(explosion.color == EVERY_COLOR);
-        for gem in &explosion.targets {
-            let away = (gem.y - explosion.y)
-                .abs()
-                .max(gem.col.abs_diff(explosion.col) as f32);
-            let hit = delay_until_struck(away, reach) as f32 / TICK_HZ as f32 / STRIKE_LIFE;
-            let seed = prism::seed(hit, self.counter.next().wrapping_mul(157));
-            let from = at(center, z::SHARDS - 1.0);
-            let to = at(cell_center(gem.y, gem.col as f32), 0.0);
+        let is_all = explosion.color == EVERY_COLOR;
+        let place = |gem: &Blasted| Vec2::new(gem.col as f32, gem.y);
+        let gems: Vec<Vec2> = explosion.targets.iter().map(place).collect();
+        let source = Vec2::new(explosion.col as f32, explosion.y);
+        let leaps = if is_all {
+            let order = explosion
+                .targets
+                .iter()
+                .map(|gem| reading_order(gem.y, gem.col));
+            let waves: Vec<u32> = order.map(|wave| wave as u32).collect();
+            chain::sweep(&waves)
+        } else {
+            let seed = self.counter.next();
+            chain::leaps(gems.len(), explosion.first, seed)
+        };
+        for ((gem, to), leap) in explosion.targets.iter().zip(&gems).zip(&leaps) {
+            let from = (explosion.y, explosion.col);
+            let ticks = delay_until_struck(explosion.kind, explosion.color, from, (gem.y, gem.col));
+            let hit = ticks as f32 / TICK_HZ as f32 / CHAIN_LIFE;
+            let seed = chain::seed(leap, hit, self.counter.next());
+            let from = leap.from.map_or(source, |i| gems[i]);
+            let from = at(cell_center(from.y, from.x), z::SHARDS - 1.0);
+            let to = at(cell_center(to.y, to.x), 0.0);
             let way = (to.translation - from.translation).xy();
-            let (mesh, material) = &self.art.prisms[beams][gem.color];
+            let (mesh, material) = &self.art.chains[usize::from(is_all)][gem.color];
             self.commands.spawn((
                 Mesh2d(mesh.clone()),
                 MeshMaterial2d(material.clone()),
                 burst::pack(0.0, seed),
-                prism::place(from, way),
-                Fading::new(STRIKE_LIFE),
+                chain::place(from, way),
+                Fading::new(CHAIN_LIFE),
                 Bursting { seed },
             ));
         }
     }
 
-    /// Lightning or a hypercube destroys a gem, which breaks. `strike.wesl` or `prism.wesl` draws
+    /// Lightning or a hypercube destroys a gem, which breaks. `strike.wesl` or `chain.wesl` draws
     /// the flash.
     fn zap(&mut self, gem: &Blasted) {
         let center = cell_center(gem.y, gem.col as f32);

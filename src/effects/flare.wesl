@@ -16,8 +16,8 @@ const RING_GLOW: f32 = 0.10;
 const RING_LIGHT: f32 = 0.2;
 /// When the ring has grown to its full size, when it starts to fade and when it is gone, as a part of
 /// the whole, and how much it widens while it fades. If it is not gone by the end, it goes then.
-const RING_GROWN: f32 = 0.18;
-const RING_FADE: f32 = 0.18;
+const RING_GROWN: f32 = 0.38;
+const RING_FADE: f32 = 0.78;
 const RING_GONE: f32 = 1.42;
 const RING_SPREAD: f32 = 0.12;
 

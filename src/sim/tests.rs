@@ -279,18 +279,18 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     assert_eq!(sim.score, 50 + 240);
     let mut struck = Vec::new();
     let places: Vec<_> = sim.gems().map(|(p, gem)| (gem.id, p, gem.y)).collect();
-    // The timings may be tuned, so go on until both are over.
-    for tick in 1..=STRIKE_TICKS.max(STRIKE_DELAY + STRIKE_SPREAD) + CLEAR_TICKS + 1 {
+    let strike_ticks = SpecialKind::Lightning.strike_ticks();
+    for tick in 1..=strike_ticks + CLEAR_TICKS + 1 {
         for event in sim.step() {
             if let Event::Struck(gem) = event {
                 struck.push((tick, gem.y, gem.col));
             }
         }
-        if tick <= STRIKE_TICKS {
+        if tick <= strike_ticks {
             for (p, gem) in sim.gems() {
                 assert!(places.contains(&(gem.id, p, gem.y)), "{p:?} fell at {tick}");
             }
-        } else if tick == STRIKE_TICKS + 1 {
+        } else if tick == strike_ticks + 1 {
             for col in 0..SIZE {
                 let top = sim.gem(Pos::new(0, col)).unwrap();
                 assert!(
@@ -308,7 +308,8 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
         .chain((0..SIZE).map(|col| (7.0, col)))
         .map(|(y, col): (f32, usize)| {
             let away = (7.0 - y) + col.abs_diff(2) as f32;
-            (explosions::delay_until_struck(away, 7) + 1, y, col)
+            let ticks = STRIKE_DELAY + (away / 7.0 * STRIKE_SPREAD as f32).round() as u32;
+            (ticks + 1, y, col)
         })
         .collect();
     let order = |a: &(u32, f32, usize), b: &(u32, f32, usize)| a.partial_cmp(b).unwrap();
@@ -329,7 +330,7 @@ fn nothing_falls_until_all_that_lightning_sets_off_is_gone() {
     assert!(sim.swap(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     let mut went_off = 0;
-    for _ in 0..2 * STRIKE_TICKS {
+    for _ in 0..2 * SpecialKind::Lightning.strike_ticks() {
         went_off += explosions(&sim.step()).len();
         if sim.gems().any(|(p, gem)| gem.y < p.row as f32) {
             assert_eq!(went_off, 2);
@@ -403,6 +404,11 @@ fn a_hypercube_matches_nothing_but_can_always_be_swapped() {
 }
 
 #[test]
+fn a_hypercube_takes_a_second_and_a_half() {
+    assert_eq!(SpecialKind::Hypercube.strike_ticks() as f64 / TICK_HZ, 1.5);
+}
+
+#[test]
 fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
     let mut sim = board(PLAIN);
     make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
@@ -424,10 +430,16 @@ fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
         assert!(!sim.can_swap(pair));
         assert!(!events.contains(&Event::SwapRejected));
         assert_eq!(blast.targets.len(), doomed.len());
+        let first = &blast.targets[blast.first.unwrap()];
+        assert_eq!(
+            (first.y, first.col),
+            (3.0, 4),
+            "the one it was swapped with"
+        );
         assert_eq!(blast.points, 20 * doomed.len() as u32);
         assert!(sim.gem(Pos::new(3, 3)).unwrap().is_spent());
         let mut struck = Vec::new();
-        for _ in 0..STRIKE_TICKS + 1 {
+        for _ in 0..SpecialKind::Hypercube.strike_ticks() + 1 {
             struck.extend(sim.step().into_iter().filter_map(|e| match e {
                 Event::Struck(gem) => Some(gem.color),
                 _ => None,
@@ -458,9 +470,24 @@ fn two_hypercubes_destroy_the_whole_board() {
     let blast = explosions(&events)[0];
     assert_eq!((blast.color, blast.targets.len()), (EVERY_COLOR, 63));
     let mut went_off = 0;
-    for _ in 0..STRIKE_TICKS + 1 {
-        went_off += explosions(&sim.step()).len();
+    let mut struck = Vec::new();
+    for tick in 0..SpecialKind::Hypercube.strike_ticks() + 1 {
+        let events = sim.step();
+        went_off += explosions(&events).len();
+        struck.extend(events.iter().filter_map(|e| match e {
+            Event::Struck(gem) => Some((reading_order(gem.y, gem.col), tick)),
+            _ => None,
+        }));
     }
+    assert_eq!(struck.len(), 64);
+    // The one that was picked up goes with the last.
+    let (picked_up, end) = struck.remove(struck.iter().position(|(at, _)| *at == 35).unwrap());
+    struck.sort_unstable();
+    assert_eq!((picked_up, struck[62]), (35, (LAST_IN_ORDER, end)));
+    assert!(
+        struck.is_sorted_by_key(|(_, tick)| *tick) && struck[0].1 < struck[8].1,
+        "row by row, from the bottom left"
+    );
     assert_eq!(went_off, 0, "the second has nothing left to do");
     assert!(sim.gems().all(|(_, gem)| !before.contains(&gem.id)));
     settle(&mut sim);
