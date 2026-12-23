@@ -251,6 +251,17 @@ impl Game {
         }
     }
 
+    /// A direction key went down with the pointer at `position`: swap the gem there with its
+    /// neighbour. Does nothing unless both are at rest.
+    fn swap_towards(&mut self, position: Vec2, row: i32, col: i32) {
+        if let Some(from) = cell_at(position)
+            && let Some(to) = from.offset(row, col)
+            && self.session.sim().can_swap(Swap { from, to })
+        {
+            self.swap(from, to);
+        }
+    }
+
     /// The pointer is up.
     fn release(&mut self) {
         if self.drag.take().is_some_and(|drag| drag.deselect) {
@@ -288,7 +299,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, keyboard.in_set(Frame::Buttons))
         .add_systems(
             Update,
-            (handle_actions, board_gestures).chain().in_set(Frame::Act),
+            (handle_actions, board_gestures, direction_keys)
+                .chain()
+                .in_set(Frame::Act),
         );
 }
 
@@ -314,7 +327,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
         actions.write(Action::Replay);
     }
     // Not for players: it is left out of release builds.
-    if cfg!(debug_assertions) && keys.just_pressed(KeyCode::KeyD) {
+    if cfg!(debug_assertions) && keys.just_pressed(KeyCode::KeyG) {
         actions.write(Action::ToggleDebug);
     }
     for (key, setup) in [
@@ -406,5 +419,92 @@ fn board_gestures(mut game: ResMut<Game>, mut pointer: ResMut<Pointer>) {
         _ if !pointer.pressed => game.release(),
         Some(position) => game.drag_to(position),
         None => {}
+    }
+}
+
+/// Swap the gem under the pointer with a neighbour, by WASD or the arrow keys.
+fn direction_keys(keys: Res<ButtonInput<KeyCode>>, pointer: Res<Pointer>, mut game: ResMut<Game>) {
+    let Some(position) = pointer.position else {
+        return;
+    };
+    if !game.is_playing() {
+        return;
+    }
+    for (either, row, col) in [
+        ([KeyCode::KeyW, KeyCode::ArrowUp], -1, 0),
+        ([KeyCode::KeyA, KeyCode::ArrowLeft], 0, -1),
+        ([KeyCode::KeyS, KeyCode::ArrowDown], 1, 0),
+        ([KeyCode::KeyD, KeyCode::ArrowRight], 0, 1),
+    ] {
+        if keys.any_just_pressed(either) {
+            game.swap_towards(position, row, col);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{layout::cell_center, sim::GemState};
+
+    /// Press a key with the pointer over a cell, and return where the gem there is going.
+    fn press_key(game: Game, key: KeyCode, over: Pos) -> Option<Pos> {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        let mut app = App::new();
+        app.insert_resource(game)
+            .insert_resource(keys)
+            .insert_resource(Pointer {
+                position: Some(cell_center(over.row as f32, over.col as f32)),
+                ..default()
+            })
+            .add_systems(Update, direction_keys);
+        app.update();
+        match app
+            .world()
+            .resource::<Game>()
+            .visible_sim()
+            .gem(over)?
+            .state
+        {
+            GemState::Swapping { with, .. } => Some(with),
+            _ => None,
+        }
+    }
+
+    fn settled_game() -> Game {
+        let mut game = Game::new(7);
+        while !game.visible_sim().is_settled() {
+            game.step();
+        }
+        game
+    }
+
+    #[test]
+    fn direction_keys_swap_the_gem_under_the_pointer() {
+        for (key, row, col) in [
+            (KeyCode::KeyW, 2, 3),
+            (KeyCode::ArrowUp, 2, 3),
+            (KeyCode::KeyA, 3, 2),
+            (KeyCode::ArrowLeft, 3, 2),
+            (KeyCode::KeyS, 4, 3),
+            (KeyCode::ArrowDown, 4, 3),
+            (KeyCode::KeyD, 3, 4),
+            (KeyCode::ArrowRight, 3, 4),
+        ] {
+            let to = press_key(settled_game(), key, Pos::new(3, 3));
+            assert_eq!(to, Some(Pos::new(row, col)), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn direction_keys_do_nothing_off_the_board_in_gaps_or_while_paused() {
+        let corner = Pos::new(0, 0);
+        assert_eq!(press_key(settled_game(), KeyCode::KeyW, corner), None);
+        // The gems have yet to drop in.
+        assert_eq!(press_key(Game::new(7), KeyCode::KeyD, corner), None);
+        let mut paused = settled_game();
+        paused.mode = Mode::Paused;
+        assert_eq!(press_key(paused, KeyCode::KeyD, corner), None);
     }
 }
