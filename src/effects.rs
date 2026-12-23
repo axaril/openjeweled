@@ -2,6 +2,7 @@
 //! them in answer to [`SimEvent`]s; `motion` moves them and takes them away. `blast` draws
 //! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
 //! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off.
+//! `tape` makes a replay look like an old video tape.
 
 mod blast;
 mod burst;
@@ -9,6 +10,7 @@ mod charge;
 mod ignite;
 mod motion;
 mod strike;
+mod tape;
 mod warp;
 
 use crate::{
@@ -75,11 +77,12 @@ pub fn plugin(app: &mut App) {
         charge::plugin,
         strike::plugin,
         warp::plugin,
+        tape::plugin,
     ))
     .add_systems(Startup, load)
     .add_systems(
         Update,
-        (spawn, motion::systems(), bend).chain().in_set(Frame::Draw),
+        ((spawn, motion::systems(), bend).chain(), tape::play).in_set(Frame::Draw),
     );
 }
 
