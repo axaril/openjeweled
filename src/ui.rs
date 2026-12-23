@@ -1,6 +1,7 @@
 //! Everything around the board: score, level, buttons, replay controls and the menu.
 
 mod console;
+mod dialog;
 mod pill;
 mod score;
 
@@ -92,7 +93,7 @@ struct ScoreText {
 struct LevelText;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((score::plugin, console::plugin, pill::plugin))
+    app.add_plugins((score::plugin, console::plugin, pill::plugin, dialog::plugin))
         .add_systems(
             Startup,
             (spawn_hud, spawn_replay_controls, spawn_menu, spawn_debug),
@@ -189,18 +190,14 @@ fn spawn_replay_controls(mut commands: Commands) {
     ));
 }
 
-fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
+/// The writing and the buttons on the panel that `dialog` draws, and what dims the game behind it.
+fn spawn_menu(mut commands: Commands) {
     let middle = VIEW_CENTER;
     commands.spawn((
         Shown::Menu,
         // Large enough to dim windows of any shape.
         Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.55), DESIGN * 5.0),
         at(middle.x, middle.y, z::DIALOG),
-    ));
-    commands.spawn((
-        Shown::Menu,
-        Sprite::from_image(assets.load("art/ui/dialog/background.png")),
-        at(middle.x, middle.y, z::DIALOG + 1.0),
     ));
     commands.spawn((
         Shown::Menu,

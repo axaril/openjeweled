@@ -13,6 +13,7 @@ mod game;
 mod gem;
 mod input;
 mod layout;
+mod marker;
 mod material;
 mod replay;
 mod sim;
@@ -64,6 +65,7 @@ fn main() {
         material::plugin,
         gem::plugin,
         board::plugin,
+        marker::plugin,
         frame::plugin,
         effects::plugin,
         ui::plugin,

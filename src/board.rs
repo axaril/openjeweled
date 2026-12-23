@@ -1,4 +1,4 @@
-//! Draws the gems and the markers on them.
+//! Draws the gems. `marker.rs` draws the markers on them.
 
 use crate::{
     Frame,
@@ -73,14 +73,6 @@ impl GemView {
     }
 }
 
-/// Marks the selected gem.
-#[derive(Component)]
-struct Selector;
-
-/// Points at the gem that the hint says to move.
-#[derive(Component)]
-struct HintArrow;
-
 /// Where and how a gem is drawn at this moment.
 struct Pose {
     /// Fractions are positions between cells.
@@ -141,15 +133,12 @@ impl Pose {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(
-        Update,
-        (draw_gems, draw_markers, log_specials).in_set(Frame::Draw),
-    );
+    app.add_systems(Startup, setup)
+        .add_systems(Update, (draw_gems, log_specials).in_set(Frame::Draw));
 }
 
 fn setup(
     mut commands: Commands,
-    assets: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GemMaterial>>,
 ) {
@@ -170,22 +159,6 @@ fn setup(
             at(center.x, center.y, z::TILES),
         ));
     }
-    commands.spawn((
-        Selector,
-        Sprite::from_image(assets.load("art/ui/selector.png")),
-        at(0.0, 0.0, z::MARKERS),
-        Visibility::Hidden,
-    ));
-    commands.spawn((
-        HintArrow,
-        Sprite {
-            // The art points up.
-            flip_y: true,
-            ..Sprite::from_image(assets.load("art/ui/hintarrow.png"))
-        },
-        at(0.0, 0.0, z::MARKERS),
-        Visibility::Hidden,
-    ));
 }
 
 /// Give every gem on the board an entity that looks like it, and despawn the others.
@@ -354,32 +327,6 @@ impl Turned<'_> {
             });
         }
     }
-}
-
-fn draw_markers(
-    game: Res<Game>,
-    time: Res<Time>,
-    mut selector: Single<(&mut Transform, &mut Visibility), (With<Selector>, Without<HintArrow>)>,
-    mut arrow: Single<(&mut Transform, &mut Visibility), (With<HintArrow>, Without<Selector>)>,
-) {
-    let place = |marker: &mut (Mut<Transform>, Mut<Visibility>), cell: Option<Pos>, lift: f32| {
-        *marker.1 = if cell.is_some() {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
-        if let Some(p) = cell {
-            let center = cell_center(p.row as f32, p.col as f32);
-            *marker.0 = at(center.x, center.y - lift, z::MARKERS);
-        }
-    };
-    place(&mut selector, game.selected, 0.0);
-    let bob = 66.0 + 10.0 * (time.elapsed_secs() * 6.0).sin();
-    place(
-        &mut arrow,
-        game.hint.as_ref().map(|hint| hint.swap.from),
-        bob,
-    );
 }
 
 /// Hypercubes do not exist yet. Matches that earn one are logged; when they are added,
