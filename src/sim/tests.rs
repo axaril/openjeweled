@@ -418,11 +418,14 @@ fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
         let events = step_to_explosion(&mut sim);
         let blast = explosions(&events)[0].clone();
         assert_eq!((blast.kind, blast.color), (SpecialKind::Hypercube, color));
-        assert_eq!((blast.y, blast.col), (3.0, 4));
+        // Neither of the two has moved.
+        assert_eq!((blast.y, blast.col), (3.0, 3));
+        assert_eq!(sim.gem(Pos::new(3, 3)).unwrap().id, cube);
+        assert!(!sim.can_swap(pair));
         assert!(!events.contains(&Event::SwapRejected));
         assert_eq!(blast.targets.len(), doomed.len());
         assert_eq!(blast.points, 20 * doomed.len() as u32);
-        assert!(sim.gem(Pos::new(3, 4)).unwrap().is_spent());
+        assert!(sim.gem(Pos::new(3, 3)).unwrap().is_spent());
         let mut struck = Vec::new();
         for _ in 0..STRIKE_TICKS + 1 {
             struck.extend(sim.step().into_iter().filter_map(|e| match e {

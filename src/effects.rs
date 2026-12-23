@@ -2,12 +2,13 @@
 //! them in answer to [`SimEvent`]s; `motion` moves them and takes them away. `blast` draws
 //! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
 //! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `prism`
-//! draws a hypercube going off.
+//! and `flare` draw a hypercube going off.
 //! `tape` makes a replay look like an old video tape.
 
 mod blast;
 mod burst;
 mod charge;
+mod flare;
 mod ignite;
 mod motion;
 mod prism;
@@ -29,6 +30,7 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
 use charge::ChargeMaterial;
+use flare::FlareMaterial;
 use ignite::IgniteMaterial;
 use motion::{Bursting, Fading, Tumbling};
 use prism::PrismMaterial;
@@ -79,6 +81,10 @@ const ZAP_SIZE: f32 = 1.0;
 const FOLD_LIFE: f32 = 0.7;
 const FOLD_SIZE: f32 = 0.8;
 
+/// How long the ring and the flares around a hypercube that goes off last, in seconds: until it
+/// breaks.
+const FLARE_LIFE: f32 = (STRIKE_DELAY + STRIKE_SPREAD) as f32 / TICK_HZ as f32;
+
 /// How bright the beams of a hypercube are, to one colour and to the whole board. There are so
 /// many of the latter that they would blind.
 const BEAMS: f32 = 1.0;
@@ -91,6 +97,7 @@ struct EffectArt {
     blast: (Handle<Mesh>, Handle<BlastMaterial>),
     ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
     charge: (Handle<Mesh>, Handle<ChargeMaterial>),
+    flare: (Handle<Mesh>, Handle<FlareMaterial>),
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
     strikes: [[(Handle<Mesh>, Handle<StrikeMaterial>); SIZE]; COLORS],
     /// By the colour of the gems, and then the same, dimmer, for when they are all destroyed.
@@ -103,6 +110,7 @@ pub fn plugin(app: &mut App) {
         blast::plugin,
         ignite::plugin,
         charge::plugin,
+        flare::plugin,
         strike::plugin,
         prism::plugin,
         warp::plugin,
@@ -132,6 +140,7 @@ fn load(
     mut blasts: ResMut<Assets<BlastMaterial>>,
     mut ignitions: ResMut<Assets<IgniteMaterial>>,
     mut charges: ResMut<Assets<ChargeMaterial>>,
+    mut flares: ResMut<Assets<FlareMaterial>>,
     mut strikes: ResMut<Assets<StrikeMaterial>>,
     mut prisms: ResMut<Assets<PrismMaterial>>,
 ) {
@@ -142,6 +151,7 @@ fn load(
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
         charge: (meshes.add(charge::quad()), charges.add(ChargeMaterial {})),
+        flare: (meshes.add(flare::quad()), flares.add(FlareMaterial {})),
         strikes: GEM_COLORS.map(|color| {
             std::array::from_fn(|reach| {
                 let material = StrikeMaterial::new(color, reach, STRIKE_LIFE, ZAP_FLASH);
@@ -357,6 +367,11 @@ impl Stage<'_, '_> {
 
     /// A hypercube goes off, and sends light to every gem that it destroys.
     fn refract(&mut self, center: Vec2, explosion: &Explosion) {
+        // In front of the hypercube and its beams.
+        let place = at(center, z::SHARDS + 1.0);
+        let seed = self.counter.next() as u16;
+        self.commands
+            .spawn(play(&self.art.flare, seed, place, FLARE_LIFE));
         let reach = strike_reach(explosion.y, explosion.col);
         let beams = usize::from(explosion.color == EVERY_COLOR);
         for gem in &explosion.targets {

@@ -1,7 +1,7 @@
 //! Special gems going off: what they hit, when it is destroyed, and what that scores.
 
 use super::{
-    Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Pos, SIZE, Sim, SpecialKind,
+    Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Pos, SIZE, Sim, SpecialKind, Swap,
     gem::{CLEAR_TICKS, Fuse},
     positions,
 };
@@ -47,22 +47,23 @@ impl Detonation {
 }
 
 impl Sim {
-    /// Have the hypercube among two gems that have just traded places, if there is one, go off
-    /// on this tick. Returns whether there is.
-    pub(super) fn trigger_hypercube(&mut self, a: Pos, b: Pos) -> bool {
+    /// If one of the gems to be swapped is a hypercube, have it go off on the next tick instead.
+    /// Neither of them moves. Returns whether there is one. Of two, the one picked up goes off.
+    pub(super) fn trigger_hypercube(&mut self, swap: Swap, cause: Cause) -> bool {
+        let Swap { from, to } = swap;
         let is_cube = |p| self.gem(p).is_some_and(Gem::is_hypercube);
-        let (at, color) = match (is_cube(a), is_cube(b)) {
+        let (at, other) = match (is_cube(from), is_cube(to)) {
             (false, false) => return false,
-            (true, true) => (a, Some(EVERY_COLOR)),
-            (true, false) => (a, self.gem(b).map(|gem| gem.color)),
-            (false, true) => (b, self.gem(a).map(|gem| gem.color)),
+            (true, _) => (from, to),
+            (false, true) => (to, from),
         };
-        if let (Some(cube), Some(color)) = (self.gem_mut(at), color)
-            && let Some(cause) = cube.cause
-        {
-            // Even if something else is setting it off, the player has chosen the colour.
+        let color = match self.gem(other) {
+            Some(gem) if !gem.is_hypercube() => gem.color,
+            _ => EVERY_COLOR,
+        };
+        if let Some(cube) = self.gem_mut(at) {
             cube.color = color;
-            cube.fuse.get_or_insert(Fuse {
+            cube.fuse = Some(Fuse {
                 ticks: 0,
                 cause,
                 struck: false,

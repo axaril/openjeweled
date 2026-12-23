@@ -27,7 +27,7 @@ pub enum SpecialKind {
     /// An L, T or + shape. When matched, destroys the gems in its row and column.
     Lightning,
     /// Five or more in a line. It has no colour and matches nothing. When swapped with a gem,
-    /// destroys all gems of that colour; with another hypercube, the whole board.
+    /// it stays where it is and destroys all gems of that colour; with another hypercube, the whole board.
     Hypercube,
 }
 

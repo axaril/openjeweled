@@ -241,8 +241,8 @@ fn glass(p: vec2<f32>) -> vec3<f32> {
 
     // Lit up from within.
     let core = exp(-2.2 * dot(p, p));
-    color *= 1.0 + 0.35 * cube.glow + 0.9 * cube.charge;
-    color += cube.charge * core * vec3<f32>(0.75, 0.8, 0.9);
+    color *= 1.0 + 0.35 * cube.glow + 0.35 * cube.charge;
+    color += 0.18 * cube.charge * core * vec3<f32>(0.75, 0.8, 0.9);
     // Rolls off, so that bright faces keep their colour.
     return color / (1.0 + 0.22 * max(color.r, max(color.g, color.b)));
 }
@@ -253,7 +253,8 @@ fn halo(p: vec2<f32>) -> vec3<f32> {
     let r = length(p);
     let turn = atan2(p.y, p.x);
     let pulse = sin(PULSE_RATE * globals.time + cube.phase);
-    let power = 1.0 + 0.6 * cube.glow + 2.2 * cube.charge;
+    // When it goes off, flare.wesl takes over.
+    let power = (1.0 + 0.6 * cube.glow) * (1.0 - cube.charge);
     // As in a rainbow, from red on the inside to violet on the outside.
     let off = (r - RING - RING_PULSE * pulse) / RING_WIDTH;
     let bands = (vec3<f32>(off) - vec3<f32>(-0.65, 0.0, 0.65)) * 1.25;

@@ -229,7 +229,9 @@ impl Sim {
             id: cause.move_id,
             points: 0,
         });
-        self.begin_swap(swap, cause, false);
+        if !self.trigger_hypercube(swap, cause) {
+            self.begin_swap(swap, cause, false);
+        }
         true
     }
 
@@ -306,9 +308,7 @@ impl Sim {
         let mut landed = Vec::new();
         for (a, b, returning) in done {
             self.exchange(a, b);
-            if self.trigger_hypercube(a, b) {
-                landed.extend([a, b]);
-            } else if !returning && self.is_swap_wasted(a, b) {
+            if !returning && self.is_swap_wasted(a, b) {
                 if let Some(cause) = self.gem(a).and_then(|gem| gem.cause) {
                     self.begin_swap(Swap { from: a, to: b }, cause, true);
                 }
