@@ -19,7 +19,7 @@ use bevy::{
     sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
 };
 
-/// Both include room for the shadow or the glow.
+/// Both include room for the outline.
 const SELECTOR_SIZE: f32 = 164.0;
 const ARROW_SIZE: f32 = 84.0;
 

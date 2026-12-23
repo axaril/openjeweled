@@ -7,24 +7,25 @@ use crate::sim::SIZE;
 use bevy::{camera::ScalingMode, prelude::*};
 
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
-/// The area that is always visible. Taller than the design space, which cuts off the
-/// lower button housing, so that everything has a margin.
+/// The area that is always visible. Taller than the design space, for a margin and the replay
+/// button.
 const VIEW: Vec2 = Vec2::new(1920.0, 1200.0);
-/// Middle of the view, level with the middle of the artwork (y from 14 to 1102).
+/// Middle of the view, level with the middle of the board.
 pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
 pub const CELL: f32 = 128.0;
 pub const BOARD_SIZE: f32 = CELL * SIZE as f32;
-/// Top left corner of the board.
-pub const BOARD: Vec2 = Vec2::new(685.0, 46.0);
+/// The width of the sidebar, to the left of the board.
+pub const SIDEBAR: f32 = 440.0;
+/// Top left corner of the board. With the sidebar it is in the middle of the view.
+pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR) / 2.0, 46.0);
 
 /// Draw order, back to front.
 pub mod z {
     pub const BACKGROUND: f32 = 0.0;
+    pub const PANEL: f32 = 0.5;
     pub const TILES: f32 = 1.0;
     pub const GEMS: f32 = 10.0;
     pub const MARKERS: f32 = 15.0;
-    /// Over the gems, which drop in from behind it.
-    pub const FRAME: f32 = 17.0;
     pub const SHARDS: f32 = 20.0;
     pub const HUD: f32 = 40.0;
     pub const POPUPS: f32 = 50.0;

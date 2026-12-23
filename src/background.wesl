@@ -1,21 +1,26 @@
-// The backdrop: two dark paints, plum and slate, stirred into a slow whirl. They are kept dim
-// and close to each other so that the gems stand out.
+// The backdrop: a grid of small square dots on black. Two paints, teal and slate, are stirred into
+// a slow whirl, and each dot shows the paint at its place by its colour and size.
 //
 // Space: 1 unit is half the height of the view, with the origin near its middle.
 
-import bevy_render::color_operations::srgb_to_linear;
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
-import jewels::common::to_output;
+import jewels::common::{cover, over, to_output};
 
 /// Half the height of the view in world units, so that the pattern has the same size in any
 /// window.
 const UNIT: f32 = 600.0;
 
+/// The distance between dots, in world units.
+const GAP: f32 = 32.0;
+/// Half the size of a dot where there is no paint, and where it is strongest.
+const SMALL: f32 = 1.0;
+const LARGE: f32 = 2.6;
+
 /// The paints, in sRGB.
-const PLUM: vec3<f32> = vec3<f32>(0.27, 0.17, 0.32);
-const SLATE: vec3<f32> = vec3<f32>(0.17, 0.21, 0.35);
-/// What shows between them.
-const SHADE: vec3<f32> = vec3<f32>(0.10, 0.09, 0.17);
+const TEAL: vec3<f32> = vec3<f32>(0.08, 0.45, 0.46);
+const SLATE: vec3<f32> = vec3<f32>(0.22, 0.33, 0.60);
+/// The dots between them.
+const SHADE: vec3<f32> = vec3<f32>(0.24, 0.23, 0.29);
 
 /// How far the middle is turned compared with the rim, in radians, and how quickly that falls
 /// off with the distance.
@@ -31,8 +36,6 @@ const BANDS: f32 = 0.55;
 /// the shade.
 const FAINT: f32 = 0.08;
 const FULL: f32 = 0.92;
-/// How much brighter the strongest paint gets.
-const SHINE: f32 = 0.05;
 
 /// One round of the clock in an hour, which is when Bevy's shader time starts over. Speeds are
 /// whole numbers of rounds, so that nothing jumps when it does.
@@ -46,7 +49,7 @@ fn turned(p: vec2<f32>, angle: f32) -> vec2<f32> {
     return vec2<f32>(c * p.x - s * p.y, s * p.x + c * p.y);
 }
 
-/// The paint at `start`, from -1 where it is slate to 1 where it is plum. The shade is around 0.
+/// The paint at `start`, from -1 where it is slate to 1 where it is teal. The shade is around 0.
 fn paint(start: vec2<f32>, flow: f32) -> f32 {
     var p = start;
     var drag = vec2<f32>(p.x + p.y);
@@ -64,12 +67,17 @@ fn paint(start: vec2<f32>, flow: f32) -> f32 {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let clock = globals.time * HOUR;
-    let p = in.world_position.xy / UNIT;
+    let place = in.world_position.xy;
+    let pixel = max(fwidth(place.x), 0.001);
+    // The whole dot shows the paint at its middle.
+    let dot_middle = (floor(place / GAP) + 0.5) * GAP;
+    let p = dot_middle / UNIT;
     let twist = TWIST * exp(-TWIST_FALLOFF * length(p));
     let tone = paint(DETAIL * turned(p, twist + TURN_SPEED * clock), FLOW_SPEED * clock);
 
-    let strength = abs(tone);
-    var color = mix(SHADE, select(SLATE, PLUM, tone > 0.0), smoothstep(FAINT, FULL, strength));
-    color += SHINE * smoothstep(0.8, 1.0, strength);
-    return to_output(vec4<f32>(srgb_to_linear(min(color, vec3<f32>(1.0))), 1.0));
+    let strength = smoothstep(FAINT, FULL, abs(tone));
+    let color = mix(SHADE, select(SLATE, TEAL, tone > 0.0), strength);
+    let away = abs(place - dot_middle);
+    let edge = max(away.x, away.y) - mix(SMALL, LARGE, strength);
+    return to_output(over(vec4<f32>(0.0, 0.0, 0.0, 1.0), color, cover(edge, pixel)));
 }

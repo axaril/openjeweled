@@ -152,10 +152,13 @@ fn setup(
         entities: HashMap::default(),
     });
     for p in positions() {
-        let alpha = if (p.row + p.col) % 2 == 0 { 0.62 } else { 0.74 };
+        // The panel behind the board is dark already, so only every other cell differs.
+        if (p.row + p.col) % 2 == 1 {
+            continue;
+        }
         let center = cell_center(p.row as f32, p.col as f32);
         commands.spawn((
-            Sprite::from_color(Color::srgba(0.05, 0.02, 0.12, alpha), Vec2::splat(CELL)),
+            Sprite::from_color(Color::srgba(1.0, 1.0, 1.0, 0.008), Vec2::splat(CELL)),
             at(center.x, center.y, z::TILES),
         ));
     }

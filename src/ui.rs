@@ -1,35 +1,59 @@
-//! Everything around the board: score, level, buttons, replay controls and the menu.
+//! The sidebar with the score, level and buttons, the replay controls and the menu.
+//!
+//! The style is that of a plain web page: panels with thin borders, monospaced text, and lists of
+//! rows between rules, where the row under the pointer is inverted.
 
-mod console;
-mod dialog;
-mod pill;
-mod score;
+mod panel;
 
 use crate::{
     Frame,
     game::{Action, Game},
     input::Pointer,
-    layout::{BOARD, BOARD_SIZE, DESIGN, VIEW_CENTER, at, to_design, z},
+    layout::{BOARD, BOARD_SIZE, DESIGN, SIDEBAR, VIEW_CENTER, at, to_design, z},
     sim::{Setup, level_for},
 };
-use bevy::{prelude::*, sprite::Text2dShadow};
-use pill::Pill;
+use bevy::{
+    prelude::*,
+    sprite::{Anchor, Text2dShadow},
+    text::LetterSpacing,
+};
 
-const BOARD_MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
+/// The colour of text and of the row under the pointer.
+const INK: Color = Color::srgb(0.906, 0.898, 0.894);
+/// Text on such a row.
+const INVERSE: Color = Color::BLACK;
+/// Less important text.
+const MUTED: Color = Color::srgb(0.659, 0.635, 0.620);
+/// The lines between rows.
+const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
+const ACCENT: Color = Color::srgb(0.0, 0.66, 0.71);
 
-// The middles of the score, the level and the buttons.
-const SCORE: Vec2 = Vec2::new(410.0, 98.0);
-const LEVEL: Vec2 = Vec2::new(410.0, 230.0);
-pub const HINT: Vec2 = Vec2::new(410.0, 855.0);
-pub const MENU: Vec2 = Vec2::new(410.0, 1025.0);
+const LINE: f32 = 2.0;
+/// How far the light of an inverted row sticks out on both sides of its text.
+const BLEED: f32 = 14.0;
+/// Between the edge of the sidebar and its text.
+const PADDING: f32 = 44.0;
+const LEFT: f32 = BOARD.x - SIDEBAR + PADDING;
+const WIDTH: f32 = SIDEBAR - 2.0 * PADDING;
+const SIDEBAR_MIDDLE: f32 = BOARD.x - SIDEBAR / 2.0;
+
+const TITLE_Y: f32 = 122.0;
+const SCORE_Y: f32 = 218.0;
+const LEVEL_Y: f32 = 368.0;
+/// How far a number is below its heading.
+const NUMBER_BELOW: f32 = 58.0;
+
+// The middles of the buttons.
+pub const HINT: Vec2 = Vec2::new(SIDEBAR_MIDDLE, 920.0);
+pub const MENU: Vec2 = Vec2::new(SIDEBAR_MIDDLE, HINT.y + ROW);
 /// Just below the board, so that it covers no gems.
-pub const REPLAY: Vec2 = Vec2::new(BOARD_MIDDLE, 1106.0);
-pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
-/// The first of the buttons of debug mode, to the right of the board. The others are below.
-pub const DEBUG: Vec2 = Vec2::new(1815.0, 420.0);
-pub const DEBUG_SPACING: f32 = 80.0;
-const HINT_RADIUS: f32 = 93.0;
-const MENU_RADIUS: f32 = 52.0;
+pub const REPLAY: Vec2 = Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1118.0);
+pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 38.0);
+/// The first of the buttons of debug mode. The others are below.
+pub const DEBUG: Vec2 = Vec2::new(SIDEBAR_MIDDLE, 595.0);
+pub const DEBUG_SPACING: f32 = 58.0;
+/// The height of the other rows.
+const ROW: f32 = 72.0;
 
 /// An area that can be clicked, in design space.
 #[derive(Component)]
@@ -37,22 +61,23 @@ struct Button {
     action: Action,
     center: Vec2,
     half_size: Vec2,
-    /// An ellipse, not a rectangle.
-    round: bool,
     /// Whether the pointer is over it, and it can be used.
     over: bool,
 }
 
 impl Button {
     fn contains(&self, p: Vec2) -> bool {
-        let offset = (p - self.center) / self.half_size;
-        if self.round {
-            offset.length() <= 1.0
-        } else {
-            offset.abs().max_element() <= 1.0
-        }
+        ((p - self.center) / self.half_size).abs().max_element() <= 1.0
     }
 }
+
+/// The colour of a text on a button while the pointer is elsewhere.
+#[derive(Component)]
+struct Ink(Color);
+
+/// The line that shows how far the hint has recharged.
+#[derive(Component)]
+struct HintCharge;
 
 /// When something is on screen. Buttons need one, and only work while shown.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -93,10 +118,15 @@ struct ScoreText {
 struct LevelText;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((score::plugin, console::plugin, pill::plugin, dialog::plugin))
+    app.add_plugins(panel::plugin)
         .add_systems(
             Startup,
-            (spawn_hud, spawn_replay_controls, spawn_menu, spawn_debug),
+            (
+                spawn_sidebar,
+                spawn_replay_controls,
+                spawn_menu,
+                spawn_debug,
+            ),
         )
         .add_systems(Update, press_buttons.in_set(Frame::Buttons))
         .add_systems(
@@ -105,7 +135,7 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (show_and_hide, update_score).chain().in_set(Frame::Draw),
+            (show_and_hide, light_buttons, show_hint_charge, update_score).in_set(Frame::Draw),
         );
 }
 
@@ -117,80 +147,192 @@ fn put_shadows_behind(mut texts: Query<&mut Transform, Added<Text2dShadow>>) {
     }
 }
 
-fn text(content: &str, size: f32) -> impl Bundle {
+/// Monospaced text. `spacing` between the letters is relative to the size.
+fn text(content: &str, size: f32, spacing: f32, color: Color) -> impl Bundle {
     (
         Text2d::new(content),
         TextFont {
             font_size: FontSize::Px(size),
             ..default()
         },
-        Text2dShadow {
-            offset: Vec2::new(2.0, -2.0),
-            color: Color::srgba(0.0, 0.0, 0.0, 0.8),
-        },
+        LetterSpacing::Px(size * spacing),
+        TextColor(color),
     )
 }
 
-/// The writing on what `score` and `console` draw, and the buttons.
-fn spawn_hud(mut commands: Commands) {
+/// A horizontal line around `middle`.
+fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
+    (
+        Sprite::from_color(RULE, Vec2::new(width, LINE)),
+        at(middle.x, middle.y, z),
+    )
+}
+
+/// A small square, a title and a line that fills the rest of the width.
+fn spawn_heading(
+    commands: &mut Commands,
+    shown: Shown,
+    title: &str,
+    left: Vec2,
+    width: f32,
+    z: f32,
+) {
+    const SQUARE: f32 = 11.0;
+    const SIZE: f32 = 20.0;
+    const SPACING: f32 = 0.2;
+    /// The width of a letter of the built-in font, relative to its size.
+    const LETTER: f32 = 0.6;
+    commands.spawn((
+        shown,
+        Sprite::from_color(MUTED, Vec2::splat(SQUARE)),
+        at(left.x + SQUARE / 2.0, left.y, z),
+    ));
+    let start = 2.0 * SQUARE;
+    commands.spawn((
+        shown,
+        text(title, SIZE, SPACING, MUTED),
+        Anchor::CENTER_LEFT,
+        at(left.x + start, left.y, z),
+    ));
+    let end = start + title.len() as f32 * SIZE * (LETTER + SPACING) + SQUARE;
+    let middle = Vec2::new(left.x + (end + width) / 2.0, left.y);
+    commands.spawn((shown, rule(middle, width - end, z)));
+}
+
+fn spawn_sidebar(mut commands: Commands) {
+    commands.spawn((
+        text("BEGILDED", 58.0, 0.12, INK),
+        Anchor::CENTER_LEFT,
+        at(LEFT, TITLE_Y, z::HUD),
+    ));
+    for (title, y) in [("SCORE", SCORE_Y), ("LEVEL", LEVEL_Y)] {
+        let left = Vec2::new(LEFT, y);
+        spawn_heading(&mut commands, Shown::InGame, title, left, WIDTH, z::HUD);
+    }
     commands.spawn((
         ScoreText { shown: 0.0 },
-        text("0", 40.0),
-        at(SCORE.x, SCORE.y, z::HUD + 0.5),
+        text("0", 60.0, 0.02, INK),
+        Anchor::CENTER_LEFT,
+        at(LEFT, SCORE_Y + NUMBER_BELOW, z::HUD),
     ));
     commands.spawn((
         LevelText,
-        text("1", 38.0),
-        at(LEVEL.x, LEVEL.y, z::HUD + 0.5),
+        text("1", 60.0, 0.02, INK),
+        Anchor::CENTER_LEFT,
+        at(LEFT, LEVEL_Y + NUMBER_BELOW, z::HUD),
     ));
-    for (label, size, action, center, radius) in [
-        ("HINT", 50.0, Action::Hint, HINT, HINT_RADIUS),
-        ("MENU", 28.0, Action::OpenMenu, MENU, MENU_RADIUS),
-    ] {
-        commands.spawn((
-            Shown::InGame,
-            round_button(action, center, Vec2::splat(2.0 * radius)),
-            text(label, size),
-            at(center.x, center.y, z::HUD + 0.5),
-        ));
+
+    let rows = [
+        ("HINT", "H", Action::Hint),
+        ("MENU", "Esc", Action::OpenMenu),
+    ];
+    spawn_rows(
+        &mut commands,
+        Shown::InGame,
+        &rows,
+        HINT,
+        Vec2::new(WIDTH, ROW),
+        z::HUD,
+    );
+    commands.spawn((
+        HintCharge,
+        Sprite::from_color(ACCENT, Vec2::new(0.0, LINE)),
+        Anchor::CENTER_LEFT,
+        at(LEFT, HINT.y + ROW / 2.0, z::HUD + 0.5),
+        Visibility::Hidden,
+    ));
+}
+
+/// A list of buttons, each with a label and a note, with rules around them. `first` is the middle
+/// of the first one.
+fn spawn_rows(
+    commands: &mut Commands,
+    shown: Shown,
+    rows: &[(&str, &str, Action)],
+    first: Vec2,
+    size: Vec2,
+    z: f32,
+) {
+    let above = Vec2::Y * size.y / 2.0;
+    commands.spawn((shown, rule(first - above, size.x, z)));
+    for (i, &(label, note, action)) in rows.iter().enumerate() {
+        let middle = first + Vec2::Y * size.y * i as f32;
+        commands.spawn((shown, rule(middle + above, size.x, z)));
+        let half = size.x / 2.0;
+        // Over the rules.
+        let place = at(middle.x, middle.y, z + 1.0);
+        let area = size + Vec2::new(2.0 * BLEED, LINE);
+        commands
+            .spawn((shown, button(action, place, area)))
+            .with_children(|row| {
+                row.spawn((
+                    Ink(INK),
+                    text(label, 28.0, 0.08, INK),
+                    Anchor::CENTER_LEFT,
+                    Transform::from_xyz(-half, 0.0, 1.0),
+                ));
+                row.spawn((
+                    Ink(MUTED),
+                    text(note, 22.0, 0.02, MUTED),
+                    Anchor::CENTER_RIGHT,
+                    Transform::from_xyz(half, 0.0, 1.0),
+                ));
+            });
     }
 }
 
-fn round_button(action: Action, center: Vec2, size: Vec2) -> Button {
-    Button {
-        action,
-        center,
-        half_size: size / 2.0,
-        round: true,
-        over: false,
-    }
+/// A button that is invisible until the pointer is over it.
+fn button(action: Action, place: Transform, size: Vec2) -> impl Bundle {
+    (
+        Button {
+            action,
+            center: to_design(place.translation.xy()),
+            half_size: size / 2.0,
+            over: false,
+        },
+        Sprite::from_color(Color::NONE, size),
+        place,
+    )
 }
 
 /// The button that offers a replay, and what is shown during one.
 fn spawn_replay_controls(mut commands: Commands) {
-    spawn_labelled(
-        &mut commands,
-        Shown::ReplayOffered,
-        Action::Replay,
-        "Instant Replay",
-        at(REPLAY.x, REPLAY.y, z::HUD),
-        Vec2::new(260.0, 56.0),
-    );
-
-    // A dark strip behind the text.
-    commands.spawn((
-        Shown::Replaying,
-        Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.7), Vec2::new(280.0, 46.0)),
-        at(REPLAY.x, REPLAY.y, z::POPUPS + 1.5),
-    ));
-    commands.spawn((
-        Shown::Replaying,
-        text("Click to skip", 30.0),
-        at(REPLAY.x, REPLAY.y, z::POPUPS + 2.0),
-    ));
+    const SIZE: Vec2 = Vec2::new(320.0, 48.0);
+    for (shown, label, z) in [
+        (Shown::ReplayOffered, "INSTANT REPLAY", z::HUD),
+        (Shown::Replaying, "CLICK TO SKIP", z::POPUPS + 1.5),
+    ] {
+        // A border, and the ground inside it.
+        commands.spawn((
+            shown,
+            Sprite::from_color(MUTED, SIZE + 2.0 * LINE),
+            at(REPLAY.x, REPLAY.y, z),
+        ));
+        commands.spawn((
+            shown,
+            Sprite::from_color(Color::BLACK, SIZE),
+            at(REPLAY.x, REPLAY.y, z + 0.1),
+        ));
+        let label = (
+            Ink(INK),
+            text(label, 24.0, 0.08, INK),
+            Transform::from_xyz(0.0, 0.0, 0.1),
+        );
+        let place = at(REPLAY.x, REPLAY.y, z + 0.2);
+        if shown == Shown::ReplayOffered {
+            commands
+                .spawn((shown, button(Action::Replay, place, SIZE)))
+                .with_child(label);
+        } else {
+            // A click anywhere skips, so this is not a button.
+            commands
+                .spawn((shown, place, Visibility::Hidden))
+                .with_child(label);
+        }
+    }
 }
 
-/// The writing and the buttons on the panel that `dialog` draws, and what dims the game behind it.
+/// What is on the panel of the menu, and what dims the game behind it.
 fn spawn_menu(mut commands: Commands) {
     let middle = VIEW_CENTER;
     commands.spawn((
@@ -199,73 +341,38 @@ fn spawn_menu(mut commands: Commands) {
         Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.55), DESIGN * 5.0),
         at(middle.x, middle.y, z::DIALOG),
     ));
-    commands.spawn((
-        Shown::Menu,
-        text("Begilded", 34.0),
-        at(middle.x, middle.y - 160.0, z::DIALOG + 2.0),
-    ));
-
-    let items = [
-        ("Resume", Action::Resume),
-        ("New Game", Action::NewGame),
+    let width = panel::DIALOG_SIZE.x - 2.0 * PADDING;
+    let left = Vec2::new(middle.x - width / 2.0, middle.y - 128.0);
+    let z = z::DIALOG + 2.0;
+    spawn_heading(&mut commands, Shown::Menu, "PAUSED", left, width, z);
+    let rows = [
+        ("RESUME", "Esc", Action::Resume),
+        ("NEW GAME", "", Action::NewGame),
         // A web page has nothing to quit to.
         #[cfg(not(target_arch = "wasm32"))]
-        ("Quit", Action::Quit),
+        ("QUIT", "", Action::Quit),
     ];
-    for (i, (label, action)) in items.into_iter().enumerate() {
-        let center = RESUME + Vec2::Y * 90.0 * i as f32;
-        let place = at(center.x, center.y, z::DIALOG + 2.0);
-        let size = Vec2::new(250.0, 81.0);
-        spawn_labelled(&mut commands, Shown::Menu, action, label, place, size);
-    }
+    spawn_rows(
+        &mut commands,
+        Shown::Menu,
+        &rows,
+        RESUME,
+        Vec2::new(width, ROW),
+        z,
+    );
 }
 
 /// What debug mode can prepare.
 fn spawn_debug(mut commands: Commands) {
-    commands.spawn((
-        Shown::Debug,
-        text("Debug", 30.0),
-        at(DEBUG.x, DEBUG.y - 65.0, z::HUD),
-    ));
-    let items = [
-        ("1 Flame", Setup::Flame),
-        ("2 Lightning", Setup::Lightning),
-        ("3 Five", Setup::Five),
+    let left = Vec2::new(LEFT, DEBUG.y - 62.0);
+    spawn_heading(&mut commands, Shown::Debug, "DEBUG", left, WIDTH, z::HUD);
+    let rows = [
+        ("FLAME", "1", Action::Prepare(Setup::Flame)),
+        ("LIGHTNING", "2", Action::Prepare(Setup::Lightning)),
+        ("FIVE", "3", Action::Prepare(Setup::Five)),
     ];
-    for (i, (label, setup)) in items.into_iter().enumerate() {
-        let place = at(DEBUG.x, DEBUG.y + DEBUG_SPACING * i as f32, z::HUD);
-        let size = Vec2::new(200.0, 56.0);
-        let action = Action::Prepare(setup);
-        spawn_labelled(&mut commands, Shown::Debug, action, label, place, size);
-    }
-}
-
-/// A button with a label, which grows with the button.
-fn spawn_labelled(
-    commands: &mut Commands,
-    shown: Shown,
-    action: Action,
-    label: &str,
-    place: Transform,
-    size: Vec2,
-) {
-    commands.spawn((
-        shown,
-        Button {
-            action,
-            center: to_design(place.translation.xy()),
-            half_size: size / 2.0,
-            round: false,
-            over: false,
-        },
-        Pill,
-        place,
-    ));
-    commands.spawn((
-        shown,
-        text(label, size.y * 0.4),
-        place.with_translation(place.translation + Vec3::Z),
-    ));
+    let size = Vec2::new(WIDTH, DEBUG_SPACING);
+    spawn_rows(&mut commands, Shown::Debug, &rows, DEBUG, size, z::HUD);
 }
 
 /// Finds the button under the pointer, and claims the press if there is one.
@@ -282,6 +389,46 @@ fn press_buttons(
             pointer.just_pressed = false;
             actions.write(button.action);
         }
+    }
+}
+
+/// Inverts the button under the pointer.
+fn light_buttons(
+    game: Res<Game>,
+    mut buttons: Query<(&Button, &mut Sprite, &Children)>,
+    mut texts: Query<(&Ink, &mut TextColor)>,
+) {
+    for (button, mut sprite, children) in &mut buttons {
+        let ground = if button.over { INK } else { Color::NONE };
+        if sprite.color != ground {
+            sprite.color = ground;
+        }
+        let is_charging = button.action == Action::Hint && game.hint_charge() < 1.0;
+        for &child in children {
+            if let Ok((ink, mut color)) = texts.get_mut(child) {
+                color.set_if_neq(TextColor(if button.over {
+                    INVERSE
+                } else if is_charging {
+                    MUTED
+                } else {
+                    ink.0
+                }));
+            }
+        }
+    }
+}
+
+fn show_hint_charge(
+    game: Res<Game>,
+    mut line: Single<(&mut Sprite, &mut Visibility), With<HintCharge>>,
+) {
+    let charge = game.hint_charge();
+    let (sprite, visibility) = &mut *line;
+    if charge < 1.0 {
+        sprite.custom_size = Some(Vec2::new(WIDTH * charge, 2.0 * LINE));
+        visibility.set_if_neq(Visibility::Visible);
+    } else {
+        visibility.set_if_neq(Visibility::Hidden);
     }
 }
 

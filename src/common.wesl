@@ -8,6 +8,7 @@ import bevy_sprite_render::mesh2d::view_bindings::view;
 import bevy_render::color_operations::linear_to_srgb;
 @if(OKLAB_OUTPUT)
 import bevy_render::color_operations::linear_rgb_to_oklab;
+import bevy_render::color_operations::srgb_to_linear;
 
 /// How far the shock wave of an explosion gets, in cells.
 const SHOCK: f32 = 2.3;
@@ -22,6 +23,16 @@ fn to_output(linear: vec4<f32>) -> vec4<f32> {
 @if(OKLAB_OUTPUT)
     color = vec4(linear_rgb_to_oklab(color.rgb), color.a);
     return color;
+}
+
+/// How much of a pixel is inside a shape, by the distance to its edge, negative inside.
+fn cover(distance: f32, pixel: f32) -> f32 {
+    return clamp(0.5 - distance / pixel, 0.0, 1.0);
+}
+
+/// Paints an sRGB colour over `under`, which is linear and premultiplied.
+fn over(under: vec4<f32>, color: vec3<f32>, amount: f32) -> vec4<f32> {
+    return mix(under, vec4<f32>(srgb_to_linear(color), 1.0), amount);
 }
 
 /// A random number from 0 to 1 for each cell. In whole numbers, as rounding errors would
