@@ -131,6 +131,8 @@ fn flames() -> Vec<Step> {
         Wait(1.5),
         Check("there is a flame gem", has_flame),
         Shot("9b-flame-gem"),
+        Wait(0.3),
+        Shot("9b-flame-gem-later"),
         ClickFlame,
         Wait(0.25),
         Check("flame gem is selected", |g| g.selected.is_some()),

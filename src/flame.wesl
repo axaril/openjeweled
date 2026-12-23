@@ -125,7 +125,8 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let heat = left + (rough - 0.64) * 1.3;
     let body = smoothstep(0.0, 0.35, heat) * smoothstep(0.0, 0.25, left);
 
-    let pulse = 0.85 + 0.15 * sin(time * 3.0 + in.seed);
+    // As `flicker` in gem.wesl, which lights the gems around.
+    let pulse = 0.78 + 0.12 * sin(3.0 * time + in.seed) + 0.10 * sin(7.3 * time + 1.7 * in.seed);
     let glow = 0.40 * pulse * exp(-distance * 9.0) * (1.0 - smoothstep(0.25, 0.42, distance));
 
     // Premultiplied: the glow adds light, and the flames mostly cover what is behind them.

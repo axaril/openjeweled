@@ -6,7 +6,7 @@
 import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
     vertex_input::{Vertex, decompress_vertex},
-    view_bindings::view,
+    view_bindings::{globals, view},
 };
 
 @if(TONEMAP_IN_SHADER)
@@ -18,6 +18,17 @@ import bevy_render::color_operations::linear_rgb_to_oklab;
 
 // Must match MAX_FACETS in gem.rs.
 const MAX_FACETS: u32 = 32u;
+
+// Must match MAX_FIRES in gem.rs.
+const MAX_FIRES: u32 = 16u;
+// Must match CELL in layout.rs.
+const HALF_CELL: f32 = 64.0;
+
+/// How strongly the highlights of a flame gem waver.
+const SHIMMER: f32 = 0.45;
+/// How strongly a flame gem lights the gems around it, and how far, in half cells.
+const FIRELIGHT: f32 = 1.5;
+const FIRELIGHT_REACH: f32 = 4.2;
 
 struct Gem {
     /// Outward normal and distance from the centre of each facet.
@@ -32,16 +43,22 @@ struct Gem {
     /// is the power.
     behind: array<vec4<f32>, 3>,
     front: array<vec4<f32>, 4>,
+    /// The flame gems on the board: x and y in half cells, brightness, and a phase that
+    /// keeps them from flickering in step.
+    fires: array<vec4<f32>, MAX_FIRES>,
     rim_start: f32,
     rim_width: f32,
     refraction: f32,
     bend: f32,
     base: f32,
-    /// How much the facets differ from each other in brightness.
-    sparkle: f32,
     facet_count: u32,
     /// World height above which nothing is drawn.
     top: f32,
+    fire_count: u32,
+    padding_0: u32,
+    padding_1: u32,
+    padding_2: u32,
+    padding_3: u32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> gem: Gem;
@@ -62,7 +79,9 @@ struct Varyings {
     @location(3) layer: f32,
     @location(4) alpha: f32,
     @location(5) glow: f32,
-    @location(6) world_y: f32,
+    @location(6) world: vec2<f32>,
+    /// The middle of the gem, in half cells.
+    @location(7) @interpolate(flat) middle: vec2<f32>,
 }
 
 fn turned(v: vec3<f32>, turn: vec2<f32>) -> vec3<f32> {
@@ -95,13 +114,15 @@ fn vertex(vertex: Vertex) -> Varyings {
     if out.layer > 1.5 {
         flat_position += vec2<f32>(0.055, -0.065);
     }
+    let world_from_local = mesh_functions::get_world_from_local(vertex.instance_index);
     let world = mesh_functions::mesh2d_position_local_to_world(
-        mesh_functions::get_world_from_local(vertex.instance_index),
+        world_from_local,
         vec4<f32>(flat_position, 0.0, 1.0),
     );
     // Scaling by w changes nothing on screen, but makes interpolation correct.
     out.position = mesh_functions::mesh2d_position_world_to_clip(world) * w;
-    out.world_y = world.y;
+    out.world = world.xy;
+    out.middle = world_from_local[3].xy / HALF_CELL;
     return out;
 }
 
@@ -136,7 +157,65 @@ fn distance_to(facet: vec4<f32>, origin: vec3<f32>, direction: vec3<f32>) -> f32
     return max(facet.w - dot(facet.xyz, origin), 0.0) / speed;
 }
 
-fn shade(p: vec3<f32>, normal: vec3<f32>, turn: vec2<f32>, glow: f32) -> vec3<f32> {
+/// The brightness of a fire over time. The glow in flame.wesl follows the same rhythm.
+fn flicker(phase: f32) -> f32 {
+    let time = globals.time;
+    return 0.78 + 0.12 * sin(3.0 * time + phase) + 0.10 * sin(7.3 * time + 1.7 * phase);
+}
+
+/// From -1 to 1, drifting over the facets, so that they do not all brighten together.
+fn waver(facing: vec3<f32>, phase: f32) -> f32 {
+    let time = globals.time;
+    return 0.6 * sin(4.1 * time + phase + dot(facing, vec3<f32>(5.0, 7.0, 3.0)))
+        + 0.4 * sin(6.7 * time - phase + dot(facing, vec3<f32>(-8.0, 4.0, 6.0)));
+}
+
+/// Light from the flame gems nearby, and how much they make the highlights waver. For looks only: it passes through whatever is between.
+fn firelight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>) -> vec2<f32> {
+    var light = 0.0;
+    var wavering = 0.0;
+    for (var i = 0u; i < gem.fire_count; i++) {
+        let fire = gem.fires[i];
+        // Its own fire is behind it.
+        if distance(fire.xy, middle) < 0.1 {
+            continue;
+        }
+        let to = fire.xy - at;
+        let fade = saturate(1.0 - length(to) / FIRELIGHT_REACH);
+        if fade <= 0.0 {
+            continue;
+        }
+        // From a little in front of the board, or the faces of the gems would stay dark.
+        let toward = normalize(vec3<f32>(to, 0.9));
+        let shine = 0.45 * saturate(dot(near, toward))
+            + 1.3 * pow(saturate(dot(near, toward)), 10.0)
+            // The far side, seen through the gem, catches it as well.
+            + 0.7 * pow(saturate(dot(far, -toward)), 4.0);
+        let shimmer = 1.0 + 0.45 * waver(near + far, fire.w);
+        light += fire.z * flicker(fire.w) * fade * fade * shine * shimmer;
+        wavering += fire.z * fade * waver(near + far, fire.w);
+    }
+    return vec2<f32>(light * FIRELIGHT, wavering);
+}
+
+/// The brightness and phase of the gem's own fire. The brightness is 0 if it has none.
+fn own_fire(middle: vec2<f32>) -> vec2<f32> {
+    for (var i = 0u; i < gem.fire_count; i++) {
+        if distance(gem.fires[i].xy, middle) < 0.1 {
+            return gem.fires[i].zw;
+        }
+    }
+    return vec2<f32>(0.0);
+}
+
+fn shade(
+    p: vec3<f32>,
+    normal: vec3<f32>,
+    turn: vec2<f32>,
+    glow: f32,
+    world: vec2<f32>,
+    middle: vec2<f32>,
+) -> vec3<f32> {
     let eye = turned_back(vec3<f32>(0.0, 0.0, EYE), turn);
     let ray = normalize(p - eye);
     // Bent slightly, so that a facet is not one flat colour.
@@ -144,15 +223,22 @@ fn shade(p: vec3<f32>, normal: vec3<f32>, turn: vec2<f32>, glow: f32) -> vec3<f3
     let far = turned(exit_normal(p, refract(ray, normal, gem.refraction)), turn);
 
     var light = gem.base + 0.15 * glow;
-    light += gem.sparkle * sin(dot(normal, vec3<f32>(9.0, 14.0, 6.0)));
+    var highlights = 0.0;
     for (var i = 0u; i < 3u; i++) {
-        light += lit(far, gem.behind[i]);
+        highlights += lit(far, gem.behind[i]);
     }
     for (var i = 0u; i < 4u; i++) {
-        light += lit(near, gem.front[i]);
+        highlights += lit(near, gem.front[i]);
     }
+    let own = own_fire(middle);
+    let others = firelight(world / HALF_CELL, middle, near, far);
+    let wavering = own.x * waver(near + far, own.y) + 0.8 * others.y;
+    light += highlights * max(1.0 + SHIMMER * wavering, 0.3) + 0.35 * others.x;
     var color = mix(gem.dark.rgb, gem.mid.rgb, saturate(light));
     color = mix(color, gem.pale.rgb, saturate(light - 1.0));
+    // Partly in the colour of the gem, so that it is not simply painted orange.
+    let warm = vec3<f32>(1.0, 0.42, 0.10);
+    color += warm * (0.35 + 0.9 * color) * others.x;
 
     let rim = smoothstep(0.0, 1.0, (gem.rim_start - dot(normal, -ray)) / gem.rim_width);
     return mix(color, gem.rim.rgb, rim);
@@ -160,7 +246,7 @@ fn shade(p: vec3<f32>, normal: vec3<f32>, turn: vec2<f32>, glow: f32) -> vec3<f3
 
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
-    if in.world_y > gem.top {
+    if in.world.y > gem.top {
         discard;
     }
     var color: vec4<f32>;
@@ -170,7 +256,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     } else if in.layer > 0.5 {
         color = vec4<f32>(gem.dark.rgb * 0.25, 0.85 * in.alpha);
     } else {
-        color = vec4<f32>(shade(in.local, normalize(in.normal), in.turn, in.glow), in.alpha);
+        color = vec4<f32>(shade(in.local, normalize(in.normal), in.turn, in.glow, in.world, in.middle), in.alpha);
     }
 @if(TONEMAP_IN_SHADER)
     color = tonemapping::tone_mapping(color, view.color_grading);

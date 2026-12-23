@@ -44,5 +44,6 @@ lto = "thin"
 codegen-units = 1
 
 [lints.clippy]
-# Bevy queries trip this constantly.
+# Bevy systems and queries trip these constantly.
 type_complexity = "allow"
+too_many_arguments = "allow"

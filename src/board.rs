@@ -32,6 +32,8 @@ struct GemArt {
     /// By colour. See [`gem::corners`].
     corners: [Vec<Vec3>; crate::sim::COLORS],
     flame_quad: Handle<Mesh>,
+    /// The flame gems, as last given to the gems' materials.
+    fires: Vec<Vec4>,
     /// The world height of the top of the board.
     top: f32,
     entities: HashMap<u32, Entity>,
@@ -45,6 +47,8 @@ struct GemView {
     glow: f32,
     /// The fire, if it is a flame gem.
     fire: Option<Fire>,
+    /// How brightly the fire shines on other gems. Rises to 1 once it is lit.
+    firelight: f32,
 }
 
 struct Fire {
@@ -94,6 +98,7 @@ fn setup(
         looks: gem::build(&mut meshes, &mut materials, top),
         corners: gem::corners(),
         flame_quad: meshes.add(flame::quad()),
+        fires: Vec::new(),
         top,
         entities: HashMap::default(),
     });
@@ -146,8 +151,10 @@ fn draw_gems(
     )>,
     mut fires: Query<&mut MeshMaterial2d<FlameMaterial>>,
     mut fire_materials: ResMut<Assets<FlameMaterial>>,
+    mut gem_materials: ResMut<Assets<GemMaterial>>,
 ) {
     let mut unused = std::mem::take(&mut art.entities);
+    let mut lights = Vec::new();
     for (p, gem) in game.visible_sim().gems() {
         let progress = gem.progress();
         let mut row = gem.y;
@@ -204,6 +211,9 @@ fn draw_gems(
                     );
                     // Not only when it is created: a replay shows the same gems earlier on.
                     if gem.is_flame() {
+                        view.firelight = (view.firelight + time.delta_secs() * 3.0).min(1.0);
+                        let middle = transform.translation.xy();
+                        lights.push(gem::fire(gem.id, middle, view.firelight * alpha));
                         let shape = (gem.color, view.angle);
                         if view.fire.as_ref().is_none_or(|fire| fire.shape != shape) {
                             let edge = gem::silhouette(&art.corners[gem.color], view.angle);
@@ -225,6 +235,7 @@ fn draw_gems(
                         }
                     } else if let Some(fire) = view.fire.take() {
                         commands.entity(fire.entity).despawn();
+                        view.firelight = 0.0;
                     }
                     tag.set_if_neq(gem::pack(view.angle, alpha, view.glow));
                     if old_transform.translation.z != depth {
@@ -260,6 +271,15 @@ fn draw_gems(
     }
     for entity in unused.into_values() {
         commands.entity(entity).despawn();
+    }
+    // The shader does the flickering, so this is only needed when a flame gem moves or fades.
+    if art.fires != lights {
+        for (_, material) in &art.looks {
+            if let Some(mut material) = gem_materials.get_mut(material) {
+                material.set_fires(&lights);
+            }
+        }
+        art.fires = lights;
     }
 }
 

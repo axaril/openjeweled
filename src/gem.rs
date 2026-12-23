@@ -3,7 +3,7 @@
 //!
 //! Space: 1 unit is half a cell, x right, y up, z towards the player.
 
-use crate::sim::COLORS;
+use crate::{layout::CELL, sim::COLORS};
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset, embedded_path},
     mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
@@ -18,6 +18,8 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// Must match the constant in `gem.wesl`.
 const MAX_FACETS: usize = 32;
+/// The most flame gems that give light at a time. Must match the constant in `gem.wesl`.
+pub const MAX_FIRES: usize = 16;
 /// Must match the constant in `gem.wesl`.
 const EYE: f32 = 5.0;
 
@@ -41,20 +43,45 @@ struct GemUniform {
     /// See [`Lamp::packed`].
     behind: [Vec4; 3],
     front: [Vec4; 4],
+    /// See [`fire`].
+    fires: [Vec4; MAX_FIRES],
     rim_start: f32,
     rim_width: f32,
     refraction: f32,
     bend: f32,
     base: f32,
-    sparkle: f32,
     facet_count: u32,
     top: f32,
+    fire_count: u32,
+    /// WebGL wants a multiple of 16 bytes.
+    padding_0: u32,
+    padding_1: u32,
+    padding_2: u32,
+    padding_3: u32,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct GemMaterial {
     #[uniform(0)]
     uniform: GemUniform,
+}
+
+impl GemMaterial {
+    /// Set the flame gems that shine on gems of this colour. Any beyond [`MAX_FIRES`] give
+    /// no light.
+    pub fn set_fires(&mut self, fires: &[Vec4]) {
+        self.uniform.fire_count = fires.len().min(MAX_FIRES) as u32;
+        for (slot, fire) in self.uniform.fires.iter_mut().zip(fires) {
+            *slot = *fire;
+        }
+    }
+}
+
+/// A flame gem as the shader wants it. `brightness` is 0 to 1.
+pub fn fire(gem: u32, middle: Vec2, brightness: f32) -> Vec4 {
+    // The same phase as `flame.wesl` gets from the tag.
+    let phase = (gem as f32 * 7.31) % TAU;
+    (middle / (CELL / 2.0)).extend(brightness).extend(phase)
 }
 
 impl Material2d for GemMaterial {
@@ -158,21 +185,21 @@ const LOOKS: [Look; COLORS] = [
     },
     // White.
     Look {
-        colors: ["#8a8a8a", "#f8f8f8", "#ffffff", "#9c9c9c"],
-        rim: (0.365, 0.6),
-        refraction: 0.9,
-        bend: 0.07,
+        colors: ["#898989", "#fbfbfb", "#ffffff", "#4d4d4d"],
+        rim: (0.269, 0.6),
+        refraction: 0.85,
+        bend: 0.4,
         base: -1.0,
         behind: [
-            lamp(3.57, 0.279, 0.138, 2.0),
-            lamp(1.704, -0.844, 1.043, 1.838),
-            lamp(-2.86, -0.425, 0.041, -0.439),
+            lamp(3.46, 0.303, 0.053, 1.103),
+            lamp(2.964, -0.18, 0.04, 0.568),
+            lamp(1.932, -0.722, 0.237, 1.892),
         ],
         front: [
-            lamp(-0.332, 0.507, 0.105, 1.018),
-            lamp(1.319, -0.766, 0.205, 1.771),
-            lamp(-1.244, 0.198, 0.027, -2.0),
-            lamp(0.069, -0.13, 0.096, 0.513),
+            lamp(-0.418, 0.401, 0.254, 1.966),
+            lamp(4.011, 0.713, 0.326, -2.0),
+            lamp(2.134, -0.777, 0.908, 1.922),
+            lamp(1.052, 0.514, 0.04, 0.345),
         ],
     },
     // Green.
@@ -273,16 +300,7 @@ const LOOKS: [Look; COLORS] = [
 ];
 
 /// The smallest turn after which each cut looks the same again.
-pub const NEUTRAL_TURNS: [f32; COLORS] = [
-    PI,
-    // The ball is tipped, so only a full turn will do.
-    TAU,
-    TAU / 6.0,
-    PI,
-    PI,
-    PI,
-    TAU / 8.0,
-];
+pub const NEUTRAL_TURNS: [f32; COLORS] = [PI, PI, TAU / 6.0, PI, PI, PI, TAU / 8.0];
 
 /// What differs between gems of one colour, for the shader to unpack.
 pub fn pack(angle: f32, alpha: f32, glow: f32) -> MeshTag {
@@ -316,10 +334,14 @@ pub fn build(
             refraction: look.refraction,
             bend: look.bend,
             base: look.base,
-            // The ball has many facets that would otherwise look alike.
-            sparkle: if color == 1 { 0.22 } else { 0.0 },
             facet_count: facets.len() as u32,
             top,
+            fires: [Vec4::ZERO; MAX_FIRES],
+            fire_count: 0,
+            padding_0: 0,
+            padding_1: 0,
+            padding_2: 0,
+            padding_3: 0,
         };
         for (slot, facet) in uniform.facets.iter_mut().zip(facets) {
             *slot = facet.normal.extend(facet.distance);
@@ -411,13 +433,13 @@ fn solids() -> [Vec<Facet>; COLORS] {
     ));
     red.extend([cap(z, 0.46), cap(-z, 0.46)]);
 
-    // A ball of pentagons and hexagons, tipped so that it is not symmetrical.
-    let tip = Quat::from_euler(EulerRot::XYZ, 0.04, -0.41, 0.34);
+    // A ball of pentagons and hexagons. An edge between two hexagons faces the player, as
+    // in the first frame of `assets/gems/lighting_maps/normal`.
     let white = faces
         .iter()
-        .map(|&n| (n, 0.705))
-        .chain(corners.iter().map(|&n| (n, 0.725)))
-        .map(|(n, distance)| cap(tip * n.normalize(), distance))
+        .map(|&n| (n, 0.697))
+        .chain(corners.iter().map(|&n| (n, 0.703)))
+        .map(|(n, distance)| cap(n.normalize(), distance))
         .collect();
 
     let mut green = rings(
