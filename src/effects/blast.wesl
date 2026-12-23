@@ -6,8 +6,8 @@
 // of the quad, HALF_SIZE in blast.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import jewels::common::{hash, noise, shock_radius, to_output};
-import jewels::effects::burst::{EDGE, TAU, Varyings, burst_vertex, cut, fire, over};
+import openjeweled::common::{hash, noise, shock_radius, to_output};
+import openjeweled::effects::burst::{EDGE, TAU, Varyings, burst_vertex, cut, fire, over};
 
 /// How far the fireball gets. An explosion clears 1.5 cells each way. The shock wave goes
 /// farther; see SHOCK in common.wesl.

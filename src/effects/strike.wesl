@@ -6,9 +6,9 @@
 // the long sides of the strip, HALF_WIDTH in strike.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import jewels::bolt::{CORE, HALO, bolt, dim, electric, zigzag};
-import jewels::common::{hash, to_output};
-import jewels::effects::burst::{Varyings, burst_vertex};
+import openjeweled::bolt::{CORE, HALO, bolt, dim, electric, zigzag};
+import openjeweled::common::{hash, to_output};
+import openjeweled::effects::burst::{Varyings, burst_vertex};
 
 // Must match CELL in layout.rs.
 const CELL: f32 = 128.0;

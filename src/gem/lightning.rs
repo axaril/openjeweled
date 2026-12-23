@@ -35,7 +35,7 @@ impl Aura for LightningMaterial {
 
 impl Material2d for LightningMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/gem/lightning.wesl".into()
+        "embedded://openjeweled/gem/lightning.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

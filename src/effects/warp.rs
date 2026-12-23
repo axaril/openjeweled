@@ -63,7 +63,7 @@ impl Warp {
 
 impl FullscreenMaterial for Warp {
     fn fragment_shader() -> ShaderRef {
-        "embedded://jewels/effects/warp.wesl".into()
+        "embedded://openjeweled/effects/warp.wesl".into()
     }
 
     fn schedule() -> impl ScheduleLabel + Clone {

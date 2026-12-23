@@ -47,7 +47,7 @@ struct MarkerMaterial {
 
 impl Material2d for MarkerMaterial {
     fn fragment_shader() -> ShaderRef {
-        "embedded://jewels/marker.wesl".into()
+        "embedded://openjeweled/marker.wesl".into()
     }
 
     fn alpha_mode(&self) -> AlphaMode2d {

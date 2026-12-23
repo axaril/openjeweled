@@ -1,6 +1,6 @@
-// Lightning, shared by the other shaders, which import it as `jewels::bolt`.
+// Lightning, shared by the other shaders, which import it as `openjeweled::bolt`.
 
-import jewels::common::{hash, noise};
+import openjeweled::common::{hash, noise};
 
 const CORE: vec3<f32> = vec3<f32>(0.90, 0.97, 1.0);
 const HALO: vec3<f32> = vec3<f32>(0.10, 0.36, 1.0);

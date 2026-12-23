@@ -59,7 +59,7 @@ impl StrikeMaterial {
 
 impl Material2d for StrikeMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/effects/strike.wesl".into()
+        "embedded://openjeweled/effects/strike.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

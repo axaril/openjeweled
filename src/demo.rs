@@ -1,9 +1,9 @@
 //! A self-playing run that saves screenshots, for checking the game without a person.
 //!
-//! Set `BEGILDED_DEMO` to an existing folder. It drives the real pointer, so clicks,
+//! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning` or `debug` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning` or `debug` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 
 use crate::{
@@ -101,10 +101,10 @@ impl Demo {
 }
 
 pub fn plugin(app: &mut App) {
-    let Some(folder) = std::env::var_os("BEGILDED_DEMO") else {
+    let Some(folder) = std::env::var_os("OPENJEWELED_DEMO") else {
         return;
     };
-    let part = std::env::var("BEGILDED_DEMO_PART").ok();
+    let part = std::env::var("OPENJEWELED_DEMO_PART").ok();
     let steps: VecDeque<Step> = [
         ("basics", basics()),
         ("flames", flames()),

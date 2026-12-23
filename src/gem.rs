@@ -123,7 +123,7 @@ pub fn light(gem: u32, middle: Vec2, brightness: f32) -> Vec4 {
 
 impl Material2d for GemMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/gem.wesl".into()
+        "embedded://openjeweled/gem.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

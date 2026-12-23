@@ -40,7 +40,7 @@ fn main() {
         DefaultPlugins
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Begilded".into(),
+                    title: "Openjeweled".into(),
                     resolution: (1280, 720).into(),
                     fit_canvas_to_parent: true,
                     ..default()

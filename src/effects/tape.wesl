@@ -4,7 +4,7 @@
 // Distances are in heights of the picture. Nothing moves the picture up or down.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import jewels::common::{hash, noise};
+import openjeweled::common::{hash, noise};
 
 /// How much of the colour is left.
 const SATURATION: f32 = 0.3;

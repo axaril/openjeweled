@@ -27,7 +27,7 @@ pub struct IgniteMaterial {}
 
 impl Material2d for IgniteMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/effects/ignite.wesl".into()
+        "embedded://openjeweled/effects/ignite.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

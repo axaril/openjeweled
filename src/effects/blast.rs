@@ -27,7 +27,7 @@ pub struct BlastMaterial {}
 
 impl Material2d for BlastMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/effects/blast.wesl".into()
+        "embedded://openjeweled/effects/blast.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

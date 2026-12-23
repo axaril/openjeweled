@@ -5,9 +5,9 @@
 // quad, HALF_SIZE in charge.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import jewels::bolt::{CORE, HALO, bolt, dim, electric, zigzag_ring};
-import jewels::common::{hash, to_output};
-import jewels::effects::burst::{TAU, Varyings, burst_vertex};
+import openjeweled::bolt::{CORE, HALO, bolt, dim, electric, zigzag_ring};
+import openjeweled::common::{hash, to_output};
+import openjeweled::effects::burst::{TAU, Varyings, burst_vertex};
 
 /// When the gem is charged, as a part of the whole.
 const CHARGED: f32 = 0.35;

@@ -27,7 +27,7 @@ pub struct ChargeMaterial {}
 
 impl Material2d for ChargeMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/effects/charge.wesl".into()
+        "embedded://openjeweled/effects/charge.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

@@ -6,9 +6,9 @@
 // Space: as in gem.wesl, 1 unit is half a cell.
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
-import jewels::bolt::{dim, electric, zigzag_ring};
-import jewels::common::{hash, to_output};
-import jewels::gem::aura::{Varyings, aura_vertex, edge, edge_toward, from_gem};
+import openjeweled::bolt::{dim, electric, zigzag_ring};
+import openjeweled::common::{hash, to_output};
+import openjeweled::gem::aura::{Varyings, aura_vertex, edge, edge_toward, from_gem};
 
 /// The strands are animated in steps, like a drawing, as smooth motion would not look like
 /// lightning. This is how many steps there are per second, how many there are for each strand,

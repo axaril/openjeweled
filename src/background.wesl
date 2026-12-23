@@ -4,7 +4,7 @@
 // Space: 1 unit is half the height of the view, with the origin near its middle.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
-import jewels::common::{cover, over, to_output};
+import openjeweled::common::{cover, over, to_output};
 
 /// Half the height of the view in world units, so that the pattern has the same size in any
 /// window.

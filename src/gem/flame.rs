@@ -35,7 +35,7 @@ impl Aura for FlameMaterial {
 
 impl Material2d for FlameMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://jewels/gem/flame.wesl".into()
+        "embedded://openjeweled/gem/flame.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {

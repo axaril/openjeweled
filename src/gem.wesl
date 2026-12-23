@@ -9,8 +9,8 @@ import bevy_sprite_render::mesh2d::{
     vertex_input::{Vertex, decompress_vertex},
     view_bindings::globals,
 };
-import jewels::bolt::{bolt, crackle, dim, electric, zigzag};
-import jewels::common::{flicker, hash, to_output};
+import openjeweled::bolt::{bolt, crackle, dim, electric, zigzag};
+import openjeweled::common::{flicker, hash, to_output};
 
 // Must match MAX_FACETS and MAX_LIGHTS in gem.rs.
 const MAX_FACETS: u32 = 32u;

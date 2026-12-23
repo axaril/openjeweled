@@ -1,4 +1,4 @@
-// Shared by the effects that are played once, which import it as `jewels::effects::burst`.
+// Shared by the effects that are played once, which import it as `openjeweled::effects::burst`.
 
 import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,

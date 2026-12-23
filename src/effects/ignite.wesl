@@ -7,8 +7,8 @@
 // quad, HALF_SIZE in ignite.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import jewels::common::{hash, noise, to_output};
-import jewels::effects::burst::{EDGE, TAU, Varyings, burst_vertex, fire, over};
+import openjeweled::common::{hash, noise, to_output};
+import openjeweled::effects::burst::{EDGE, TAU, Varyings, burst_vertex, fire, over};
 
 /// When the gem catches fire, as a part of the whole.
 const CATCH: f32 = 0.3;

@@ -4,8 +4,8 @@
 // Space: as in gem.wesl, 1 unit is half a cell.
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
-import jewels::common::{flicker, noise, to_output};
-import jewels::gem::aura::{Varyings, aura_vertex, edge, from_gem};
+import openjeweled::common::{flicker, noise, to_output};
+import openjeweled::gem::aura::{Varyings, aura_vertex, edge, from_gem};
 
 /// How far the flames reach from the gem, at the sides and at the top.
 const REACH: f32 = 0.13;

@@ -4,7 +4,7 @@
 // Distances are in cells.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import jewels::common::shock_radius;
+import openjeweled::common::shock_radius;
 
 // Must match MAX_WAVES in warp.rs.
 const MAX_WAVES: u32 = 24u;

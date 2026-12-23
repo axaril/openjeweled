@@ -1,8 +1,8 @@
 [package]
-name = "jewels"
+name = "openjeweled"
 version = "0.1.0"
 edition = "2024"
-description = "Begilded, a live match-3 prototype"
+description = "Openjeweled, a live match-3 prototype"
 
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = [

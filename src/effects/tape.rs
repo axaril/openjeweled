@@ -43,7 +43,7 @@ pub struct Tape {
 
 impl FullscreenMaterial for Tape {
     fn fragment_shader() -> ShaderRef {
-        "embedded://jewels/effects/tape.wesl".into()
+        "embedded://openjeweled/effects/tape.wesl".into()
     }
 
     fn schedule() -> impl ScheduleLabel + Clone {

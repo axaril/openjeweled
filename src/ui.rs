@@ -201,7 +201,7 @@ fn spawn_heading(
 
 fn spawn_sidebar(mut commands: Commands) {
     commands.spawn((
-        text("BEGILDED", 58.0, 0.12, INK),
+        text("OPENJEWELED", 58.0, 0.12, INK),
         Anchor::CENTER_LEFT,
         at(LEFT, TITLE_Y, z::HUD),
     ));

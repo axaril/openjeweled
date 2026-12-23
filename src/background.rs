@@ -21,7 +21,7 @@ struct BackgroundMaterial {}
 
 impl Material2d for BackgroundMaterial {
     fn fragment_shader() -> ShaderRef {
-        "embedded://jewels/background.wesl".into()
+        "embedded://openjeweled/background.wesl".into()
     }
 }
 

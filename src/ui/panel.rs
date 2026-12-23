@@ -45,7 +45,7 @@ struct Look {
 
 impl Material2d for PanelMaterial {
     fn fragment_shader() -> ShaderRef {
-        "embedded://jewels/ui/panel.wesl".into()
+        "embedded://openjeweled/ui/panel.wesl".into()
     }
 
     fn alpha_mode(&self) -> AlphaMode2d {

@@ -4,7 +4,7 @@
 // Space: design pixels with y up, from the middle of the marker. Both are symmetric.
 
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import jewels::common::{cover, over, to_output};
+import openjeweled::common::{cover, over, to_output};
 
 /// The corners: how far their middle line is from the middle of the cell, where they end, and half
 /// their thickness.
