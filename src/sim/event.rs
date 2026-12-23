@@ -76,6 +76,8 @@ pub enum Event {
     /// The lightning of a lightning gem has destroyed this gem, which may be the lightning gem
     /// itself. Any other special gem goes off instead, as [`Event::Exploded`].
     Struck(Blasted),
+    /// One or more gems have landed on this tick, on another gem or at the bottom.
+    Landed,
     /// The swap made no match, and the gems are going back.
     SwapRejected,
     /// A move and all its cascades have finished.

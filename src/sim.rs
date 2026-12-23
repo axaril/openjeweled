@@ -360,7 +360,7 @@ impl Sim {
             self.apply_gravity();
             self.spawn_gems();
         }
-        self.move_falling_gems();
+        self.move_falling_gems(&mut events);
         self.find_matches(&swapped, &mut events);
         self.finish_moves(&mut events);
         self.shuffle_if_stuck(&mut events);
@@ -526,7 +526,8 @@ impl Sim {
         }
     }
 
-    fn move_falling_gems(&mut self) {
+    fn move_falling_gems(&mut self, events: &mut Vec<Event>) {
+        let mut has_landed = false;
         for col in 0..SIZE {
             // The gem below, already moved this tick.
             let mut below: Option<(f32, f32)> = None;
@@ -547,10 +548,14 @@ impl Sim {
                     if gem.y >= floor {
                         gem.y = floor;
                         gem.vy = 0.0;
+                        has_landed = true;
                     }
                 }
                 below = Some((gem.y, gem.vy));
             }
+        }
+        if has_landed {
+            events.push(Event::Landed);
         }
     }
 

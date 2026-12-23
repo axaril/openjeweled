@@ -1,80 +1,79 @@
 //! Plays sounds in answer to [`SimEvent`]s and to what the player does. Like drawing, it only
-//! reads the simulation. The files are by Kenney; see `sounds/LICENSE.txt`.
+//! reads the simulation. `synth` makes the sounds.
+
+mod synth;
 
 use crate::{
     Frame,
+    effects::COMPLIMENTS,
     game::{Action, Game, SimEvent},
-    replay::AWESOME_POINTS,
     sim::{Event, MoveId, Pos, SpecialKind, level_for},
 };
-use bevy::{
-    audio::{AudioSource, Volume},
-    prelude::*,
-};
+use bevy::{audio::AudioSource, prelude::*};
 
 /// Sounds that may play at once. More would only be noise, and could distort.
 const MAX_VOICES: usize = 16;
 /// The least time between two starts of the same sound, in seconds.
 const MIN_GAP: f32 = 0.05;
-/// Points a move needs for the grander jingle.
-const GRAND_POINTS: u32 = 2 * AWESOME_POINTS;
 /// How far sounds that repeat a lot vary in speed, and so in pitch.
 const VARIATION: f32 = 0.05;
 
-/// Speed of the match sound at the start of a chain. The recording is rather shrill.
-const MATCH_SPEED: f32 = 0.6;
-/// The match sound climbs this scale, in semitones, as a chain goes on, and stays at the top.
-const SCALE: [f32; 9] = [0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0, 19.0];
+/// How many match sounds there are. Each is higher than the one before.
+const MATCHES: u32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sound {
     Select,
     Swap,
     Reject,
-    Match,
+    /// A match, by how deep it is in its chain.
+    Match(u32),
     /// Five in a line.
     Five,
     MakeFlame,
     MakeLightning,
-    /// The sharp and the deep part of an explosion.
+    /// A flame gem and a lightning gem going off.
     Blast,
-    Boom,
-    /// The same for a lightning strike.
     Zap,
-    Thud,
-    Praise,
-    GrandPraise,
+    /// The gems hit by either.
+    Shatter,
+    /// Gems landing on each other.
+    Land,
+    /// The choir for a compliment, by its place in [`COMPLIMENTS`].
+    Praise(usize),
     LevelUp,
     Shuffle,
     Button,
     Hint,
 }
 
-macro_rules! file {
-    ($name:literal) => {
-        include_bytes!(concat!("../sounds/", $name, ".ogg"))
-    };
-}
-
-/// Each sound, its file and its volume. The volumes even out how loud the recordings are.
-const FILES: [(Sound, &[u8], f32); 17] = [
-    (Sound::Select, file!("pluck_001"), 0.33),
-    (Sound::Swap, file!("open_001"), 0.15),
-    (Sound::Reject, file!("bong_001"), 0.33),
-    (Sound::Match, file!("glass_001"), 0.45),
-    (Sound::Five, file!("confirmation_002"), 0.26),
-    (Sound::MakeFlame, file!("maximize_005"), 0.18),
-    (Sound::MakeLightning, file!("forceField_002"), 0.16),
-    (Sound::Blast, file!("explosionCrunch_000"), 0.5),
-    (Sound::Boom, file!("lowFrequency_explosion_001"), 0.45),
-    (Sound::Zap, file!("laserLarge_002"), 0.36),
-    (Sound::Thud, file!("impactMetal_001"), 0.35),
-    (Sound::Praise, file!("jingles_STEEL09"), 0.42),
-    (Sound::GrandPraise, file!("jingles_STEEL03"), 0.42),
-    (Sound::LevelUp, file!("jingles_STEEL12"), 0.42),
-    (Sound::Shuffle, file!("minimize_005"), 0.2),
-    (Sound::Button, file!("toggle_001"), 0.18),
-    (Sound::Hint, file!("question_002"), 0.14),
+/// Each sound and how loud it is at its loudest.
+const LOUDNESS: [(Sound, f32); 25] = [
+    (Sound::Select, 0.032),
+    (Sound::Swap, 0.036),
+    (Sound::Reject, 0.067),
+    (Sound::Match(0), 0.075),
+    (Sound::Match(1), 0.08),
+    (Sound::Match(2), 0.08),
+    (Sound::Match(3), 0.08),
+    (Sound::Match(4), 0.08),
+    (Sound::Match(5), 0.08),
+    (Sound::Five, 0.114),
+    (Sound::MakeFlame, 0.07),
+    (Sound::MakeLightning, 0.09),
+    (Sound::Blast, 0.09),
+    (Sound::Zap, 0.18),
+    (Sound::Shatter, 0.125),
+    (Sound::Land, 0.032),
+    (Sound::Praise(0), 0.14),
+    (Sound::Praise(1), 0.14),
+    (Sound::Praise(2), 0.14),
+    (Sound::Praise(3), 0.13),
+    (Sound::Praise(4), 0.13),
+    (Sound::LevelUp, 0.16),
+    (Sound::Shuffle, 0.12),
+    (Sound::Button, 0.05),
+    (Sound::Hint, 0.09),
 ];
 
 /// Whether the player has turned the sound off.
@@ -85,7 +84,6 @@ pub struct Muted(pub bool);
 struct Clip {
     sound: Sound,
     source: Handle<AudioSource>,
-    volume: f32,
     /// When it last started, in seconds.
     started: f32,
 }
@@ -122,15 +120,18 @@ pub fn plugin(app: &mut App) {
 }
 
 fn load(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
-    let clips = FILES.map(|(sound, bytes, volume)| Clip {
+    let clips = LOUDNESS.map(|(sound, loudness)| Clip {
         sound,
-        source: sources.add(AudioSource {
-            bytes: bytes.into(),
-        }),
-        volume,
+        source: sources.add(source(sound, loudness)),
         started: f32::NEG_INFINITY,
     });
     commands.insert_resource(Clips(clips.into()));
+}
+
+fn source(sound: Sound, loudness: f32) -> AudioSource {
+    AudioSource {
+        bytes: synth::wav(&synth::samples(sound, loudness)).into(),
+    }
 }
 
 /// `M` turns the sound off and on, including what is playing.
@@ -167,18 +168,17 @@ fn play(
     let now = Seen::new(&game);
     let before = seen.replace(now).unwrap_or(now);
 
-    // Each with its speed.
     let mut wanted = changes(before, now);
     wanted.extend(event_sounds(events.read().map(|e| &e.0)));
     wanted.extend(
         actions
             .read()
             .filter(|&&action| is_click(action, &game))
-            .map(|_| (Sound::Button, 1.0)),
+            .map(|_| Sound::Button),
     );
 
     let mut free = MAX_VOICES.saturating_sub(voices.iter().len());
-    for (sound, speed) in wanted {
+    for sound in wanted {
         let Some(clip) = clips.0.iter_mut().find(|clip| clip.sound == sound) else {
             continue;
         };
@@ -190,90 +190,93 @@ fn play(
         *count = count.wrapping_add(1) % 10_000;
         let speed = if varies(sound) {
             // Well spread, and needs no RNG.
-            speed * (1.0 + VARIATION * ((*count as f32 * 0.618_034).fract() * 2.0 - 1.0))
+            1.0 + VARIATION * ((*count as f32 * 0.618_034).fract() * 2.0 - 1.0)
         } else {
-            speed
+            1.0
         };
         debug!("{sound:?} at speed {speed:.2}");
         commands.spawn((
             AudioPlayer::new(clip.source.clone()),
             PlaybackSettings {
                 muted: muted.0,
-                ..PlaybackSettings::DESPAWN
-                    .with_volume(Volume::Linear(clip.volume))
-                    .with_speed(speed)
+                ..PlaybackSettings::DESPAWN.with_speed(speed)
             },
         ));
     }
 }
 
 /// The sounds for what the simulation does not report as events.
-fn changes(before: Seen, now: Seen) -> Vec<(Sound, f32)> {
+fn changes(before: Seen, now: Seen) -> Vec<Sound> {
     let mut sounds = Vec::new();
     // A replay has its own count of moves, so do not compare across its start or end.
     if now.replaying == before.replaying && now.next_move > before.next_move {
-        sounds.push((Sound::Swap, 1.0));
+        sounds.push(Sound::Swap);
     }
     if now.selected.is_some() && now.selected != before.selected {
-        sounds.push((Sound::Select, 1.0));
+        sounds.push(Sound::Select);
     }
     if now.hint && !before.hint {
-        sounds.push((Sound::Hint, 1.0));
+        sounds.push(Sound::Hint);
     }
     if now.level > before.level {
-        sounds.push((Sound::LevelUp, 1.0));
+        sounds.push(Sound::LevelUp);
     }
     sounds
 }
 
-fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<(Sound, f32)> {
+fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
     let mut sounds = Vec::new();
     // Of matches made at the same moment, only the one deepest in its chain is heard.
     let mut deepest: Option<u32> = None;
+    let mut has_landed = false;
     for event in events {
         match event {
             Event::Matched(m) => {
                 deepest = deepest.max(Some(m.cause.depth));
-                sounds.extend(m.special.map(|kind| {
-                    let sound = match kind {
-                        SpecialKind::Flame => Sound::MakeFlame,
-                        SpecialKind::Lightning => Sound::MakeLightning,
-                        SpecialKind::Hypercube => Sound::Five,
-                    };
-                    (sound, 1.0)
+                sounds.extend(m.special.map(|kind| match kind {
+                    SpecialKind::Flame => Sound::MakeFlame,
+                    SpecialKind::Lightning => Sound::MakeLightning,
+                    SpecialKind::Hypercube => Sound::Five,
                 }));
             }
-            Event::Exploded(e) => sounds.extend(match e.kind {
-                SpecialKind::Lightning => [(Sound::Zap, 1.0), (Sound::Thud, 1.0)],
-                _ => [(Sound::Blast, 1.0), (Sound::Boom, 1.0)],
-            }),
-            Event::SwapRejected => sounds.push((Sound::Reject, 1.0)),
-            Event::MoveFinished { points, .. } if *points >= GRAND_POINTS => {
-                sounds.push((Sound::GrandPraise, 1.0));
+            Event::Exploded(e) => {
+                sounds.push(match e.kind {
+                    SpecialKind::Lightning => Sound::Zap,
+                    _ => Sound::Blast,
+                });
+                sounds.push(Sound::Shatter);
             }
-            Event::MoveFinished { points, .. } if *points >= AWESOME_POINTS => {
-                sounds.push((Sound::Praise, 1.0));
-            }
-            Event::MoveFinished { .. } => {}
-            Event::Shuffled => sounds.push((Sound::Shuffle, 1.0)),
-            _ => {}
+            Event::Struck(_) => sounds.push(Sound::Shatter),
+            Event::Landed => has_landed = true,
+            Event::SwapRejected => sounds.push(Sound::Reject),
+            Event::MoveFinished { points, .. } => sounds.extend(praise(*points)),
+            Event::Shuffled => sounds.push(Sound::Shuffle),
         }
     }
-    sounds.extend(deepest.map(|depth| (Sound::Match, match_speed(depth))));
+    sounds.extend(deepest.map(match_sound));
+    // Last, as it matters least when too many play at once.
+    sounds.extend(has_landed.then_some(Sound::Land));
     sounds
 }
 
-/// Higher for each match in a chain.
-fn match_speed(depth: u32) -> f32 {
-    let step = SCALE[(depth as usize).min(SCALE.len() - 1)];
-    MATCH_SPEED * (step / 12.0).exp2()
+/// Higher for each match in a chain, up to the last.
+fn match_sound(depth: u32) -> Sound {
+    Sound::Match(depth.min(MATCHES - 1))
+}
+
+/// The choir for the compliment that is shown for a move, if it earned one.
+fn praise(points: u32) -> Option<Sound> {
+    COMPLIMENTS
+        .iter()
+        .position(|(least, _)| points >= *least)
+        .map(Sound::Praise)
 }
 
 /// Whether to vary the pitch. Not for anything with a tune.
 fn varies(sound: Sound) -> bool {
     matches!(
         sound,
-        Sound::Swap | Sound::Blast | Sound::Boom | Sound::Zap | Sound::Thud
+        Sound::Swap | Sound::Blast | Sound::Zap | Sound::Shatter | Sound::Land
     )
 }
 
@@ -291,24 +294,53 @@ mod tests {
     use super::*;
     use bevy::audio::Decodable;
 
-    /// Bevy panics on a file it cannot decode, but only once it is played.
+    /// Bevy panics on a sound it cannot decode, but only once it is played.
     #[test]
-    fn every_file_decodes() {
-        for (sound, bytes, _) in FILES {
-            let source = AudioSource {
-                bytes: bytes.into(),
-            };
-            let loudest = source.decoder().fold(0.0_f32, |max, s| max.max(s.abs()));
-            assert!(loudest > 0.1, "{sound:?} is silent");
+    fn every_sound_can_be_played() {
+        for (sound, loudness) in LOUDNESS {
+            let samples: Vec<f32> = source(sound, loudness).decoder().collect();
+            let loudest = samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
+            // At 1 it would be cut off.
+            assert!((0.05..0.99).contains(&loudest), "{sound:?}: {loudest}");
+            assert!((1_000..150_000).contains(&samples.len()), "{sound:?}");
+            // An abrupt end clicks.
+            assert!(samples.last().unwrap().abs() < 0.01, "{sound:?}");
         }
+    }
+
+    /// Not a check: saves the sounds as files, to listen to them outside the game.
+    /// `cargo test save_sounds -- --ignored`
+    #[test]
+    #[ignore]
+    fn save_sounds() {
+        std::fs::create_dir_all("target/sounds").unwrap();
+        for (sound, loudness) in LOUDNESS {
+            let name = format!("{sound:?}").replace(['(', ')'], "");
+            let bytes = source(sound, loudness).bytes;
+            std::fs::write(format!("target/sounds/{name}.wav"), bytes).unwrap();
+        }
+    }
+
+    fn is_made(sound: Sound) -> bool {
+        LOUDNESS.iter().any(|(other, ..)| *other == sound)
     }
 
     #[test]
     fn chains_climb_and_then_stay() {
-        for depth in 1..SCALE.len() as u32 {
-            assert!(match_speed(depth) > match_speed(depth - 1));
+        for depth in 1..MATCHES {
+            assert_ne!(match_sound(depth), match_sound(depth - 1));
         }
-        assert_eq!(match_speed(100), match_speed(SCALE.len() as u32 - 1));
+        assert_eq!(match_sound(100), match_sound(MATCHES - 1));
+        assert!((0..MATCHES).all(|depth| is_made(match_sound(depth))));
+    }
+
+    #[test]
+    fn every_compliment_has_a_choir() {
+        for (place, (least, _)) in COMPLIMENTS.iter().enumerate() {
+            assert_eq!(praise(*least), Some(Sound::Praise(place)));
+            assert!(is_made(Sound::Praise(place)));
+        }
+        assert_eq!(praise(0), None);
     }
 
     #[test]
@@ -327,6 +359,6 @@ mod tests {
             next_move: 10,
             ..live
         };
-        assert_eq!(changes(live, swapped), [(Sound::Swap, 1.0)]);
+        assert_eq!(changes(live, swapped), [Sound::Swap]);
     }
 }

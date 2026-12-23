@@ -52,7 +52,8 @@ fn swap(a: (usize, usize), b: (usize, usize)) -> Swap {
 fn new_boards_settle_without_matching() {
     for seed in 0..50 {
         let mut sim = Sim::new(seed);
-        assert!(settle(&mut sim).is_empty());
+        let events = settle(&mut sim);
+        assert!(!events.is_empty() && events.iter().all(|e| *e == Event::Landed));
         assert_eq!(sim.score, 0);
         assert!(!sim.available_moves().is_empty());
     }
@@ -71,6 +72,29 @@ fn matching_swap_clears_and_refills() {
     assert_eq!(first.origin, Pos::new(7, 2));
     assert_eq!((first.points, first.special), (50, None));
     assert_eq!(sim.gems().count(), SIZE * SIZE);
+}
+
+#[test]
+fn landing_is_reported_when_gems_come_to_rest() {
+    let mut sim = board(PLAIN);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    let mut landings = 0;
+    for _ in 0..1000 {
+        let falling = |sim: &Sim| -> Vec<u32> {
+            sim.gems()
+                .filter(|(p, gem)| gem.y < p.row as f32)
+                .map(|(_, gem)| gem.id)
+                .collect()
+        };
+        let before = falling(&sim);
+        let has_landed = sim.step().contains(&Event::Landed);
+        let after = falling(&sim);
+        if before.iter().any(|id| !after.contains(id)) {
+            assert!(has_landed);
+        }
+        landings += u32::from(has_landed);
+    }
+    assert!(landings > 0);
 }
 
 #[test]

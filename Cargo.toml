@@ -10,7 +10,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "2d_bevy_render",
     "std",
     "bevy_audio",
-    "vorbis",
+    "wav",
     "multi_threaded",
     "bevy_winit",
     "default_font",

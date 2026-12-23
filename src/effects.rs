@@ -33,8 +33,8 @@ use std::f32::consts::FRAC_PI_2;
 use strike::StrikeMaterial;
 use warp::Warp;
 
-/// Points a move needs for each compliment, best first.
-const COMPLIMENTS: [(u32, &str); 5] = [
+/// Points a move needs for each compliment, best first. `sound.rs` has a choir for each.
+pub const COMPLIMENTS: [(u32, &str); 5] = [
     (1200, "Unbelievable!"),
     (900, "Extraordinary!"),
     (650, "Spectacular!"),
@@ -162,7 +162,7 @@ fn spawn(
             Event::Struck(gem) => zap(&mut commands, &art, &mut counter, gem),
             Event::MoveFinished { points, .. } => show_compliment(&mut commands, *points),
             Event::Shuffled => announce_shuffle(&mut commands),
-            Event::SwapRejected => {}
+            Event::Landed | Event::SwapRejected => {}
         }
     }
 }
