@@ -2,10 +2,11 @@
 
 use crate::{
     Frame,
+    flame::{self, FlameMaterial},
     game::{Game, SimEvent},
     gem::{self, GemMaterial},
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
-    sim::{GemState, Pos, positions},
+    sim::{GemState, Pos, SpecialKind, positions},
 };
 use bevy::{mesh::MeshTag, platform::collections::HashMap, prelude::*};
 use std::f32::consts::TAU;
@@ -28,6 +29,11 @@ pub const GEM_COLORS: [Color; crate::sim::COLORS] = [
 struct GemArt {
     /// By colour.
     looks: [(Handle<Mesh>, Handle<GemMaterial>); crate::sim::COLORS],
+    /// By colour. See [`gem::corners`].
+    corners: [Vec<Vec3>; crate::sim::COLORS],
+    flame_quad: Handle<Mesh>,
+    /// The world height of the top of the board.
+    top: f32,
     entities: HashMap<u32, Entity>,
 }
 
@@ -37,6 +43,15 @@ struct GemView {
     /// How far it has turned, from 0 to a full turn. 0 faces the player.
     angle: f32,
     glow: f32,
+    /// The fire, if it is a flame gem.
+    fire: Option<Fire>,
+}
+
+struct Fire {
+    entity: Entity,
+    material: Handle<FlameMaterial>,
+    /// The colour and angle of the gem that it is shaped for.
+    shape: (usize, f32),
 }
 
 impl GemView {
@@ -77,6 +92,9 @@ fn setup(
     let top = at(0.0, BOARD.y, 0.0).translation.y;
     commands.insert_resource(GemArt {
         looks: gem::build(&mut meshes, &mut materials, top),
+        corners: gem::corners(),
+        flame_quad: meshes.add(flame::quad()),
+        top,
         entities: HashMap::default(),
     });
     for p in positions() {
@@ -126,6 +144,8 @@ fn draw_gems(
         &mut Mesh2d,
         &mut MeshMaterial2d<GemMaterial>,
     )>,
+    mut fires: Query<&mut MeshMaterial2d<FlameMaterial>>,
+    mut fire_materials: ResMut<Assets<FlameMaterial>>,
 ) {
     let mut unused = std::mem::take(&mut art.entities);
     for (p, gem) in game.visible_sim().gems() {
@@ -157,6 +177,10 @@ fn draw_gems(
                 alpha = 1.0 - progress * progress;
             }
         }
+        if gem.is_flame() {
+            // Its fire reaches over its neighbours.
+            depth += 2.0;
+        }
         if let Some(hint) = &game.hint
             && (hint.swap.from == p || hint.swap.to == p)
         {
@@ -178,7 +202,41 @@ fn draw_gems(
                         gem::NEUTRAL_TURNS[gem.color],
                         time.delta_secs(),
                     );
+                    // Not only when it is created: a replay shows the same gems earlier on.
+                    if gem.is_flame() {
+                        let shape = (gem.color, view.angle);
+                        if view.fire.as_ref().is_none_or(|fire| fire.shape != shape) {
+                            let edge = gem::silhouette(&art.corners[gem.color], view.angle);
+                            let look = FlameMaterial::new(&edge, art.top);
+                            if let Some(fire) = &mut view.fire {
+                                fire.shape = shape;
+                                if let Some(mut material) = fire_materials.get_mut(&fire.material) {
+                                    *material = look;
+                                }
+                            } else {
+                                let material = fire_materials.add(look);
+                                let fire = flame::bundle(gem.id, &art.flame_quad, material.clone());
+                                view.fire = Some(Fire {
+                                    entity: commands.spawn((fire, ChildOf(entity))).id(),
+                                    material,
+                                    shape,
+                                });
+                            }
+                        }
+                    } else if let Some(fire) = view.fire.take() {
+                        commands.entity(fire.entity).despawn();
+                    }
                     tag.set_if_neq(gem::pack(view.angle, alpha, view.glow));
+                    if old_transform.translation.z != depth {
+                        // Bevy only looks at the depth of a 2D mesh when it is queued,
+                        // which a change of material causes and a move does not.
+                        old_material.set_changed();
+                        if let Some(fire) = &view.fire
+                            && let Ok(mut material) = fires.get_mut(fire.entity)
+                        {
+                            material.set_changed();
+                        }
+                    }
                     old_transform.set_if_neq(transform);
                     // The colour changes when the board is shuffled.
                     if old_mesh.0 != *mesh {
@@ -232,12 +290,13 @@ fn draw_markers(
     );
 }
 
-/// Special gems are not in the prototype. Matches that earn one are only logged; when
+/// Only flame gems exist so far. Matches that earn another special gem are logged; when
 /// they are added, `origin` is where the gem should appear.
 fn log_specials(mut events: MessageReader<SimEvent>) {
     for SimEvent(event) in events.read() {
         if let crate::sim::Event::Matched(m) = event
             && let Some(kind) = m.special
+            && kind != SpecialKind::Flame
         {
             debug!("{kind:?} earned at {:?} (gem colour {})", m.origin, m.color);
         }

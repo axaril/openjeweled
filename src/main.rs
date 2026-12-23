@@ -7,6 +7,7 @@ mod board;
 #[cfg(not(target_arch = "wasm32"))]
 mod demo;
 mod effects;
+mod flame;
 mod game;
 mod gem;
 mod input;
@@ -58,6 +59,7 @@ fn main() {
         input::plugin,
         game::plugin,
         gem::plugin,
+        flame::plugin,
         board::plugin,
         effects::plugin,
         ui::plugin,

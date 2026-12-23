@@ -1,14 +1,20 @@
-//! Short-lived decoration: shards, score popups and compliments.
+//! Short-lived decoration: shards, score popups and compliments and explosions.
 
 use crate::{
     Frame,
     board::GEM_COLORS,
     game::SimEvent,
-    layout::{BOARD, BOARD_SIZE, at, cell_center, z},
+    layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
     replay::AWESOME_POINTS,
-    sim::Event,
+    sim::{Event, SpecialKind},
 };
-use bevy::{prelude::*, sprite::Text2dShadow};
+use bevy::{
+    asset::RenderAssetUsages,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    sprite::Text2dShadow,
+};
+use std::f32::consts::TAU;
 
 /// Points a move needs for each compliment, best first.
 const COMPLIMENTS: [(u32, &str); 5] = [
@@ -23,9 +29,20 @@ const SHARDS_PER_GEM: u32 = 6;
 const SHARD_FRAMES: f32 = 40.0;
 const SHARD_SIZE: f32 = 30.0;
 
+/// The sheet shows one flame from start to end, 8 x 8 frames.
+const FLAME_FRAMES: f32 = 64.0;
+const FLAME_COLUMNS: f32 = 8.0;
+const FLAME_SIZE: f32 = 32.0;
+const FLAMES_PER_BLAST: u32 = 36;
+
 #[derive(Resource)]
 struct EffectArt {
     shards: Handle<Image>,
+    flames: Handle<Image>,
+    flash: Handle<Image>,
+    glow_ring: Handle<Image>,
+    fire_ring: Handle<Image>,
+    blast: Handle<Image>,
     compliments: Vec<(u32, Handle<Image>)>,
 }
 
@@ -46,14 +63,60 @@ struct Spinning {
     speed: f32,
 }
 
+/// Changes size over its life, quickly at first, and turns.
+#[derive(Component)]
+struct Growing {
+    from: f32,
+    to: f32,
+    /// Radians per second.
+    turn: f32,
+}
+
+/// Plays the flame sheet once over its life.
+#[derive(Component)]
+struct Burning;
+
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, load)
         .add_systems(Update, (spawn, animate).chain().in_set(Frame::Draw));
 }
 
-fn load(mut commands: Commands, assets: Res<AssetServer>) {
+/// A soft ball of light, white in the middle and orange at the edge.
+fn flash() -> Image {
+    const SIZE: u32 = 128;
+    let middle = (SIZE - 1) as f32 / 2.0;
+    let pixels = (0..SIZE * SIZE).flat_map(|i| {
+        let offset = Vec2::new((i % SIZE) as f32, (i / SIZE) as f32) - middle;
+        let light = (1.0 - offset.length() / middle).max(0.0);
+        let byte = |x: f32| (x.min(1.0) * 255.0) as u8;
+        [
+            255,
+            byte(0.45 + light * 0.9),
+            byte(0.05 + light * light * 1.6),
+            byte(light * light * (3.0 - 2.0 * light) * 1.15),
+        ]
+    });
+    Image::new(
+        Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels.collect(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+fn load(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(EffectArt {
         shards: assets.load("gems/special/sheets/gem_shards.png"),
+        flames: assets.load("art/help_screens/flame_gem_help/0_flame63.png"),
+        flash: images.add(flash()),
+        glow_ring: assets.load("art/effects/flame_gem_creation/flame_gem/large_ring.png"),
+        fire_ring: assets.load("art/effects/flame_gem_creation/flame_gem/ring_of_flame.png"),
+        blast: assets.load("art/effects/flame_gem_explode/flame_explode_test/layer_1.png"),
         compliments: COMPLIMENTS
             .iter()
             .map(|(points, name)| {
@@ -81,33 +144,17 @@ fn spawn(
         match event {
             Event::Matched(m) => {
                 let color = GEM_COLORS[m.color];
-                for p in &m.cells {
-                    let center = cell_center(p.row as f32, p.col as f32);
-                    for _ in 0..SHARDS_PER_GEM {
-                        *count = count.wrapping_add(1) % 10_000;
-                        let angle = spread(*count) * std::f32::consts::TAU;
-                        let speed = 120.0 + 260.0 * spread(*count * 7 + 3);
-                        commands.spawn((
-                            Sprite {
-                                image: art.shards.clone(),
-                                color,
-                                rect: Some(shard_frame(0.0)),
-                                ..default()
-                            },
-                            at(center.x, center.y, z::SHARDS),
-                            Fading {
-                                age: 0.0,
-                                life: 0.7,
-                                velocity: Vec2::from_angle(angle) * speed + Vec2::Y * 120.0,
-                                gravity: 900.0,
-                                pop: false,
-                            },
-                            Spinning {
-                                frame: spread(*count * 3) * SHARD_FRAMES,
-                                speed: 40.0,
-                            },
-                        ));
+                let center = cell_center(m.origin.row as f32, m.origin.col as f32);
+                let flame = m.special == Some(SpecialKind::Flame);
+                for &p in &m.cells {
+                    // The gem at the origin stays, as a flame gem.
+                    if !(flame && p == m.origin) {
+                        let from = cell_center(p.row as f32, p.col as f32);
+                        scatter_shards(&mut commands, &art, &mut count, from, color);
                     }
+                }
+                if flame {
+                    ignite(&mut commands, &art, center);
                 }
                 let middle = m
                     .cells
@@ -115,26 +162,20 @@ fn spawn(
                     .map(|p| cell_center(p.row as f32, p.col as f32))
                     .sum::<Vec2>()
                     / m.cells.len() as f32;
-                commands.spawn((
-                    Text2d::new(m.points.to_string()),
-                    TextFont {
-                        font_size: FontSize::Px(52.0 + 6.0 * m.cause.depth.min(6) as f32),
-                        ..default()
-                    },
-                    TextColor(color),
-                    Text2dShadow {
-                        offset: Vec2::new(3.0, -3.0),
-                        color: Color::BLACK,
-                    },
-                    at(middle.x, middle.y, z::POPUPS),
-                    Fading {
-                        age: 0.0,
-                        life: 1.1,
-                        velocity: Vec2::Y * 55.0,
-                        gravity: 0.0,
-                        pop: true,
-                    },
-                ));
+                show_points(&mut commands, m.points, m.cause.depth, middle, color);
+            }
+            Event::Exploded(e) => {
+                for gem in &e.gems {
+                    let from = cell_center(gem.y, gem.col as f32);
+                    scatter_shards(&mut commands, &art, &mut count, from, GEM_COLORS[gem.color]);
+                }
+                let center = cell_center(e.y, e.col as f32);
+                blast(&mut commands, &art, &mut count, center);
+                if e.points > 0 {
+                    // Lower, to keep clear of the points for the match.
+                    let below = center + Vec2::Y * CELL * 0.8;
+                    show_points(&mut commands, e.points, e.cause.depth, below, Color::WHITE);
+                }
             }
             Event::MoveFinished { points, .. } => {
                 if let Some((_, image)) = art.compliments.iter().find(|(least, _)| points >= least)
@@ -181,6 +222,141 @@ fn spawn(
     }
 }
 
+fn scatter_shards(
+    commands: &mut Commands,
+    art: &EffectArt,
+    count: &mut u32,
+    from: Vec2,
+    color: Color,
+) {
+    for _ in 0..SHARDS_PER_GEM {
+        *count = count.wrapping_add(1) % 10_000;
+        let angle = spread(*count) * TAU;
+        let speed = 120.0 + 260.0 * spread(*count * 7 + 3);
+        commands.spawn((
+            Sprite {
+                image: art.shards.clone(),
+                color,
+                rect: Some(shard_frame(0.0)),
+                ..default()
+            },
+            at(from.x, from.y, z::SHARDS),
+            Fading {
+                age: 0.0,
+                life: 0.7,
+                velocity: Vec2::from_angle(angle) * speed + Vec2::Y * 120.0,
+                gravity: 900.0,
+                pop: false,
+            },
+            Spinning {
+                frame: spread(*count * 3) * SHARD_FRAMES,
+                speed: 40.0,
+            },
+        ));
+    }
+}
+
+fn show_points(commands: &mut Commands, points: u32, depth: u32, middle: Vec2, color: Color) {
+    commands.spawn((
+        Text2d::new(points.to_string()),
+        TextFont {
+            font_size: FontSize::Px(52.0 + 6.0 * depth.min(6) as f32),
+            ..default()
+        },
+        TextColor(color),
+        Text2dShadow {
+            offset: Vec2::new(3.0, -3.0),
+            color: Color::BLACK,
+        },
+        at(middle.x, middle.y, z::POPUPS),
+        Fading {
+            age: 0.0,
+            life: 1.1,
+            velocity: Vec2::Y * 55.0,
+            gravity: 0.0,
+            pop: true,
+        },
+    ));
+}
+
+/// A picture that grows in place and fades.
+fn swell(
+    commands: &mut Commands,
+    image: &Handle<Image>,
+    transform: Transform,
+    life: f32,
+    growing: Growing,
+) {
+    commands.spawn((
+        Sprite::from_image(image.clone()),
+        transform.with_scale(Vec3::new(growing.from, growing.from, 1.0)),
+        Fading {
+            age: 0.0,
+            life,
+            velocity: Vec2::ZERO,
+            gravity: 0.0,
+            pop: false,
+        },
+        growing,
+    ));
+}
+
+/// A flame gem is made.
+fn ignite(commands: &mut Commands, art: &EffectArt, center: Vec2) {
+    for (image, life, from, to, turn, lift) in [
+        (&art.flash, 0.35, 0.5, 2.0, 0.0, 0.0),
+        (&art.glow_ring, 0.45, 1.5, 0.6, 0.0, 0.1),
+        (&art.fire_ring, 0.55, 0.4, 1.2, 4.0, 0.2),
+    ] {
+        let transform = at(center.x, center.y, z::SHARDS + 1.0 + lift);
+        swell(commands, image, transform, life, Growing { from, to, turn });
+    }
+}
+
+/// A flame gem goes off.
+fn blast(commands: &mut Commands, art: &EffectArt, count: &mut u32, center: Vec2) {
+    // The rings are about 200 px wide, and end up 3 cells across.
+    for (image, life, from, to, turn, lift) in [
+        (&art.glow_ring, 0.5, 0.3, 2.1, 0.0, 0.0),
+        (&art.blast, 0.45, 0.3, 2.0, 2.5, 0.1),
+        (&art.flash, 0.3, 1.0, 3.8, 0.0, 0.2),
+    ] {
+        let transform = at(center.x, center.y, z::SHARDS + 1.0 + lift);
+        swell(commands, image, transform, life, Growing { from, to, turn });
+    }
+    for _ in 0..FLAMES_PER_BLAST {
+        *count = count.wrapping_add(1) % 10_000;
+        let direction = Vec2::from_angle(spread(*count) * TAU);
+        let reach = spread(*count * 7 + 3);
+        let start = center + direction * CELL * (0.3 + 0.5 * spread(*count * 11));
+        let scale = 1.3 + 1.6 * spread(*count * 5 + 1);
+        commands.spawn((
+            Sprite {
+                image: art.flames.clone(),
+                rect: Some(flame_frame(0.0)),
+                ..default()
+            },
+            at(start.x, start.y, z::SHARDS + 2.0).with_scale(Vec3::new(scale, scale, 1.0)),
+            Fading {
+                age: 0.0,
+                life: 0.45 + 0.35 * spread(*count * 3),
+                velocity: direction * (80.0 + 270.0 * reach),
+                // Flames rise.
+                gravity: -260.0,
+                pop: false,
+            },
+            Burning,
+        ));
+    }
+}
+
+/// `t` is how much of the flame's life has passed, 0 to 1.
+fn flame_frame(t: f32) -> Rect {
+    let frame = (t * FLAME_FRAMES).floor().clamp(0.0, FLAME_FRAMES - 1.0);
+    let corner = Vec2::new(frame % FLAME_COLUMNS, (frame / FLAME_COLUMNS).floor()) * FLAME_SIZE;
+    Rect::from_corners(corner, corner + FLAME_SIZE)
+}
+
 fn shard_frame(frame: f32) -> Rect {
     let left = (frame % SHARD_FRAMES).floor() * SHARD_SIZE;
     Rect::new(left, 0.0, left + SHARD_SIZE, SHARD_SIZE)
@@ -191,6 +367,8 @@ type Effect<'a> = (
     &'a mut Fading,
     &'a mut Transform,
     Option<&'a mut Spinning>,
+    Option<&'a Growing>,
+    Has<Burning>,
     Option<&'a mut Sprite>,
     Option<&'a mut TextColor>,
     Option<&'a mut Text2dShadow>,
@@ -198,7 +376,9 @@ type Effect<'a> = (
 
 fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) {
     let dt = time.delta_secs();
-    for (entity, mut fading, mut transform, spinning, sprite, text, shadow) in &mut effects {
+    for (entity, mut fading, mut transform, spinning, growing, burning, sprite, text, shadow) in
+        &mut effects
+    {
         fading.age += dt;
         if fading.age >= fading.life {
             commands.entity(entity).despawn();
@@ -213,13 +393,23 @@ fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) 
             let scale = t * (1.0 + 0.6 * (1.0 - t));
             transform.scale = Vec3::new(scale, scale, 1.0);
         }
+        let t = fading.age / fading.life;
+        if let Some(growing) = growing {
+            let eased = 1.0 - (1.0 - t) * (1.0 - t);
+            let scale = growing.from + (growing.to - growing.from) * eased;
+            transform.scale = Vec3::new(scale, scale, 1.0);
+            transform.rotate_z(growing.turn * dt);
+        }
         // Hold, then fade over the last 40%.
-        let alpha = ((1.0 - fading.age / fading.life) / 0.4).min(1.0);
+        let alpha = ((1.0 - t) / 0.4).min(1.0);
         if let Some(mut sprite) = sprite {
             sprite.color.set_alpha(alpha);
             if let Some(mut spinning) = spinning {
                 spinning.frame += spinning.speed * dt;
                 sprite.rect = Some(shard_frame(spinning.frame));
+            }
+            if burning {
+                sprite.rect = Some(flame_frame(t));
             }
         }
         if let Some(mut text) = text {

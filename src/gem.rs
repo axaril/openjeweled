@@ -18,6 +18,8 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// Must match the constant in `gem.wesl`.
 const MAX_FACETS: usize = 32;
+/// Must match the constant in `gem.wesl`.
+const EYE: f32 = 5.0;
 
 /// How far each layer behind the gem sticks out, back to front: a soft shadow, then the
 /// outline. The number is the layer as `gem.wesl` knows it.
@@ -514,6 +516,51 @@ fn outline(facets: &[Facet], index: usize) -> Vec<Vec3> {
     corners
 }
 
+/// The corners of each cut. Index with [`crate::sim::Gem::color`].
+pub fn corners() -> [Vec<Vec3>; COLORS] {
+    solids().map(|facets| {
+        let mut corners: Vec<Vec3> = Vec::new();
+        for corner in (0..facets.len()).flat_map(|index| outline(&facets, index)) {
+            // Each is found once for every facet that meets there.
+            if corners.iter().all(|c| c.distance(corner) > 2e-3) {
+                corners.push(corner);
+            }
+        }
+        corners
+    })
+}
+
+/// The edge of a gem as seen by the player after turning by `angle`, anticlockwise.
+pub fn silhouette(corners: &[Vec3], angle: f32) -> Vec<Vec2> {
+    let turn = Quat::from_rotation_y(angle);
+    let mut points: Vec<Vec2> = corners
+        .iter()
+        .map(|&corner| {
+            // As in the vertex shader.
+            let p = turn * corner;
+            p.xy() / (1.0 - p.z / EYE)
+        })
+        .collect();
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    // The convex hull: the lower edge from left to right, then the upper one back.
+    let mut hull: Vec<Vec2> = Vec::new();
+    for backwards in [false, true] {
+        let start = hull.len();
+        for i in 0..points.len() {
+            let p = points[if backwards { points.len() - 1 - i } else { i }];
+            while let [.., a, b] = hull[start..]
+                && (b - a).perp_dot(p - b) < 1e-6
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        // The next edge begins with this corner.
+        hull.pop();
+    }
+    hull
+}
+
 /// How to move a corner so that every facet meeting there moves out by about 1.
 fn outwards(facets: &[Facet], corner: Vec3) -> Vec3 {
     let meeting = || {
@@ -588,6 +635,28 @@ mod tests {
                 sides / 2 + 2,
                 "colour {color}"
             );
+        }
+    }
+
+    #[test]
+    fn silhouettes_surround_the_gem() {
+        for (color, corners) in corners().iter().enumerate() {
+            for step in 0..64 {
+                let angle = TAU * step as f32 / 64.0;
+                let edge = silhouette(corners, angle);
+                assert!(
+                    (3..=crate::flame::MAX_CORNERS).contains(&edge.len()),
+                    "{color}"
+                );
+                for &corner in corners {
+                    let p = Quat::from_rotation_y(angle) * corner;
+                    let p = p.xy() / (1.0 - p.z / EYE);
+                    for (i, &a) in edge.iter().enumerate() {
+                        let side = (edge[(i + 1) % edge.len()] - a).normalize();
+                        assert!(side.perp_dot(p - a) > -0.01, "colour {color}, turn {angle}");
+                    }
+                }
+            }
         }
     }
 
