@@ -52,6 +52,15 @@ pub fn pos_center(p: Pos) -> Vec2 {
     cell_center(p.row as f32, p.col as f32)
 }
 
+/// For something that is only there at times.
+pub fn visible_if(is_shown: bool) -> Visibility {
+    if is_shown {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, setup);

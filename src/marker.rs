@@ -4,7 +4,7 @@
 use crate::{
     Frame,
     game::Game,
-    layout::{at, pos_center, z},
+    layout::{at, pos_center, visible_if, z},
     material::premultiplied_material,
     sim::Pos,
 };
@@ -76,11 +76,7 @@ fn place(
                 66.0 + 10.0 * (time.elapsed_secs() * 6.0).sin(),
             ),
         };
-        visibility.set_if_neq(if cell.is_some() {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(visible_if(cell.is_some()));
         if let Some(p) = cell {
             *transform = at(pos_center(p) - Vec2::Y * lift, z::MARKERS);
         }

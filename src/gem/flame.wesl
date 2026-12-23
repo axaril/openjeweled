@@ -10,6 +10,8 @@ import openjeweled::gem::aura::{Varyings, aura_vertex, edge, from_gem};
 /// How far the flames reach from the gem, at the sides and at the top.
 const REACH: f32 = 0.13;
 const REACH_UP: f32 = 0.34;
+/// How far the glow reaches. More than the flames, so there is nothing to draw beyond it.
+const GLOW_REACH: f32 = 0.42;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
@@ -40,6 +42,9 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let seed = f32(in.gem) * 7.31;
     let away = from_gem(p);
     let distance = length(away);
+    if distance >= GLOW_REACH {
+        discard;
+    }
     let up = max(away.y / max(distance, 0.001), 0.0);
 
     let rough = turbulence(p * 1.3 + vec2<f32>(seed % 97.0, 0.0), time * 0.7);
@@ -49,7 +54,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let heat = left + (rough - 0.64) * 1.3;
     let body = smoothstep(0.0, 0.35, heat) * smoothstep(0.0, 0.25, left);
 
-    let glow = 0.40 * flicker(time, seed) * exp(-distance * 9.0) * (1.0 - smoothstep(0.25, 0.42, distance));
+    let glow = 0.40 * flicker(time, seed) * exp(-distance * 9.0) * (1.0 - smoothstep(0.25, GLOW_REACH, distance));
 
     // Premultiplied: the glow adds light, and the flames mostly cover what is behind them.
     var color = vec4<f32>(

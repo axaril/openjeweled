@@ -68,12 +68,8 @@ impl Sim {
         if let Some(cube) = self.gem_mut(at) {
             cube.color = color;
             cube.fuse = Some(Fuse {
-                ticks: 0,
-                cause,
-                struck: false,
-                spent: false,
                 partner,
-                leap: None,
+                ..Fuse::new(0, cause)
             });
         }
         true
@@ -142,8 +138,8 @@ impl Sim {
         } = detonation;
         let y = self.gem(center).map_or(center.row as f32, |gem| gem.y);
         let mut gems = Vec::new();
+        // Those to be destroyed later, and their cells.
         let mut targets = Vec::new();
-        // Those that a hypercube strikes.
         let mut struck = Vec::new();
         let mut swapped = None;
         let mut hits = 0;
@@ -168,9 +164,7 @@ impl Sim {
                     swapped = Some(target);
                 }
                 targets.push(target);
-                if kind == SpecialKind::Hypercube {
-                    struck.push(p);
-                }
+                struck.push(p);
                 gem.strike(delay_until_struck((y, center.col), (gem.y, p.col)), cause);
                 if color == EVERY_COLOR
                     && gem.is_hypercube()
@@ -183,14 +177,7 @@ impl Sim {
             }
             if is_special || gem.state != GemState::Free {
                 let ticks = if is_special { FUSE_TICKS } else { 0 };
-                gem.fuse = Some(Fuse {
-                    ticks,
-                    cause,
-                    struck: false,
-                    spent: false,
-                    partner: None,
-                    leap: None,
-                });
+                gem.fuse = Some(Fuse::new(ticks, cause));
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
@@ -201,22 +188,7 @@ impl Sim {
         if kind == SpecialKind::Hypercube {
             struck.reverse();
             targets.reverse();
-            let charges: Vec<u32> = targets.iter().map(Blasted::charge).collect();
-            let is_all = color == EVERY_COLOR;
-            let strikes = leaps::plan(&charges, is_all, partner.is_some(), &mut self.rng);
-            for (i, strike) in strikes.iter().enumerate() {
-                let from = strike.from.map(|from| (targets[from].y, targets[from].col));
-                let ticks = strike.at + charges[i];
-                self.hold = self.hold.max(ticks + CLEAR_TICKS);
-                if let Some(fuse) = self.gem_mut(struck[i]).and_then(|gem| gem.fuse.as_mut()) {
-                    fuse.ticks = ticks;
-                    fuse.leap = Some(Leap {
-                        from: from.unwrap_or((y, center.col)),
-                        to: targets[i],
-                        is_all,
-                    });
-                }
-            }
+            self.plan_leaps(&detonation, y, &struck, &targets);
         }
         let points = BLAST_POINTS * hits * (cause.depth + 1);
         self.award(points, cause);
@@ -230,6 +202,28 @@ impl Sim {
             swapped,
             cause,
             points,
+        }
+    }
+
+    /// Set when the lightning of a hypercube, which goes off at `y`, strikes each of its targets,
+    /// and hold up the board until the last is gone. `struck` are the cells of the targets.
+    fn plan_leaps(&mut self, detonation: &Detonation, y: f32, struck: &[Pos], targets: &[Blasted]) {
+        let charges: Vec<u32> = targets.iter().map(Blasted::charge).collect();
+        let is_all = detonation.color == EVERY_COLOR;
+        let is_swapped = detonation.partner.is_some();
+        let strikes = leaps::plan(&charges, is_all, is_swapped, &mut self.rng);
+        for (i, strike) in strikes.iter().enumerate() {
+            let from = strike.from.map(|from| (targets[from].y, targets[from].col));
+            let ticks = strike.at + charges[i];
+            self.hold = self.hold.max(ticks + CLEAR_TICKS);
+            if let Some(fuse) = self.gem_mut(struck[i]).and_then(|gem| gem.fuse.as_mut()) {
+                fuse.ticks = ticks;
+                fuse.leap = Some(Leap {
+                    from: from.unwrap_or((y, detonation.at.col)),
+                    to: targets[i],
+                    is_all,
+                });
+            }
         }
     }
 

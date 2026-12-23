@@ -184,6 +184,9 @@ pub struct Shard {
     pub material: Handle<GemMaterial>,
     /// Where its middle was in the gem.
     pub offset: Vec3,
+    /// A little depth of its own, less than 0.1, so that Bevy draws all the shards that look like
+    /// this one in one go.
+    pub depth: f32,
 }
 
 /// The pieces each colour breaks into. Index with [`crate::sim::Gem::color`].
@@ -196,11 +199,13 @@ pub fn build_shards(
         let look = shard_look(&LOOKS[color]);
         shatter(&solids[color])
             .into_iter()
-            .map(|(facets, offset)| Shard {
+            .enumerate()
+            .map(|(piece, (facets, offset))| Shard {
                 mesh: meshes.add(mesh(&facets, &SHARD_BACKING, true)),
                 // Shards may fly out over the top of the board.
                 material: materials.add(material(&facets, &look, 1e6)),
                 offset,
+                depth: 0.001 * (piece * COLORS + color) as f32,
             })
             .collect()
     })

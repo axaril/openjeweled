@@ -75,6 +75,9 @@ pub struct Pose {
 }
 
 impl HypercubeMaterial {
+    /// Its depth compared with the gem that it takes the place of.
+    pub const DEPTH: f32 = 0.05;
+
     /// Nothing is drawn above `top`, a height in the world.
     pub fn new(pose: &Pose, top: f32) -> Self {
         // Each starts at another moment.
@@ -90,11 +93,6 @@ impl HypercubeMaterial {
             },
         }
     }
-}
-
-impl HypercubeMaterial {
-    /// Its depth compared with the gem that it takes the place of.
-    pub const DEPTH: f32 = 0.05;
 }
 
 premultiplied_material!(HypercubeMaterial, vertex + fragment "gem/hypercube.wesl");

@@ -11,7 +11,7 @@ use crate::{
     game::{Action, Game, SimEvent},
     sim::{Event, MoveId, Pos, SpecialKind, level_for},
 };
-use bevy::{audio::AudioSource, prelude::*};
+use bevy::{audio::AudioSource, prelude::*, tasks::ComputeTaskPool};
 
 /// Sounds that may play at once. More would only be noise, and could distort.
 const MAX_VOICES: usize = 16;
@@ -127,12 +127,22 @@ pub fn plugin(app: &mut App) {
 }
 
 fn load(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
-    let clips = LOUDNESS.map(|(sound, loudness)| Clip {
-        sound,
-        source: sources.add(source(sound, loudness)),
-        started: f32::NEG_INFINITY,
+    // The game cannot start before they are all made, so share the work between the cores.
+    let made = ComputeTaskPool::get().scope(|scope| {
+        for (sound, loudness) in LOUDNESS {
+            scope.spawn(async move { source(sound, loudness) });
+        }
     });
-    commands.insert_resource(Clips(clips.into()));
+    let clips = LOUDNESS
+        .iter()
+        .zip(made)
+        .map(|(&(sound, _), source)| Clip {
+            sound,
+            source: sources.add(source),
+            started: f32::NEG_INFINITY,
+        })
+        .collect();
+    commands.insert_resource(Clips(clips));
 }
 
 fn source(sound: Sound, loudness: f32) -> AudioSource {

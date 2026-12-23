@@ -3,7 +3,7 @@
 use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at},
     material::premultiplied_material,
-    sim::{SIZE, STRIKE_DELAY, STRIKE_SPREAD, TICK_HZ},
+    sim::{SIZE, STRIKE_DELAY, STRIKE_SPREAD, seconds},
 };
 use bevy::{
     asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
@@ -42,7 +42,7 @@ impl StrikeMaterial {
     /// `reach` is how many cells the lightning goes. `life` is how long it is drawn and `flash`
     /// how long it flashes at each gem, both in seconds. `color` is that of the lightning gem.
     pub fn new(color: Color, reach: usize, life: f32, flash: f32) -> Self {
-        let progress = |ticks| ticks as f32 / TICK_HZ as f32 / life;
+        let progress = |ticks| seconds(ticks) / life;
         let corner = |x, y| at(BOARD + Vec2::new(x, y), 0.0).translation.xy() / CELL;
         let (low, high) = (corner(0.0, BOARD_SIZE), corner(BOARD_SIZE, 0.0));
         Self {

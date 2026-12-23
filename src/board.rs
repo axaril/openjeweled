@@ -27,6 +27,11 @@ const SPIN: f32 = TAU / 2.0;
 const EAGER: f32 = 2.2;
 const FRENZY: f32 = 9.0;
 
+/// How much nearer the gems of each colour are than those of the one before. Bevy sorts by depth, and
+/// draws those that follow each other and look the same in one go, so this saves draw calls. All of
+/// them together stay well below the depth of an aura.
+const COLOR_DEPTH: f32 = 0.001;
+
 /// What the gems are drawn with, and the entities that draw them.
 #[derive(Resource)]
 struct GemArt {
@@ -144,7 +149,7 @@ impl Pose {
         let mut pose = Self {
             row: gem.y,
             col: p.col as f32,
-            depth: z::GEMS,
+            depth: z::GEMS + COLOR_DEPTH * look(gem) as f32,
             scale: 1.0,
             alpha: 1.0,
         };

@@ -77,12 +77,8 @@ impl Gem {
     pub(super) fn strike(&mut self, ticks: u32, cause: Cause) {
         self.vy = 0.0;
         self.fuse = Some(Fuse {
-            ticks,
-            cause,
             struck: true,
-            spent: false,
-            partner: None,
-            leap: None,
+            ..Fuse::new(ticks, cause)
         });
     }
 
@@ -121,6 +117,20 @@ pub(super) struct Fuse {
     pub(super) partner: Option<u32>,
     /// The lightning of a hypercube that has yet to strike it.
     pub(super) leap: Option<Leap>,
+}
+
+impl Fuse {
+    /// That of a gem hit by a flame gem. The other fields are for lightning gems and hypercubes.
+    pub(super) fn new(ticks: u32, cause: Cause) -> Self {
+        Self {
+            ticks,
+            cause,
+            struck: false,
+            spent: false,
+            partner: None,
+            leap: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

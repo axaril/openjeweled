@@ -99,14 +99,26 @@ impl Track {
         (self.seed >> 8) as f32 / (1 << 24) as f32
     }
 
+    /// So many samples of noise, from -1 to 1.
+    fn noise(&mut self, count: usize) -> Vec<f32> {
+        (0..count).map(|_| self.random() * 2.0 - 1.0).collect()
+    }
+
+    /// The samples of a part of the sound, which gets longer if need be.
+    fn part(&mut self, at: f32, life: f32) -> &mut [f32] {
+        let start = (at * RATE as f32) as usize;
+        let end = start + (life * RATE as f32) as usize;
+        if self.samples.len() < end {
+            self.samples.resize(end, 0.0);
+        }
+        &mut self.samples[start..end]
+    }
+
     /// Add to what is there. `wave` gives each sample by its number.
     fn add(&mut self, at: f32, life: f32, mut wave: impl FnMut(usize) -> f32) {
-        let start = (at * RATE as f32) as usize;
-        let count = (life * RATE as f32) as usize;
-        if self.samples.len() < start + count {
-            self.samples.resize(start + count, 0.0);
-        }
-        for (i, sample) in self.samples[start..start + count].iter_mut().enumerate() {
+        let part = self.part(at, life);
+        let count = part.len();
+        for (i, sample) in part.iter_mut().enumerate() {
             // Start and end softly, or there would be a click.
             let edge = (i.min(count - i) as f32 / 60.0).min(1.0);
             *sample += wave(i) * edge;
@@ -127,12 +139,7 @@ impl Track {
     /// A tap that starts at full strength, without the soft edge of the other sounds. `decay` is
     /// short enough for it to have no clear pitch.
     pub fn tick(&mut self, at: f32, pitch: f32, decay: f32, gain: f32) {
-        let start = (at * RATE as f32) as usize;
-        let count = (decay * 8.0 * RATE as f32) as usize;
-        if self.samples.len() < start + count {
-            self.samples.resize(start + count, 0.0);
-        }
-        for (i, sample) in self.samples[start..start + count].iter_mut().enumerate() {
+        for (i, sample) in self.part(at, decay * 8.0).iter_mut().enumerate() {
             let time = i as f32 / RATE as f32;
             *sample -= (time * pitch * TAU).cos() * (-time / decay).exp() * gain;
         }
@@ -214,30 +221,21 @@ impl Track {
         shape: Shape,
     ) {
         let count = (life * RATE as f32) as usize;
-        let noise: Vec<f32> = (0..count).map(|_| self.random() * 2.0 - 1.0).collect();
+        let noise = self.noise(count);
         let slide = Slide::new(pitch);
-        let k = 1.0 / sharpness;
+        let mut filter = Filter::new(sharpness);
+        let k = filter.k;
         // How the filter is set, and what makes up for the part of the noise that it stops.
         let tune = |pitch: f32| {
             let share = 1.6 * pitch * k / (RATE as f32 / 2.0);
-            (
-                (PI * pitch / RATE as f32).tan(),
-                (share.min(1.0) / 3.0).sqrt(),
-            )
+            (Filter::tuning(pitch), (share.min(1.0) / 3.0).sqrt())
         };
         // Working this out for each sample is slow, and only needed if the pitch slides.
         let steady = slide.is_steady().then(|| tune(slide.from));
-        let (mut low, mut band) = (0.0, 0.0);
         self.add(at, life, |i| {
             let x = i as f32 / count as f32;
             let (g, passed) = steady.unwrap_or_else(|| tune(slide.at(x)));
-            // A state variable filter.
-            let v = (noise[i] - low - (g + k) * band) / (1.0 + g * (g + k));
-            let middle = band + g * v;
-            band = middle + g * v;
-            let bottom = low + g * middle;
-            low = bottom + g * middle;
-            middle * k * shape(x) * gain / passed
+            filter.pass(noise[i], g) * shape(x) * gain / passed
         });
     }
 
@@ -246,19 +244,12 @@ impl Track {
     pub fn sizzle(&mut self, pitch: f32, sharpness: f32, curve: &[(f32, f32)]) {
         let life = curve.last().map_or(0.0, |point| point.0);
         let count = (life * RATE as f32) as usize;
-        let mut noise: Vec<f32> = (0..count).map(|_| self.random() * 2.0 - 1.0).collect();
-        let g = (PI * pitch / RATE as f32).tan();
-        let k = 1.0 / sharpness;
+        let mut noise = self.noise(count);
+        let g = Filter::tuning(pitch);
         for _ in 0..2 {
-            // A state variable filter.
-            let (mut low, mut band) = (0.0, 0.0);
+            let mut filter = Filter::new(sharpness);
             for sample in &mut noise {
-                let v = (*sample - low - (g + k) * band) / (1.0 + g * (g + k));
-                let middle = band + g * v;
-                band = middle + g * v;
-                let bottom = low + g * middle;
-                low = bottom + g * middle;
-                *sample = middle * k;
+                *sample = filter.pass(*sample, g);
             }
         }
         let power = noise.iter().map(|x| x * x).sum::<f32>() / count.max(1) as f32;
@@ -370,6 +361,41 @@ impl Track {
         let end = self.samples.iter().rposition(|s| s.abs() > SILENCE);
         self.samples.truncate(end.map_or(0, |end| end + 1));
         self.samples
+    }
+}
+
+/// Lets through what is near a pitch: a state variable filter.
+struct Filter {
+    low: f32,
+    band: f32,
+    /// How wide it is.
+    k: f32,
+}
+
+impl Filter {
+    /// The higher `sharpness`, the less it lets through.
+    fn new(sharpness: f32) -> Self {
+        Self {
+            low: 0.0,
+            band: 0.0,
+            k: 1.0 / sharpness,
+        }
+    }
+
+    /// What to give to [`pass`](Self::pass) for a pitch.
+    fn tuning(pitch: f32) -> f32 {
+        (PI * pitch / RATE as f32).tan()
+    }
+
+    /// The next sample, filtered.
+    fn pass(&mut self, sample: f32, g: f32) -> f32 {
+        let k = self.k;
+        let v = (sample - self.low - (g + k) * self.band) / (1.0 + g * (g + k));
+        let middle = self.band + g * v;
+        self.band = middle + g * v;
+        let bottom = self.low + g * middle;
+        self.low = bottom + g * middle;
+        middle * k
     }
 }
 

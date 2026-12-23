@@ -40,6 +40,11 @@ pub const COLORS: usize = 7;
 pub const EVERY_COLOR: usize = COLORS;
 pub const TICK_HZ: f64 = 120.0;
 
+/// How long so many ticks take.
+pub const fn seconds(ticks: u32) -> f32 {
+    ticks as f32 / TICK_HZ as f32
+}
+
 /// A move whose cascades are still running, and what it has scored so far.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct ActiveMove {
@@ -150,11 +155,13 @@ impl Sim {
         self.gem(p).is_some_and(|gem| gem.at_rest(p.row))
     }
 
+    /// Whether the gem at `p` is at rest and not in a match that waits for more gems.
+    fn is_ready(&self, p: Pos) -> bool {
+        self.is_at_rest(p) && !self.waiting.contains(&p)
+    }
+
     pub fn can_swap(&self, swap: Swap) -> bool {
-        swap.from.adjacent(swap.to)
-            && [swap.from, swap.to]
-                .iter()
-                .all(|&p| self.is_at_rest(p) && !self.waiting.contains(&p))
+        swap.from.adjacent(swap.to) && self.is_ready(swap.from) && self.is_ready(swap.to)
     }
 
     /// Whether every cell holds a gem at rest.
@@ -164,8 +171,7 @@ impl Sim {
 
     /// Swaps that would match right now, using only gems at rest.
     pub fn available_moves(&self) -> Vec<Swap> {
-        let is_ready = |p| self.is_at_rest(p) && !self.waiting.contains(&p);
-        let mut moves = moves_in(&self.colors_where(is_ready));
+        let mut moves = moves_in(&self.colors_where(|p| self.is_ready(p)));
         moves.extend(self.hypercube_moves());
         moves
     }
@@ -439,8 +445,7 @@ impl Sim {
     /// Gems that came to rest without matching have left their chain.
     fn release_resting_gems(&mut self) {
         for p in positions() {
-            if self.is_at_rest(p)
-                && !self.waiting.contains(&p)
+            if self.is_ready(p)
                 && let Some(gem) = self.gem_mut(p)
             {
                 gem.cause = None;

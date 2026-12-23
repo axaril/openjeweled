@@ -232,6 +232,9 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let gem = i32(in.gem % 9973u) * 64;
     let away = length(from_gem(p));
     // Not on the gem, where the distance is 0 all over.
+    if away <= 0.0 {
+        discard;
+    }
     let outside = smoothstep(0.0, 0.02, away);
 
     var light = max(rim(p, away, gem), jolt(p, gem));

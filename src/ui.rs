@@ -9,7 +9,7 @@ mod widgets;
 use crate::{
     Frame,
     game::{Action, Game},
-    layout::{BOARD, BOARD_SIZE, DESIGN, SIDEBAR, VIEW_CENTER, at, z},
+    layout::{BOARD, BOARD_SIZE, DESIGN, SIDEBAR, VIEW_CENTER, at, visible_if, z},
     sim::{Setup, level_for},
 };
 use bevy::{prelude::*, sprite::Anchor};
@@ -233,21 +233,15 @@ fn show_hint_charge(
 ) {
     let charge = game.hint_charge();
     let (sprite, visibility) = &mut *line;
+    visibility.set_if_neq(visible_if(charge < 1.0));
     if charge < 1.0 {
         sprite.custom_size = Some(Vec2::new(WIDTH * charge, 2.0 * LINE));
-        visibility.set_if_neq(Visibility::Visible);
-    } else {
-        visibility.set_if_neq(Visibility::Hidden);
     }
 }
 
 fn show_and_hide(game: Res<Game>, mut items: Query<(&Shown, &mut Visibility)>) {
     for (shown, mut visibility) in &mut items {
-        visibility.set_if_neq(if shown.now(&game) {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(visible_if(shown.now(&game)));
     }
 }
 

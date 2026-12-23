@@ -24,7 +24,7 @@ use crate::{
     replay::AWESOME_POINTS,
     sim::{
         Blasted, COLORS, CUBE_CHARGE, EVERY_COLOR, Event, Explosion, GEM_CHARGE, Leap, Match, Pos,
-        SIZE, STRIKE_DELAY, STRIKE_SPREAD, SpecialKind, TICK_HZ, strike_reach,
+        SIZE, STRIKE_DELAY, STRIKE_SPREAD, SpecialKind, seconds, strike_reach,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
@@ -69,7 +69,7 @@ const CHARGE_LIFE: f32 = 0.7;
 const ZAP_FLASH: f32 = 0.32;
 
 /// How long the lightning is drawn, in seconds: until the last flash is over.
-const STRIKE_LIFE: f32 = (STRIKE_DELAY + STRIKE_SPREAD) as f32 / TICK_HZ as f32 + ZAP_FLASH;
+const STRIKE_LIFE: f32 = seconds(STRIKE_DELAY + STRIKE_SPREAD) + ZAP_FLASH;
 
 /// How long the picture is bent around each gem that lightning destroys, in seconds.
 const ZAP_LIFE: f32 = 0.6;
@@ -83,7 +83,7 @@ const FOLD_SIZE: f32 = 0.8;
 
 /// How long the ring and the flares around a hypercube that goes off last, in seconds: until it
 /// breaks.
-const FLARE_LIFE: f32 = CUBE_CHARGE as f32 / TICK_HZ as f32;
+const FLARE_LIFE: f32 = seconds(CUBE_CHARGE);
 
 /// How long the flash at a gem that a hypercube destroys lasts, in seconds, from when it breaks.
 const CHAIN_FLASH: f32 = 0.25;
@@ -93,18 +93,21 @@ const CHAIN_FLASH: f32 = 0.25;
 const CHAINS: f32 = 1.0;
 const ALL_CHAINS: f32 = 0.75;
 
+/// What an effect that a shader draws is made of.
+type Drawn<M> = (Handle<Mesh>, Handle<M>);
+
 #[derive(Resource)]
 struct EffectArt {
     /// By colour.
     shards: [Vec<Shard>; COLORS],
-    blast: (Handle<Mesh>, Handle<BlastMaterial>),
-    ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
-    charge: (Handle<Mesh>, Handle<ChargeMaterial>),
-    flare: (Handle<Mesh>, Handle<FlareMaterial>),
+    blast: Drawn<BlastMaterial>,
+    ignite: Drawn<IgniteMaterial>,
+    charge: Drawn<ChargeMaterial>,
+    flare: Drawn<FlareMaterial>,
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
-    strikes: [[(Handle<Mesh>, Handle<StrikeMaterial>); SIZE]; COLORS],
+    strikes: [[Drawn<StrikeMaterial>; SIZE]; COLORS],
     /// By the colour of the gems, and then the same, dimmer, for when they are all destroyed.
-    chains: [[(Handle<Mesh>, Handle<ChainMaterial>); COLORS + 1]; 2],
+    chains: [[Drawn<ChainMaterial>; COLORS + 1]; 2],
 }
 
 pub fn plugin(app: &mut App) {
@@ -303,7 +306,8 @@ impl Stage<'_, '_> {
                 Mesh2d(shard.mesh.clone()),
                 MeshMaterial2d(shard.material.clone()),
                 gem::pack(0.0, 1.0, 0.0),
-                at(from + place, z::SHARDS).with_scale(Vec3::splat(CELL / 2.0 * SHARD_SCALE)),
+                at(from + place, z::SHARDS + shard.depth)
+                    .with_scale(Vec3::splat(CELL / 2.0 * SHARD_SCALE)),
                 Fading::new(0.7)
                     .moving(Vec2::from_angle(angle) * speed + Vec2::Y * 120.0)
                     .falling(900.0),
@@ -337,40 +341,28 @@ impl Stage<'_, '_> {
     fn ignite(&mut self, center: Vec2) {
         // In front of the gem, which it lights up.
         let place = at(center, z::SHARDS + 1.0);
-        let seed = self.counter.next() as u16;
-        self.commands
-            .spawn(play(&self.art.ignite, seed, place, IGNITE_LIFE));
+        self.play(|art| &art.ignite, place, IGNITE_LIFE);
     }
 
     /// A flame gem goes off.
     fn explode(&mut self, center: Vec2) {
         // Behind the shards, which fly out of it.
         let place = at(center, z::SHARDS - 1.0);
-        let seed = self.counter.next() as u16;
-        self.commands
-            .spawn(play(&self.art.blast, seed, place, BLAST_LIFE));
+        self.play(|art| &art.blast, place, BLAST_LIFE);
         self.warp(center, BLAST_WARP_LIFE, BLAST_SIZE);
     }
 
     /// A lightning gem is made.
     fn charge(&mut self, center: Vec2) {
         let place = at(center, z::SHARDS + 1.0);
-        let seed = self.counter.next() as u16;
-        self.commands
-            .spawn(play(&self.art.charge, seed, place, CHARGE_LIFE));
+        self.play(|art| &art.charge, place, CHARGE_LIFE);
     }
 
     /// A lightning gem goes off, along its row and its column. `reach` is how many cells it goes.
     fn strike(&mut self, center: Vec2, color: usize, reach: usize) {
         for angle in [0.0, FRAC_PI_2] {
             let place = at(center, z::SHARDS - 1.0).with_rotation(Quat::from_rotation_z(angle));
-            let seed = self.counter.next() as u16;
-            self.commands.spawn(play(
-                &self.art.strikes[color][reach],
-                seed,
-                place,
-                STRIKE_LIFE,
-            ));
+            self.play(|art| &art.strikes[color][reach], place, STRIKE_LIFE);
         }
     }
 
@@ -378,9 +370,7 @@ impl Stage<'_, '_> {
     fn refract(&mut self, center: Vec2, explosion: &Explosion) {
         // In front of the hypercube and its lightning.
         let place = at(center, z::SHARDS + 1.0);
-        let seed = self.counter.next() as u16;
-        self.commands
-            .spawn(play(&self.art.flare, seed, place, FLARE_LIFE));
+        self.play(|art| &art.flare, place, FLARE_LIFE);
         if let Some(to) = explosion.swapped {
             // Only for show: the gem is struck when it is its turn.
             let leap = Leap {
@@ -427,28 +417,25 @@ impl Stage<'_, '_> {
         self.commands
             .spawn((at(center, z::SHARDS), Fading::new(life), Exploding { size }));
     }
-}
 
-/// How long some ticks of the simulation take.
-fn seconds(ticks: u32) -> f32 {
-    ticks as f32 / TICK_HZ as f32
-}
-
-/// An effect that a shader plays once. `life` is in seconds.
-fn play<M: Material2d>(
-    (mesh, material): &(Handle<Mesh>, Handle<M>),
-    seed: u16,
-    place: Transform,
-    life: f32,
-) -> impl Bundle + use<M> {
-    (
-        Mesh2d(mesh.clone()),
-        MeshMaterial2d(material.clone()),
-        burst::pack(0.0, seed),
-        place.with_scale(burst::SCALE),
-        Fading::new(life),
-        Bursting { seed },
-    )
+    /// An effect that a shader plays once. `life` is in seconds.
+    fn play<M: Material2d>(
+        &mut self,
+        drawn: impl Fn(&EffectArt) -> &Drawn<M>,
+        place: Transform,
+        life: f32,
+    ) {
+        let (mesh, material) = drawn(&self.art);
+        let seed = self.counter.next() as u16;
+        self.commands.spawn((
+            Mesh2d(mesh.clone()),
+            MeshMaterial2d(material.clone()),
+            burst::pack(0.0, seed),
+            place.with_scale(burst::SCALE),
+            Fading::new(life),
+            Bursting { seed },
+        ));
+    }
 }
 
 /// Take the effects away when another board is shown, where they would be out of place.
