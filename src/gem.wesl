@@ -32,8 +32,13 @@ const SOFTNESS: f32 = 0.03;
 const SPARKLE_SIZE: f32 = 1.7;
 /// How far the shadow falls to the lower right.
 const SHADOW_OFFSET: vec2<f32> = vec2<f32>(0.055, -0.065);
-/// How strongly the highlights of a flame gem or a lightning gem waver.
-const SHIMMER: f32 = 0.45;
+/// How brightly the facets of a flame gem or a lightning gem flash.
+const SHIMMER: f32 = 0.55;
+/// How many times per second a facet may flash, at least and at most, and how often it does,
+/// 0 to 1.
+const SLOWEST_FLASH: f32 = 1.1;
+const FASTEST_FLASH: f32 = 1.9;
+const FLASH_CHANCE: f32 = 0.35;
 /// How strongly a flame gem lights the gems around it, and how far, in half cells.
 const FIRELIGHT: f32 = 1.5;
 const FIRELIGHT_REACH: f32 = 4.2;
@@ -166,12 +171,33 @@ fn lit(facing: vec3<f32>, lamp: vec4<f32>) -> f32 {
     return lamp.w * exp(dot(facing, lamp.xyz) - length(lamp.xyz));
 }
 
-/// The facet by which a ray from inside the gem leaves it. Near an edge this is a blend
-/// of the facets that meet there, which makes everything seen through the gem soft.
-fn exit_normal(origin: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
+/// Where a ray from inside the gem leaves it.
+struct Exit {
+    /// Near an edge this is a blend of the facets that meet there, which makes everything
+    /// seen through the gem soft.
+    normal: vec3<f32>,
+    /// The facet it leaves by, and the one it would meet next.
+    facet: u32,
+    next: u32,
+    /// How much of the next one is seen: from 0 to a half, at the edge between them.
+    share: f32,
+}
+
+fn exit(origin: vec3<f32>, direction: vec3<f32>) -> Exit {
+    var out: Exit;
     var nearest = 100.0;
+    var second = 100.0;
     for (var i = 0u; i < gem.facet_count; i++) {
-        nearest = min(nearest, distance_to(gem.facets[i], origin, direction));
+        let far = distance_to(gem.facets[i], origin, direction);
+        if far < nearest {
+            second = nearest;
+            out.next = out.facet;
+            nearest = far;
+            out.facet = i;
+        } else if far < second {
+            second = far;
+            out.next = i;
+        }
     }
     // Weighted by how much farther each is than the nearest. The plain distance would
     // make all the weights round to zero in the thick parts of a gem.
@@ -180,7 +206,24 @@ fn exit_normal(origin: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
         let farther = distance_to(gem.facets[i], origin, direction) - nearest;
         blend += gem.facets[i].xyz * exp(-farther / SOFTNESS);
     }
-    return normalize(blend);
+    out.normal = normalize(blend);
+    let weight = exp(-(second - nearest) / SOFTNESS);
+    out.share = weight / (1.0 + weight);
+    return out;
+}
+
+/// The facet that has this normal. Before turning.
+fn facet_of(normal: vec3<f32>) -> u32 {
+    var best = 0u;
+    var closest = -1.0;
+    for (var i = 0u; i < gem.facet_count; i++) {
+        let cosine = dot(gem.facets[i].xyz, normal);
+        if cosine > closest {
+            closest = cosine;
+            best = i;
+        }
+    }
+    return best;
 }
 
 /// How far a ray from inside the gem goes before it meets a facet.
@@ -192,18 +235,40 @@ fn distance_to(facet: vec4<f32>, origin: vec3<f32>, direction: vec3<f32>) -> f32
     return max(facet.w - dot(facet.xyz, origin), 0.0) / speed;
 }
 
-/// From -1 to 1, drifting over the facets, so that they do not all brighten together.
-fn waver(facing: vec3<f32>, phase: f32) -> f32 {
-    let time = globals.time;
-    return 0.6 * sin(4.1 * time + phase + dot(facing, vec3<f32>(5.0, 7.0, 3.0)))
-        + 0.4 * sin(6.7 * time - phase + dot(facing, vec3<f32>(-8.0, 4.0, 6.0)));
+/// How brightly a facet flashes at this moment, 0 to 1. Each does so at random moments of its
+/// own, whichever way it faces: if neighbours took turns, it would look like a moving lamp.
+fn flash(facet: u32, phase: f32) -> f32 {
+    let key = i32(facet) + 64 * i32(phase * 1000.0);
+    let rate = mix(SLOWEST_FLASH, FASTEST_FLASH, hash(vec2<i32>(key, -1)));
+    let beat = globals.time * rate + hash(vec2<i32>(key, -2));
+    let now = vec2<i32>(key, i32(floor(beat)));
+    if hash(now) > FLASH_CHANCE {
+        return 0.0;
+    }
+    // Lights up quickly, then fades.
+    let progress = fract(beat);
+    let strength = 0.6 + 0.4 * hash(now + vec2<i32>(0, 50000));
+    return strength * smoothstep(0.0, 0.15, progress) * (1.0 - smoothstep(0.15, 0.9, progress));
 }
 
-/// Light from the flame gems nearby, and how much they make the highlights waver. For looks
+/// The flashes seen at a point: of the near facet it is on, and of the far one behind it.
+fn shimmer(facet: u32, behind: Exit, phase: f32) -> f32 {
+    let far = mix(flash(behind.facet, phase), flash(behind.next, phase), behind.share);
+    return 0.6 * flash(facet, phase) + 0.8 * far;
+}
+
+/// Light from the flame gems nearby, and how much they make the facets shimmer. For looks
 /// only: it passes through whatever is between.
-fn firelight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>) -> vec2<f32> {
+fn firelight(
+    at: vec2<f32>,
+    middle: vec2<f32>,
+    near: vec3<f32>,
+    far: vec3<f32>,
+    facet: u32,
+    behind: Exit,
+) -> vec2<f32> {
     var light = 0.0;
-    var wavering = 0.0;
+    var flashes = 0.0;
     for (var i = 0u; i < gem.fire_count; i++) {
         let fire = gem.fires[i];
         // Its own fire is behind it.
@@ -221,11 +286,10 @@ fn firelight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>) 
             + 1.3 * pow(saturate(dot(near, toward)), 10.0)
             // The far side, seen through the gem, catches it as well.
             + 0.7 * pow(saturate(dot(far, -toward)), 4.0);
-        let shimmer = 1.0 + 0.45 * waver(near + far, fire.w);
-        light += fire.z * flicker(globals.time, fire.w) * fade * fade * shine * shimmer;
-        wavering += fire.z * fade * waver(near + far, fire.w);
+        light += fire.z * flicker(globals.time, fire.w) * fade * fade * shine;
+        flashes += fire.z * fade * shimmer(facet, behind, fire.w);
     }
-    return vec2<f32>(light * FIRELIGHT, wavering);
+    return vec2<f32>(light * FIRELIGHT, flashes);
 }
 
 /// The brightness and phase of the gem's own fire. The brightness is 0 if it has none.
@@ -248,11 +312,17 @@ fn own_storm(middle: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(0.0);
 }
 
-/// Light from the lightning gems nearby, and how much they make the highlights waver, as
+/// Light from the lightning gems nearby, and how much they make the facets shimmer, as
 /// `firelight` does for flame gems.
-fn stormlight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>) -> vec2<f32> {
+fn stormlight(
+    at: vec2<f32>,
+    middle: vec2<f32>,
+    near: vec3<f32>,
+    facet: u32,
+    behind: Exit,
+) -> vec2<f32> {
     var light = 0.0;
-    var wavering = 0.0;
+    var flashes = 0.0;
     for (var i = 0u; i < gem.storm_count; i++) {
         let storm = gem.storms[i];
         if distance(storm.xy, middle) < 0.1 {
@@ -261,12 +331,11 @@ fn stormlight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>)
         let to = storm.xy - at;
         let fade = saturate(1.0 - length(to) / STORMLIGHT_REACH);
         let facing = saturate(dot(near, normalize(vec3<f32>(to, 0.9))));
-        let shimmer = waver(near + far, storm.w);
         light += storm.z * crackle(globals.time, storm.w) * fade * fade
-            * (0.45 * facing + 1.3 * pow(facing, 10.0)) * (1.0 + 0.45 * shimmer);
-        wavering += storm.z * fade * shimmer;
+            * (0.45 * facing + 1.3 * pow(facing, 10.0));
+        flashes += storm.z * fade * shimmer(facet, behind, storm.w);
     }
-    return vec2<f32>(light * STORMLIGHT, wavering);
+    return vec2<f32>(light * STORMLIGHT, flashes);
 }
 
 /// Arcs that crawl over the side of the gem that is seen, premultiplied. `p` is on the
@@ -363,7 +432,9 @@ fn shade(
     let ray = normalize(p - eye);
     // Bent slightly, so that a facet is not one flat colour.
     let near = normalize(turned(normal, turn) + gem.bend * turned(p, turn));
-    let far = turned(exit_normal(p, refract(ray, normal, gem.refraction)), turn);
+    let behind = exit(p, refract(ray, normal, gem.refraction));
+    let far = turned(behind.normal, turn);
+    let facet = facet_of(normal);
 
     var light = gem.base + 0.15 * glow;
     var highlights = 0.0;
@@ -374,12 +445,13 @@ fn shade(
         highlights += lit(near, gem.front[i]);
     }
     let own = own_fire(middle);
-    let others = firelight(world / HALF_CELL, middle, near, far);
+    let others = firelight(world / HALF_CELL, middle, near, far, facet, behind);
     let storm = own_storm(middle);
-    let storms = stormlight(world / HALF_CELL, middle, near, far);
-    let wavering = own.x * waver(near + far, own.y) + storm.x * waver(near + far, storm.y)
+    let storms = stormlight(world / HALF_CELL, middle, near, facet, behind);
+    // Added to the highlights, so that facets without one light up as well.
+    let flashes = own.x * shimmer(facet, behind, own.y) + storm.x * shimmer(facet, behind, storm.y)
         + 0.8 * (others.y + storms.y);
-    light += highlights * max(1.0 + SHIMMER * wavering, 0.3) + 0.35 * (others.x + storms.x);
+    light += highlights + SHIMMER * min(flashes, 1.5) + 0.35 * (others.x + storms.x);
     var color = mix(gem.dark.rgb, gem.mid.rgb, saturate(light));
     color = mix(color, gem.pale.rgb, saturate(light - 1.0));
     // Partly in the colour of the gem, so that it is not simply painted orange.
