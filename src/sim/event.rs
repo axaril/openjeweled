@@ -57,6 +57,8 @@ pub struct Blasted {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Explosion {
     pub kind: SpecialKind,
+    /// Of the special gem.
+    pub color: usize,
     /// The centre, in rows. Not a whole number if the gem was falling.
     pub y: f32,
     pub col: usize,

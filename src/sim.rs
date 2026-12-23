@@ -324,7 +324,12 @@ impl Sim {
             };
             going_off.extend(cells.iter().filter_map(|&at| {
                 let kind = self.gem(at)?.special?;
-                Some(Detonation { at, kind, cause })
+                Some(Detonation {
+                    at,
+                    kind,
+                    color,
+                    cause,
+                })
             }));
             let matched = self.clear_match(color, cells, cause, swapped);
             if matched.special.is_some_and(SpecialKind::is_created) {
@@ -337,6 +342,9 @@ impl Sim {
             if detonation.kind == SpecialKind::Lightning {
                 self.hold = STRIKE_TICKS;
                 self.delay_clears(&detonation, &matched_cells);
+            } else if self.hold > 0 {
+                // Set off by lightning, perhaps. What it destroys must be gone too.
+                self.hold = self.hold.max(CLEAR_TICKS);
             }
             let explosion = self.explode(detonation, &created);
             events.push(Event::Exploded(explosion));

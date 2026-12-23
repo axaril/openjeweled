@@ -1,11 +1,16 @@
 //! Special gems going off: what they hit, when it is destroyed, and what that scores.
 
-use super::{Cause, Event, Explosion, GemState, Pos, SIZE, Sim, SpecialKind, gem::Fuse, positions};
+use super::{
+    Cause, Event, Explosion, GemState, Pos, SIZE, Sim, SpecialKind,
+    gem::{CLEAR_TICKS, Fuse},
+    positions,
+};
 
 /// How long a special gem caught in an explosion waits before it goes off too.
 const FUSE_TICKS: u32 = 14;
-/// How long a lightning gem takes to go off. Until then nothing starts to fall.
-pub const STRIKE_TICKS: u32 = 150;
+/// How long a lightning gem takes to go off, until the last gem it destroys has vanished. Until
+/// then nothing starts to fall, so that everything falls at once.
+pub const STRIKE_TICKS: u32 = STRIKE_DELAY + STRIKE_SPREAD + CLEAR_TICKS;
 /// How long its lightning plays before it destroys anything.
 pub const STRIKE_DELAY: u32 = 90;
 /// How long it then takes to destroy the gems, one after another from the lightning gem outwards.
@@ -20,6 +25,7 @@ const BLAST_POINTS: u32 = 20;
 pub(super) struct Detonation {
     pub(super) at: Pos,
     pub(super) kind: SpecialKind,
+    pub(super) color: usize,
     pub(super) cause: Cause,
 }
 
@@ -51,7 +57,12 @@ impl Sim {
                 if let Some(kind) = gem.special
                     && !spent
                 {
-                    going_off.push(Detonation { at: p, kind, cause });
+                    going_off.push(Detonation {
+                        at: p,
+                        kind,
+                        color: gem.color,
+                        cause,
+                    });
                 } else if struck {
                     events.push(Event::Struck(gem.blasted(p.col)));
                 }
@@ -67,6 +78,7 @@ impl Sim {
         let Detonation {
             at: center,
             kind,
+            color,
             cause,
         } = detonation;
         let y = self.gem(center).map_or(center.row as f32, |gem| gem.y);
@@ -110,6 +122,7 @@ impl Sim {
         self.award(points, cause);
         Explosion {
             kind,
+            color,
             y,
             col: center.col,
             gems,
@@ -121,7 +134,9 @@ impl Sim {
     /// Have a lightning gem, and the gems matched with it that are in its row or column, wait
     /// for the lightning like the others it hits.
     pub(super) fn delay_clears(&mut self, detonation: &Detonation, matched: &[Pos]) {
-        let &Detonation { at, kind, cause } = detonation;
+        let &Detonation {
+            at, kind, cause, ..
+        } = detonation;
         let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
         for p in positions() {
             let is_center = p == at;

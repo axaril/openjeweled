@@ -1,54 +1,108 @@
 // A lightning gem going off: lightning that shoots from it along its row, and in a second,
-// turned copy along its column, to the edges of the board. It keeps taking
-// other shapes, and dies away as the gems are destroyed, with a flash at each.
+// turned copy along its column, to the edges of the board. White bolts, which keep taking
+// other shapes, tangle inside a beam that fills the row, in the colour of the gem. It dies away
+// as the gems are destroyed, with a flash at each.
 //
 // Space: 1 unit is a cell, with the gem at 0 and the row or column along x. Nothing may reach
 // the long sides of the strip, HALF_WIDTH in strike.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::bolt::{CORE, HALO, bolt, dim, electric, zigzag};
-import openjeweled::common::{hash, to_output};
+import openjeweled::bolt::{bolt, zigzag};
+import openjeweled::common::{cover, hash, noise, to_output};
 import openjeweled::effects::burst::{Varyings, burst_vertex};
 
 // Must match CELL in layout.rs.
 const CELL: f32 = 128.0;
 /// How often it takes another shape.
-const SHAPES: f32 = 24.0;
+const SHAPES: f32 = 14.0;
+/// How long it takes to jolt from one shape to the next, as a part of the time each lasts, and
+/// how far it shoots past before it settles.
+const JOLT: f32 = 0.55;
+const OVERSHOOT: f32 = 1.6;
 /// How long the lightning takes to cross the board, as a part of the whole.
 const CROSSING: f32 = 0.07;
-const STRANDS: i32 = 3;
+const STRANDS: i32 = 4;
 /// Width of the thickest strand.
-const WIDTH: f32 = 0.06;
+const WIDTH: f32 = 0.05;
+/// From the middle of the beam to where it starts to fade, and to where it is gone, in cells.
+const BEAM: vec2<f32> = vec2<f32>(0.18, 0.54);
+/// How far the beam and its bolts bend to the sides, in cells.
+const BEND: f32 = 0.6;
+/// How much the edges of the beam swell and pinch, in cells.
+const RAGGED: f32 = 0.35;
+/// How much its brightness jumps from one shape to the next, and how much it drops during each.
+const FLICKER: f32 = 0.3;
+const DECAY: f32 = 0.3;
+/// Brightness of the beam. It adds light, so that the gems show through it.
+const BEAM_LIGHT: f32 = 0.85;
 
 /// The corners of the board, in cells.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> board: vec4<f32>;
 /// How many cells the lightning goes, and the progress at which it destroys the first gem and
 /// the last. Then how long the flash at each lasts, as a part of the whole.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> timing: vec4<f32>;
+/// The colour of the lightning.
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> tint: vec4<f32>;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
     return burst_vertex(vertex);
 }
 
-/// Where a strand is, to the side of the straight line. They all meet in the gem.
-fn strand(x: f32, index: i32, shape: i32) -> f32 {
-    return (0.55 + 0.35 * f32(index)) * zigzag(x * 1.3, shape + 31 * index) * min(abs(x), 1.0);
+/// The shape it is taking, and the one it had before.
+struct Shape {
+    now: i32,
+    before: i32,
+    /// How far it has got from one to the other: 0 to 1, and for a moment a little more.
+    jolt: f32,
+}
+
+fn shape_at(t: f32, seed: f32) -> Shape {
+    let step = floor(t * SHAPES);
+    let now = i32(seed) * 40 + i32(step) * 1009;
+    // Fast at first, then past the end and back.
+    let left = min((t * SHAPES - step) / JOLT, 1.0) - 1.0;
+    let jolt = 1.0 + left * left * ((OVERSHOOT + 1.0) * left + OVERSHOOT);
+    return Shape(now, now - 1009, jolt);
+}
+
+/// A jagged line that jolts from shape to shape. Each `salt` gives a different one.
+fn jolting(x: f32, shape: Shape, salt: i32) -> f32 {
+    return mix(zigzag(x, shape.before + salt), zigzag(x, shape.now + salt), shape.jolt);
+}
+
+/// Where the middle of the beam is, to the side of the straight line. It stays in the gem.
+fn bend(x: f32, shape: Shape) -> f32 {
+    return BEND * jolting(x * 1.1, shape, 1300) * min(abs(x), 1.0);
+}
+
+/// Where a strand is, to the side of the middle of the beam. They all meet in the gem.
+fn strand(x: f32, index: i32, shape: Shape) -> f32 {
+    let sway = 0.55 + 0.10 * f32(index);
+    return sway * jolting(x * (1.7 + 0.35 * f32(index)), shape, 31 * index) * min(abs(x) * 1.5, 1.0);
+}
+
+/// The light of a bolt, premultiplied: a white core that glows in the colour of the gem.
+fn plasma(distance: f32, width: f32) -> vec4<f32> {
+    let core = 1.0 - smoothstep(0.3 * width, 1.3 * width, distance);
+    let glow = exp(-distance / (1.8 * width));
+    let color = mix(tint.rgb, vec3<f32>(1.0), 0.25) * glow;
+    return vec4<f32>(mix(color, vec3<f32>(1.0), core), max(core, 0.4 * glow));
 }
 
 /// Short branches off the first strand, at most one for each cell.
-fn branches(p: vec2<f32>, shape: i32) -> vec4<f32> {
+fn branches(p: vec2<f32>, shape: Shape) -> vec4<f32> {
     var light = vec4<f32>(0.0);
     let cell = i32(floor(p.x));
     for (var i = cell - 1; i <= cell + 1; i++) {
-        let one = vec2<i32>(i, shape + 500);
+        let one = vec2<i32>(i, shape.now + 500);
         let x = f32(i) + hash(one);
         let root = vec2<f32>(x, strand(x, 0, shape));
         let up = select(-1.0, 1.0, hash(one + vec2<i32>(0, 700)) > 0.5);
         let ahead = select(-1.0, 1.0, x > 0.0);
-        let to = root + vec2<f32>(0.5 * ahead, (0.3 + 0.35 * hash(one + vec2<i32>(0, 900))) * up);
-        let branch = bolt(p, root, to, 0.25, 0.0, shape + i * 7);
-        light = max(light, electric(branch.x, 0.45 * WIDTH * (1.0 - 0.8 * branch.y)));
+        let to = root + vec2<f32>(0.45 * ahead, (0.2 + 0.2 * hash(one + vec2<i32>(0, 900))) * up);
+        let branch = bolt(p, root, to, 0.25, 0.0, shape.now + i * 7);
+        light = max(light, plasma(branch.x, 0.5 * WIDTH * (1.0 - 0.8 * branch.y)));
     }
     return light;
 }
@@ -63,7 +117,7 @@ fn flashes(p: vec2<f32>, t: f32) -> vec3<f32> {
             continue;
         }
         let r = length(p - vec2<f32>(f32(i), 0.0));
-        let glow = CORE * 1.2 * exp(-9.0 * r * r) + HALO * exp(-3.5 * r * r);
+        let glow = vec3<f32>(1.1 * exp(-9.0 * r * r)) + tint.rgb * exp(-3.5 * r * r);
         // The other copy adds the same again in the middle.
         light += select(1.0, 0.5, i == 0) * glow * (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(0.7, 1.15, r));
     }
@@ -74,33 +128,57 @@ fn flashes(p: vec2<f32>, t: f32) -> vec3<f32> {
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.local;
     let t = in.progress;
-    let left = 1.0 - t;
-    let shape = i32(in.seed) * 40 + i32(floor(t * SHAPES)) * 1009;
+    let shape = shape_at(t, in.seed);
 
-    var light = branches(p, shape) * 0.8;
-    for (var i = 0; i < STRANDS; i++) {
-        let width = WIDTH * (0.35 + 0.65 * left) / (1.0 + 0.9 * f32(i));
-        light = max(light, electric(abs(p.y - strand(p.x, i, shape)), width));
-    }
-    // The air around it.
-    let beam = 0.45 * exp(-7.0 * p.y * p.y) * left;
-    light += vec4<f32>(HALO * beam, 0.25 * beam) * (1.0 - light.a);
+    // The beam and its bolts bend together.
+    let q = vec2<f32>(p.x, p.y - bend(p.x, shape));
 
-    // Not yet there, gone again, and less bright just before each new shape.
-    let tip = 8.5 * min(t / CROSSING, 1.0);
-    let there = 1.0 - smoothstep(tip - 0.3, tip + 0.05, abs(p.x));
+    // How strong it is: it dies away as the gems go, and flares up with each new shape.
     let fading = 1.0 - smoothstep(timing.y, timing.z, t);
-    light = dim(light, there * fading * (1.0 - 0.4 * fract(t * SHAPES)));
+    let flare = 1.0 - FLICKER * hash(vec2<i32>(shape.now, 1700));
+    let power = fading * flare * (1.0 - DECAY * fract(t * SHAPES));
+
+    // The bolts get thinner as they die, as grey ones would look like smoke.
+    let thin = 0.25 + 0.75 * fading;
+    var light = branches(q, shape);
+    var nearest = 10.0;
+    for (var i = 0; i < STRANDS; i++) {
+        let away = abs(q.y - strand(q.x, i, shape));
+        // Uneven, so that it swells in places.
+        let swell = 1.05 + 1.1 * jolting(p.x * 2.3, shape, 2700 + 17 * i);
+        light = max(light, plasma(away, WIDTH * thin * max(swell, 0.3) / (1.0 + 0.45 * f32(i))));
+        nearest = min(nearest, away);
+    }
+    light *= smoothstep(0.0, 0.35, power);
+
+    // The beam, with a white haze around the bolts. Its two edges are uneven, each in its own way.
+    // They blend in the middle, or there would be a seam.
+    let above = jolting(p.x * 1.9, shape, 1900);
+    let below = jolting(p.x * 1.9, shape, 2300);
+    let uneven = RAGGED * mix(below, above, smoothstep(-0.15, 0.15, q.y));
+    let beam = 1.0 - smoothstep(BEAM.x, BEAM.y, abs(q.y) - uneven * smoothstep(0.0, 0.2, abs(q.y)));
+    let clouds = noise(vec2<f32>(p.x * 3.0, p.y * 5.0 + f32(shape.now % 997)));
+    let haze = 0.4 * exp(-nearest * 11.0) * clouds * beam;
+    // Pale colours would hide the gems and the bolts at full strength.
+    let paleness = dot(tint.rgb, vec3<f32>(1.0)) - 1.0;
+    let gain = 1.0 / (1.0 + 0.9 * max(paleness, 0.0));
+    let filled = (tint.rgb * BEAM_LIGHT * beam + vec3<f32>(haze)) * gain * power;
+    light += vec4<f32>(filled, 0.25 * beam * power) * (1.0 - light.a);
+
+    // Not yet there.
+    let tip = 8.5 * min(t / CROSSING, 1.0);
+    light *= 1.0 - smoothstep(tip - 0.3, tip + 0.05, abs(p.x));
 
     // The gem flares up. The other copy adds the same again.
     let r = length(p);
     let burst = (1.0 - smoothstep(0.0, timing.w, t)) * (1.0 - smoothstep(0.7, 1.15, r));
-    light += vec4<f32>(CORE * 0.6 * exp(-9.0 * r * r) + HALO * 0.5 * exp(-3.0 * r * r), 0.0) * burst;
+    light += vec4<f32>(vec3<f32>(0.6 * exp(-9.0 * r * r)) + tint.rgb * 0.5 * exp(-3.0 * r * r), 0.0) * burst;
     light += vec4<f32>(flashes(p, t), 0.0);
 
     let world = in.world / CELL;
     let inside = min(world - board.xy, board.zw - world);
-    let on_board = smoothstep(-0.2, 0.05, min(inside.x, inside.y));
+    // A sharp edge, softened by no more than a pixel.
+    let on_board = cover(-min(inside.x, inside.y), fwidth(world.x));
     let sides = 1.0 - smoothstep(1.0, 1.18, abs(p.y));
     return to_output(light * on_board * sides);
 }

@@ -48,6 +48,9 @@ const SHARD_SCALE: f32 = 0.3;
 /// How long an explosion lasts, in seconds.
 const BLAST_LIFE: f32 = 0.6;
 
+/// Size of the warp for flame gem destroys.
+const BLAST_SIZE: f32 = 1.2;
+
 /// How long the making of a flame gem is shown, in seconds.
 const IGNITE_LIFE: f32 = 0.7;
 
@@ -63,8 +66,8 @@ const STRIKE_LIFE: f32 = (STRIKE_DELAY + STRIKE_SPREAD) as f32 / TICK_HZ as f32 
 /// How long the picture is bent around each gem that lightning destroys, in seconds.
 const ZAP_LIFE: f32 = 0.6;
 
-/// Size of that bend, compared with the one around a flame gem. It is smaller as there are many.
-const ZAP_SIZE: f32 = 0.6;
+/// Size of the warp for lightning gem destroys.
+const ZAP_SIZE: f32 = 1.0;
 
 #[derive(Resource)]
 struct EffectArt {
@@ -73,8 +76,8 @@ struct EffectArt {
     blast: (Handle<Mesh>, Handle<BlastMaterial>),
     ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
     charge: (Handle<Mesh>, Handle<ChargeMaterial>),
-    /// By how many cells the lightning goes, see [`strike_reach`].
-    strikes: [(Handle<Mesh>, Handle<StrikeMaterial>); SIZE],
+    /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
+    strikes: [[(Handle<Mesh>, Handle<StrikeMaterial>); SIZE]; COLORS],
 }
 
 pub fn plugin(app: &mut App) {
@@ -119,9 +122,11 @@ fn load(
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
         charge: (meshes.add(charge::quad()), charges.add(ChargeMaterial {})),
-        strikes: std::array::from_fn(|reach| {
-            let material = StrikeMaterial::new(reach, STRIKE_LIFE, ZAP_FLASH);
-            (strip.clone(), strikes.add(material))
+        strikes: GEM_COLORS.map(|color| {
+            std::array::from_fn(|reach| {
+                let material = StrikeMaterial::new(color, reach, STRIKE_LIFE, ZAP_FLASH);
+                (strip.clone(), strikes.add(material))
+            })
         }),
     });
 }
@@ -184,7 +189,7 @@ impl Stage<'_, '_> {
         let center = cell_center(explosion.y, explosion.col as f32);
         if explosion.kind == SpecialKind::Lightning {
             let reach = strike_reach(explosion.y, explosion.col);
-            self.strike(center, reach);
+            self.strike(center, explosion.color, reach);
         } else {
             self.explode(center);
         }
@@ -284,7 +289,7 @@ impl Stage<'_, '_> {
         let seed = self.counter.next() as u16;
         self.commands.spawn((
             play(&self.art.blast, seed, place, BLAST_LIFE),
-            Exploding { size: 1.0 },
+            Exploding { size: BLAST_SIZE },
         ));
     }
 
@@ -297,12 +302,16 @@ impl Stage<'_, '_> {
     }
 
     /// A lightning gem goes off, along its row and its column. `reach` is how many cells it goes.
-    fn strike(&mut self, center: Vec2, reach: usize) {
+    fn strike(&mut self, center: Vec2, color: usize, reach: usize) {
         for angle in [0.0, FRAC_PI_2] {
             let place = at(center, z::SHARDS - 1.0).with_rotation(Quat::from_rotation_z(angle));
             let seed = self.counter.next() as u16;
-            self.commands
-                .spawn(play(&self.art.strikes[reach], seed, place, STRIKE_LIFE));
+            self.commands.spawn(play(
+                &self.art.strikes[color][reach],
+                seed,
+                place,
+                STRIKE_LIFE,
+            ));
         }
     }
 

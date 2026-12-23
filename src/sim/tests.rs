@@ -264,6 +264,7 @@ fn a_t_leaves_a_lightning_gem_where_the_lines_cross() {
 fn a_matched_lightning_gem_destroys_its_row_and_column() {
     let mut sim = board(PLAIN);
     make_special(&mut sim, 6, 2, SpecialKind::Lightning);
+    let struck_color = sim.gem(Pos { row: 6, col: 2 }).unwrap().color;
     assert!(sim.swap(swap((6, 2), (7, 2))));
     let events = step_to_explosion(&mut sim);
     let strike = explosions(&events)[0];
@@ -271,6 +272,7 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
         (strike.kind, strike.y, strike.col),
         (SpecialKind::Lightning, 7.0, 2)
     );
+    assert_eq!(strike.color, struck_color);
     // The match took three of the fifteen. Nothing is destroyed yet, not even those.
     assert_eq!((strike.gems.len(), strike.points), (0, 240));
     assert!(positions().all(|p| !is_clearing(&sim, p.row, p.col)));
@@ -287,6 +289,14 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
         if tick <= STRIKE_TICKS {
             for (p, gem) in sim.gems() {
                 assert!(places.contains(&(gem.id, p, gem.y)), "{p:?} fell at {tick}");
+            }
+        } else if tick == STRIKE_TICKS + 1 {
+            for col in 0..SIZE {
+                let top = sim.gem(Pos::new(0, col)).unwrap();
+                assert!(
+                    top.y < 0.0 && top.vy > 0.0,
+                    "column {col} falls with the rest"
+                );
             }
         }
     }
@@ -307,6 +317,27 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     assert_eq!(struck, expected);
     settle(&mut sim);
     assert_eq!(sim.gems().count(), SIZE * SIZE);
+}
+
+#[test]
+fn nothing_falls_until_all_that_lightning_sets_off_is_gone() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 6, 2, SpecialKind::Lightning);
+    // The lightning reaches the first last of all, and the first sets off the second.
+    make_special(&mut sim, 7, 7, SpecialKind::Flame);
+    make_special(&mut sim, 6, 6, SpecialKind::Flame);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    step_to_explosion(&mut sim);
+    let mut went_off = 0;
+    for _ in 0..2 * STRIKE_TICKS {
+        went_off += explosions(&sim.step()).len();
+        if sim.gems().any(|(p, gem)| gem.y < p.row as f32) {
+            assert_eq!(went_off, 2);
+            assert!(positions().all(|p| !is_clearing(&sim, p.row, p.col)));
+            return;
+        }
+    }
+    panic!("nothing fell");
 }
 
 #[test]
