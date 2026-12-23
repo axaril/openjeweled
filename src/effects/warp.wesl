@@ -1,5 +1,5 @@
 // Bends the finished picture around explosions: a ring that rides on the shock wave like a
-// lens, and hot air that shimmers over the fire.
+// lens and splits light into its colours like one, and hot air that shimmers over the fire.
 //
 // Distances are in cells.
 
@@ -14,8 +14,11 @@ const STRENGTH: f32 = 0.26;
 const WIDTH: f32 = 0.42;
 /// How far hot air shifts the picture.
 const HAZE: f32 = 0.016;
-/// How much more blue is bent than red, which gives the ring coloured edges.
-const FRINGE: f32 = 0.14;
+/// How far apart the ring pulls red and blue, and how much wider than the ring that reaches.
+const FRINGE: f32 = 0.18;
+const FRINGE_WIDTH: f32 = 1.5;
+/// In how many steps it goes from red to blue. Few would show as separate copies.
+const COLORS: i32 = 9;
 /// Beyond this an explosion bends nothing that can be seen.
 const LIMIT: f32 = 3.5;
 
@@ -50,6 +53,9 @@ fn sample(uv: vec2<f32>) -> vec4<f32> {
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     var shift = vec2<f32>(0.0);
+    // From where red is taken to where blue is.
+    var split = vec2<f32>(0.0);
+    var overlap = 0.0;
     for (var i = 0u; i < warp.count; i++) {
         // A smaller one is the same picture, scaled down.
         let size = warp.waves[i].w;
@@ -62,10 +68,15 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
         let wave = shock_radius(t);
         let off = (r - wave) / WIDTH;
-        let ring = STRENGTH * exp(-off * off) * (1.0 - smoothstep(0.1, 0.7, t))
+        let power = (1.0 - smoothstep(0.1, 0.7, t))
             // Weak until it has left the fire, to keep the points there readable.
             * smoothstep(0.7, 2.0, wave) * smoothstep(0.0, 0.5, r);
-        shift -= p / max(r, 0.001) * ring * size;
+        let inwards = -p / max(r, 0.001) * power * size;
+        shift += inwards * STRENGTH * exp(-off * off);
+        let wide = off / FRINGE_WIDTH;
+        let near = exp(-wide * wide);
+        split += inwards * FRINGE * near;
+        overlap += near * power;
 
         let hot = HAZE * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.5, 1.0, t))
             * (1.0 - smoothstep(1.2, 2.4, r));
@@ -74,16 +85,20 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             sin(p.x * 8.0 - t * 17.0) + 0.6 * sin(p.y * 14.0 - p.x * 5.0 + t * 29.0),
         );
     }
+    // Lightning sets off many side by side, which together would smear the gems.
+    split /= max(1.0, 1.6 * overlap);
     // Most of the picture is left exactly as it was.
-    if dot(shift, shift) < 0.000001 {
+    if dot(shift, shift) + dot(split, split) < 0.000001 {
         return textureLoad(picture, vec2<i32>(in.position.xy), 0);
     }
-    let by = shift / warp.size;
-    let middle = sample(in.uv + by);
-    return vec4<f32>(
-        sample(in.uv + by * (1.0 - FRINGE / 2.0)).r,
-        middle.g,
-        sample(in.uv + by * (1.0 + FRINGE / 2.0)).b,
-        middle.a,
-    );
+    // Each colour is a little farther along than the one before.
+    var color = vec4<f32>(0.0);
+    var total = vec4<f32>(0.0);
+    for (var i = 0; i < COLORS; i++) {
+        let hue = 2.0 * f32(i) / f32(COLORS - 1) - 1.0;
+        let weight = vec4<f32>(max(-hue, 0.0), 1.0 - abs(hue), max(hue, 0.0), 1.0);
+        color += weight * sample(in.uv + (shift + 0.5 * hue * split) / warp.size);
+        total += weight;
+    }
+    return color / total;
 }
