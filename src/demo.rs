@@ -27,6 +27,8 @@ enum Step {
     /// Save a screenshot under this name.
     Shot(&'static str),
     Click(Vec2),
+    /// Leave the pointer here between gestures, or nowhere.
+    Point(Option<Vec2>),
     /// Start another game, from this seed.
     NewGame(u64),
     /// Pick up a special gem, or put it down.
@@ -54,6 +56,8 @@ struct Demo {
     /// Pointer states still to be played, one per frame.
     pointer: VecDeque<(Vec2, bool)>,
     was_pressed: bool,
+    /// Where the pointer is between gestures.
+    rest: Option<Vec2>,
     /// Seconds until the next step.
     wait: f32,
 }
@@ -118,6 +122,7 @@ pub fn plugin(app: &mut App) {
             steps,
             pointer: VecDeque::new(),
             was_pressed: false,
+            rest: None,
             wait: 0.0,
         })
         .add_systems(Update, run.in_set(Frame::Read).after(read_pointer));
@@ -165,9 +170,19 @@ fn basics() -> Vec<Step> {
         Wait(0.3),
         Shot("8-menu"),
         Check("menu pauses", |g| g.is_paused()),
+        Point(Some(RESUME)),
+        Wait(0.2),
+        Shot("8b-menu-pointed-at"),
+        Point(None),
         Click(RESUME),
         Wait(0.3),
         Check("resumed", |g| g.is_playing()),
+        Point(Some(HINT)),
+        Wait(0.2),
+        Shot("8c-hint-pointed-at"),
+        // Time to save it before the demo ends.
+        Wait(0.5),
+        Point(None),
     ]
 }
 
@@ -345,7 +360,10 @@ fn run(
 ) {
     let demo = &mut *demo;
     let next = demo.next_pointer();
-    *pointer = next.unwrap_or_default();
+    *pointer = next.unwrap_or(Pointer {
+        position: demo.rest,
+        ..default()
+    });
     if next.is_some() {
         return;
     }
@@ -360,6 +378,7 @@ fn run(
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
         Step::Click(p) => demo.click(p),
+        Step::Point(p) => demo.rest = p,
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {

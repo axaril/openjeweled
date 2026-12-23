@@ -9,6 +9,11 @@ const GOLD: vec3<f32> = vec3<f32>(0.86, 0.56, 0.18);
 const PALE: vec3<f32> = vec3<f32>(1.0, 0.93, 0.68);
 const ENAMEL: vec3<f32> = vec3<f32>(0.50, 0.05, 0.36);
 
+/// Pink glass: the light that gathers in it, its body, and the dark in its depth.
+const LILAC: vec3<f32> = vec3<f32>(1.0, 0.72, 1.0);
+const PINK: vec3<f32> = vec3<f32>(0.97, 0.46, 0.79);
+const WINE: vec3<f32> = vec3<f32>(0.47, 0.0, 0.31);
+
 /// Where the light comes from.
 const LIGHT: vec3<f32> = vec3<f32>(-0.33, 0.74, 0.58);
 /// The shadow: where it falls, how soft and how dark it is.

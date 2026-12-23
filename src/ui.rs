@@ -1,6 +1,7 @@
 //! Everything around the board: score, level, buttons, replay controls and the menu.
 
 mod console;
+mod pill;
 mod score;
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
     sim::{Setup, level_for},
 };
 use bevy::{prelude::*, sprite::Text2dShadow};
+use pill::Pill;
 
 const BOARD_MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
 
@@ -82,13 +84,6 @@ impl Shown {
     }
 }
 
-/// Swaps the image while the pointer is over the button. For buttons that are images.
-#[derive(Component)]
-struct Hover {
-    normal: Handle<Image>,
-    over: Handle<Image>,
-}
-
 #[derive(Component)]
 struct ScoreText {
     /// Counts up to the score.
@@ -103,7 +98,7 @@ struct LevelText;
 struct ReplayBadge;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((score::plugin, console::plugin))
+    app.add_plugins((score::plugin, console::plugin, pill::plugin))
         .add_systems(
             Startup,
             (spawn_hud, spawn_replay_controls, spawn_menu, spawn_debug),
@@ -178,30 +173,16 @@ fn round_button(action: Action, center: Vec2, size: Vec2) -> Button {
     }
 }
 
-/// The picture of a button: two frames from a folder in `art/ui`.
-fn picture(assets: &AssetServer, folder: &str, normal: &str, over: &str) -> (Hover, Sprite) {
-    let load = |frame: &str| assets.load(format!("art/ui/{folder}/{frame}.png"));
-    let normal: Handle<Image> = load(normal);
-    let hover = Hover {
-        normal: normal.clone(),
-        over: load(over),
-    };
-    (hover, Sprite::from_image(normal))
-}
-
 /// The button that offers a replay, and what is shown during one.
 fn spawn_replay_controls(mut commands: Commands, assets: Res<AssetServer>) {
-    commands.spawn((
+    spawn_labelled(
+        &mut commands,
         Shown::ReplayOffered,
-        Sprite::from_image(assets.load("art/ui/in_game/replay_widget.png")),
+        Action::Replay,
+        "Instant Replay",
         at(REPLAY.x, REPLAY.y, z::HUD),
-    ));
-    commands.spawn((
-        Shown::ReplayOffered,
-        round_button(Action::Replay, REPLAY, Vec2::new(230.0, 50.0)),
-        picture(&assets, "in_game/replay_button_frames", "00", "01"),
-        at(REPLAY.x, REPLAY.y, z::HUD + 0.1),
-    ));
+        Vec2::new(260.0, 56.0),
+    );
 
     // Dark strips behind the badge and the text.
     for (y, size) in [
@@ -257,20 +238,12 @@ fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
         let center = RESUME + Vec2::Y * 90.0 * i as f32;
         let place = at(center.x, center.y, z::DIALOG + 2.0);
         let size = Vec2::new(250.0, 81.0);
-        spawn_labelled(
-            &mut commands,
-            &assets,
-            Shown::Menu,
-            action,
-            label,
-            place,
-            size,
-        );
+        spawn_labelled(&mut commands, Shown::Menu, action, label, place, size);
     }
 }
 
 /// What debug mode can prepare.
-fn spawn_debug(mut commands: Commands, assets: Res<AssetServer>) {
+fn spawn_debug(mut commands: Commands) {
     commands.spawn((
         Shown::Debug,
         text("Debug", 30.0),
@@ -285,29 +258,19 @@ fn spawn_debug(mut commands: Commands, assets: Res<AssetServer>) {
         let place = at(DEBUG.x, DEBUG.y + DEBUG_SPACING * i as f32, z::HUD);
         let size = Vec2::new(200.0, 56.0);
         let action = Action::Prepare(setup);
-        spawn_labelled(
-            &mut commands,
-            &assets,
-            Shown::Debug,
-            action,
-            label,
-            place,
-            size,
-        );
+        spawn_labelled(&mut commands, Shown::Debug, action, label, place, size);
     }
 }
 
 /// A button with a label, which grows with the button.
 fn spawn_labelled(
     commands: &mut Commands,
-    assets: &AssetServer,
     shown: Shown,
     action: Action,
     label: &str,
     place: Transform,
     size: Vec2,
 ) {
-    let (hover, sprite) = picture(assets, "dialog/button_frames", "00", "02");
     commands.spawn((
         shown,
         Button {
@@ -317,11 +280,7 @@ fn spawn_labelled(
             round: false,
             over: false,
         },
-        hover,
-        Sprite {
-            custom_size: Some(size),
-            ..sprite
-        },
+        Pill,
         place,
     ));
     commands.spawn((
@@ -335,18 +294,12 @@ fn spawn_labelled(
 fn press_buttons(
     game: Res<Game>,
     mut pointer: ResMut<Pointer>,
-    mut buttons: Query<(&mut Button, &Shown, Option<(&Hover, &mut Sprite)>)>,
+    mut buttons: Query<(&mut Button, &Shown)>,
     mut actions: MessageWriter<Action>,
 ) {
-    for (mut button, shown, image) in &mut buttons {
+    for (mut button, shown) in &mut buttons {
         let over = shown.usable(&game) && pointer.position.is_some_and(|p| button.contains(p));
         button.over = over;
-        if let Some((hover, mut sprite)) = image {
-            let image = if over { &hover.over } else { &hover.normal };
-            if sprite.image != *image {
-                sprite.image = image.clone();
-            }
-        }
         if over && pointer.just_pressed {
             pointer.just_pressed = false;
             actions.write(button.action);

@@ -5,14 +5,10 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import jewels::common::to_output;
 import jewels::gold::{
-    ENAMEL, SHADOW_OFFSET, cover, gold, hexagon, jewel, nearer, over, shadow, wire, wire_normal,
+    ENAMEL, LILAC, PINK, SHADOW_OFFSET, WINE, cover, gold, hexagon, jewel, nearer, over, shadow, wire, wire_normal,
 };
 
-/// The balls: the light that gathers in them, their body, and the dark in their depth.
-const LILAC: vec3<f32> = vec3<f32>(1.0, 0.72, 1.0);
-const PINK: vec3<f32> = vec3<f32>(0.97, 0.46, 0.79);
-const WINE: vec3<f32> = vec3<f32>(0.47, 0.0, 0.31);
-/// The line around them.
+/// The line around the balls.
 const RIM: vec3<f32> = vec3<f32>(0.68, 0.27, 0.58);
 const VIOLET: vec3<f32> = vec3<f32>(0.56, 0.28, 0.86);
 
@@ -20,8 +16,6 @@ const VIOLET: vec3<f32> = vec3<f32>(0.56, 0.28, 0.86);
 const BEND: f32 = 0.24;
 /// How far a ball fades to white while the pointer is over it.
 const HOVER: f32 = 0.42;
-/// How far the room is tipped, in radians. This is what turns its level lines into arcs.
-const TIP: f32 = 0.42;
 /// How far the surface in the hint button is seen from above.
 const TILT: f32 = 0.16;
 
