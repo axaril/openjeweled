@@ -17,7 +17,8 @@ struct Edge {
     corner_count: u32,
     /// World height above which nothing is drawn.
     top: f32,
-    padding: vec2<f32>,
+    /// The middle of the silhouette, which need not be that of the cell.
+    middle: vec2<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> edge: Edge;
@@ -64,17 +65,23 @@ fn from_gem(p: vec2<f32>) -> vec2<f32> {
     return select(nearest, vec2<f32>(0.0), inside);
 }
 
-/// How far the edge of the gem is from its middle in this direction.
-fn edge_distance(direction: vec2<f32>) -> f32 {
-    var nearest = 2.0;
+/// The point on the edge of the gem in this direction from its middle, and in z and w the way
+/// out of the gem there.
+fn edge_toward(direction: vec2<f32>) -> vec4<f32> {
+    var nearest = 4.0;
+    var out = direction;
     for (var i = 0u; i < edge.corner_count; i++) {
         let a = edge.corners[i].xy;
         let side = edge.corners[(i + 1u) % edge.corner_count].xy - a;
         let outwards = vec2<f32>(side.y, -side.x);
         let speed = dot(direction, outwards);
         if speed > 0.0001 {
-            nearest = min(nearest, dot(a, outwards) / speed);
+            let far = dot(a - edge.middle, outwards) / speed;
+            if far < nearest {
+                nearest = far;
+                out = normalize(outwards);
+            }
         }
     }
-    return nearest;
+    return vec4<f32>(edge.middle + nearest * direction, out);
 }

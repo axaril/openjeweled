@@ -17,6 +17,16 @@ fn corners(x: f32, seed: i32) -> f32 {
     return mix(hash(vec2<i32>(at, seed)), hash(vec2<i32>(at + 1, seed)), fract(x)) - 0.5;
 }
 
+/// A jagged ring around 0, -0.5 to 0.5, with `count` corners. `turn` goes round it from 0 to
+/// 1, and it meets itself there.
+fn zigzag_ring(turn: f32, count: i32, seed: i32) -> f32 {
+    let at = turn * f32(count);
+    let index = i32(floor(at));
+    let a = hash(vec2<i32>(index % count, seed));
+    let b = hash(vec2<i32>((index + 1) % count, seed));
+    return mix(a, b, fract(at)) - 0.5;
+}
+
 /// The distance from `p` to a bolt from `a` to `b`, and how far along the bolt that is, 0 to
 /// 1. `sway` is how far it strays from the straight line, and `bow` how far its middle is
 /// bent to the left. Both ends stay in place.

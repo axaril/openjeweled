@@ -5,7 +5,7 @@
 // quad, HALF_SIZE in charge.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import jewels::bolt::{CORE, HALO, bolt, dim, electric};
+import jewels::bolt::{CORE, HALO, bolt, dim, electric, zigzag_ring};
 import jewels::common::{hash, to_output};
 import jewels::effects::burst::{TAU, Varyings, burst_vertex};
 
@@ -53,21 +53,10 @@ fn bolts_out(p: vec2<f32>, after: f32, shape: i32) -> vec4<f32> {
     return dim(light, 1.0 - smoothstep(0.1, 0.6, after));
 }
 
-/// How far the ring is off its middle line, -0.5 to 0.5, with `count` corners. `turn` goes
-/// round it from 0 to 1.
-fn jagged(turn: f32, count: i32, shape: i32) -> f32 {
-    let at = turn * f32(count);
-    let index = i32(floor(at));
-    // It has to meet itself.
-    let a = hash(vec2<i32>(index % count, shape));
-    let b = hash(vec2<i32>((index + 1) % count, shape));
-    return mix(a, b, fract(at)) - 0.5;
-}
-
 fn ring(p: vec2<f32>, after: f32, shape: i32) -> vec4<f32> {
     let turn = atan2(p.y, p.x) / TAU + 0.5;
-    let off = 0.24 * jagged(turn, RING_CORNERS, shape + 90)
-        + 0.12 * jagged(turn, 3 * RING_CORNERS, shape + 91);
+    let off = 0.24 * zigzag_ring(turn, RING_CORNERS, shape + 90)
+        + 0.12 * zigzag_ring(turn, 3 * RING_CORNERS, shape + 91);
     let left = 1.0 - after;
     let radius = mix(0.4, RING, 1.0 - left * left * left) + off;
     let light = electric(abs(length(p) - radius), 0.028 * left + 0.006);

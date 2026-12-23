@@ -20,8 +20,8 @@ pub struct Edge {
     corners: [Vec4; MAX_CORNERS],
     corner_count: u32,
     top: f32,
-    /// WebGL wants a multiple of 16 bytes.
-    padding: Vec2,
+    /// The middle of the corners.
+    middle: Vec2,
 }
 
 impl Edge {
@@ -36,7 +36,7 @@ impl Edge {
             corners,
             corner_count: outline.len().min(MAX_CORNERS) as u32,
             top,
-            padding: Vec2::ZERO,
+            middle: outline.iter().sum::<Vec2>() / outline.len().max(1) as f32,
         }
     }
 }
@@ -51,7 +51,7 @@ pub trait Aura: Material2d {
 
 /// What every aura is drawn on. The shaders fade out before its edge.
 pub fn quad() -> Mesh {
-    Rectangle::new(2.8, 2.8).into()
+    Rectangle::new(4.4, 4.4).into()
 }
 
 /// An aura to be made a child of a gem. It takes the gem's size and position.
