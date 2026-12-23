@@ -7,6 +7,11 @@ use crate::sim::SIZE;
 use bevy::{camera::ScalingMode, prelude::*};
 
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
+/// The area that is always visible. Taller than the design space, which cuts off the
+/// lower button housing and the bottom frame, so that everything has a margin.
+const VIEW: Vec2 = Vec2::new(1920.0, 1200.0);
+/// Middle of the view, level with the middle of the artwork (y from 14 to 1102).
+pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
 pub const CELL: f32 = 128.0;
 pub const BOARD_SIZE: f32 = CELL * SIZE as f32;
 /// Top left corner of the board.
@@ -53,18 +58,19 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         Camera2d,
         Projection::Orthographic(OrthographicProjection {
-            // Fit the design area in any window; the background fills what is left.
+            // Fit the view in any window; the background fills what is left.
             scaling_mode: ScalingMode::AutoMin {
-                min_width: DESIGN.x,
-                min_height: DESIGN.y,
+                min_width: VIEW.x,
+                min_height: VIEW.y,
             },
             ..OrthographicProjection::default_2d()
         }),
+        at(VIEW_CENTER.x, VIEW_CENTER.y, 0.0),
     ));
     commands.spawn((
         Background,
         Sprite::from_image(assets.load("art/complete_backgrounds/snowy_cliffs_castle.png")),
-        Transform::from_xyz(0.0, 0.0, z::BACKGROUND),
+        at(VIEW_CENTER.x, VIEW_CENTER.y, z::BACKGROUND),
     ));
 }
 

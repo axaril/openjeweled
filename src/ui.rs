@@ -4,7 +4,7 @@ use crate::{
     Frame,
     game::{Action, Game, Mode},
     input::Pointer,
-    layout::{BOARD, BOARD_SIZE, DESIGN, at, z},
+    layout::{BOARD, BOARD_SIZE, DESIGN, VIEW_CENTER, at, z},
     sim::level_for,
 };
 use bevy::prelude::*;
@@ -92,7 +92,11 @@ fn text(content: &str, size: f32) -> impl Bundle {
     )
 }
 
-const HINT: Vec2 = Vec2::new(412.0, 855.0);
+pub const HINT: Vec2 = Vec2::new(412.0, 855.0);
+pub const MENU: Vec2 = Vec2::new(411.0, 1025.0);
+/// Just below the board, over the frame, so that it covers no gems.
+pub const REPLAY: Vec2 = Vec2::new(BOARD_MIDDLE, 1106.0);
+pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
 const HINT_SIZE: f32 = 186.0;
 
 fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
@@ -145,7 +149,7 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         Button {
             action: Action::OpenMenu,
-            center: Vec2::new(411.0, 1025.0),
+            center: MENU,
             half_size: Vec2::splat(52.0),
             round: true,
             shown: Shown::InGame,
@@ -155,12 +159,11 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
             over: assets.load("art/ui/in_game/menu_button_classic_frames/01.png"),
         },
         Sprite::from_image(menu),
-        at(411.0, 1025.0, z::HUD + 0.1),
+        at(MENU.x, MENU.y, z::HUD + 0.1),
     ));
 
-    // The replay button sits low so that the gems behind it can still be reached.
     let replay = assets.load("art/ui/in_game/replay_button_frames/00.png");
-    let center = Vec2::new(BOARD_MIDDLE, 1044.0);
+    let center = REPLAY;
     commands.spawn((
         Shown::ReplayOffered,
         Sprite::from_image(assets.load("art/ui/in_game/replay_widget.png")),
@@ -186,7 +189,7 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     for (y, size) in [
         (100.0, Vec2::new(380.0, 74.0)),
-        (1040.0, Vec2::new(280.0, 46.0)),
+        (REPLAY.y, Vec2::new(280.0, 46.0)),
     ] {
         commands.spawn((
             Shown::Replaying,
@@ -205,13 +208,13 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         Shown::Replaying,
         text("Click to skip", 30.0),
-        at(BOARD_MIDDLE, 1040.0, z::POPUPS + 2.0),
+        at(REPLAY.x, REPLAY.y, z::POPUPS + 2.0),
         Visibility::Hidden,
     ));
 }
 
 fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
-    let middle = DESIGN / 2.0;
+    let middle = VIEW_CENTER;
     commands.spawn((
         Shown::Menu,
         // Large enough to dim windows of any shape.
@@ -242,7 +245,7 @@ fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
         ("Quit", Action::Quit),
     ];
     for (i, (label, action)) in items.into_iter().enumerate() {
-        let center = Vec2::new(middle.x, middle.y - 60.0 + 90.0 * i as f32);
+        let center = RESUME + Vec2::Y * 90.0 * i as f32;
         let size = Vec2::new(250.0, 81.0);
         commands.spawn((
             Shown::Menu,

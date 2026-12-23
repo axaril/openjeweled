@@ -10,17 +10,13 @@ use crate::{
     layout::cell_center,
     replay::AWESOME_POINTS,
     sim::{Pos, Swap},
+    ui::{HINT, MENU, REPLAY, RESUME},
 };
 use bevy::{
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
 };
 use std::{collections::VecDeque, path::PathBuf};
-
-const HINT: Vec2 = Vec2::new(412.0, 855.0);
-const MENU: Vec2 = Vec2::new(411.0, 1025.0);
-const REPLAY: Vec2 = Vec2::new(1197.0, 1044.0);
-const RESUME: Vec2 = Vec2::new(960.0, 480.0);
 
 enum Step {
     Wait(f32),
