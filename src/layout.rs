@@ -8,7 +8,7 @@ use bevy::{camera::ScalingMode, prelude::*};
 
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
 /// The area that is always visible. Taller than the design space, which cuts off the
-/// lower button housing and the bottom frame, so that everything has a margin.
+/// lower button housing, so that everything has a margin.
 const VIEW: Vec2 = Vec2::new(1920.0, 1200.0);
 /// Middle of the view, level with the middle of the artwork (y from 14 to 1102).
 pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
@@ -24,7 +24,6 @@ pub mod z {
     pub const GEMS: f32 = 10.0;
     pub const MARKERS: f32 = 15.0;
     pub const SHARDS: f32 = 20.0;
-    pub const FRAME: f32 = 30.0;
     pub const HUD: f32 = 40.0;
     pub const POPUPS: f32 = 50.0;
     pub const DIALOG: f32 = 100.0;

@@ -5,7 +5,7 @@ use crate::{
     flame::{self, FlameMaterial},
     game::{Game, SimEvent},
     gem::{self, GemMaterial},
-    layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
+    layout::{BOARD, CELL, at, cell_center, z},
     sim::{GemState, Pos, SpecialKind, positions},
 };
 use bevy::{mesh::MeshTag, platform::collections::HashMap, prelude::*};
@@ -110,15 +110,6 @@ fn setup(
             at(center.x, center.y, z::TILES),
         ));
     }
-    let middle = BOARD.x + BOARD_SIZE / 2.0;
-    commands.spawn((
-        Sprite::from_image(assets.load("art/ui/in_game/top_frame.png")),
-        at(middle, 40.0, z::FRAME),
-    ));
-    commands.spawn((
-        Sprite::from_image(assets.load("art/ui/in_game/thin_bottom_frame.png")),
-        at(middle, 1083.0, z::FRAME),
-    ));
     commands.spawn((
         Selector,
         Sprite::from_image(assets.load("art/ui/selector.png")),
@@ -297,8 +288,7 @@ fn draw_markers(
         };
         if let Some(p) = cell {
             let center = cell_center(p.row as f32, p.col as f32);
-            // Above the frame, so that it shows over the top row.
-            *marker.0 = at(center.x, center.y - lift, z::FRAME + 1.0);
+            *marker.0 = at(center.x, center.y - lift, z::MARKERS);
         }
     };
     place(&mut selector, game.selected, 0.0);

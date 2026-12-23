@@ -94,7 +94,7 @@ fn text(content: &str, size: f32) -> impl Bundle {
 
 pub const HINT: Vec2 = Vec2::new(412.0, 855.0);
 pub const MENU: Vec2 = Vec2::new(411.0, 1025.0);
-/// Just below the board, over the frame, so that it covers no gems.
+/// Just below the board, so that it covers no gems.
 pub const REPLAY: Vec2 = Vec2::new(BOARD_MIDDLE, 1106.0);
 pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
 const HINT_SIZE: f32 = 186.0;
