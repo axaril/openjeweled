@@ -3,16 +3,17 @@
 use crate::{
     Frame,
     game::{Game, SimEvent},
+    gem::{self, GemMaterial},
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
     sim::{GemState, Pos, positions},
 };
-use bevy::{platform::collections::HashMap, prelude::*};
+use bevy::{mesh::MeshTag, platform::collections::HashMap, prelude::*};
+use std::f32::consts::TAU;
 
-/// Where each colour sits in `gems_shadowed.png`, which holds the flat 2D gems.
-/// Index with [`crate::sim::Gem::color`].
-const SHEET: &str = "gems/special/sheets/gems_shadowed.png";
+/// How fast the selected gem turns, in radians per second.
+const SPIN: f32 = TAU / 2.0;
 
-/// Tints for effects, in the same order as the sheet.
+/// Tints for effects. Index with [`crate::sim::Gem::color`].
 pub const GEM_COLORS: [Color; crate::sim::COLORS] = [
     Color::srgb(1.0, 0.25, 0.3),
     Color::srgb(1.0, 1.0, 1.0),
@@ -24,13 +25,35 @@ pub const GEM_COLORS: [Color; crate::sim::COLORS] = [
 ];
 
 #[derive(Resource)]
-struct GemSprites {
-    sheet: Handle<Image>,
+struct GemArt {
+    /// By colour.
+    looks: [(Handle<Mesh>, Handle<GemMaterial>); crate::sim::COLORS],
     entities: HashMap<u32, Entity>,
 }
 
-#[derive(Component)]
-struct GemSprite;
+/// A gem on screen.
+#[derive(Component, Default)]
+struct GemView {
+    /// How far it has turned, from 0 to a full turn. 0 faces the player.
+    angle: f32,
+    glow: f32,
+}
+
+impl GemView {
+    /// `neutral` is the turn after which this gem looks the same again.
+    fn animate(&mut self, selected: bool, neutral: f32, dt: f32) {
+        self.glow += (if selected { 1.0 } else { 0.0 } - self.glow) * (1.0 - (-dt * 10.0).exp());
+        if selected {
+            self.angle = (self.angle + SPIN * dt) % TAU;
+        } else if self.angle != 0.0 {
+            // Carry on to the next angle at which it looks as it did at the start, slowing
+            // down at the end.
+            let left = neutral - self.angle % neutral;
+            let step = (left * 9.0).clamp(0.5, SPIN * 2.0) * dt;
+            self.angle = if step >= left { 0.0 } else { self.angle + step };
+        }
+    }
+}
 
 #[derive(Component)]
 struct Selector;
@@ -45,9 +68,15 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn setup(mut commands: Commands, assets: Res<AssetServer>) {
-    commands.insert_resource(GemSprites {
-        sheet: assets.load(SHEET),
+fn setup(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<GemMaterial>>,
+) {
+    let top = at(0.0, BOARD.y, 0.0).translation.y;
+    commands.insert_resource(GemArt {
+        looks: gem::build(&mut meshes, &mut materials, top),
         entities: HashMap::default(),
     });
     for p in positions() {
@@ -89,10 +118,16 @@ fn draw_gems(
     mut commands: Commands,
     game: Res<Game>,
     time: Res<Time>,
-    mut gems: ResMut<GemSprites>,
-    mut sprites: Query<(&mut Sprite, &mut Transform), With<GemSprite>>,
+    mut art: ResMut<GemArt>,
+    mut views: Query<(
+        &mut GemView,
+        &mut Transform,
+        &mut MeshTag,
+        &mut Mesh2d,
+        &mut MeshMaterial2d<GemMaterial>,
+    )>,
 ) {
-    let mut unused = std::mem::take(&mut gems.entities);
+    let mut unused = std::mem::take(&mut art.entities);
     for (p, gem) in game.visible_sim().gems() {
         let progress = gem.progress();
         let mut row = gem.y;
@@ -128,35 +163,42 @@ fn draw_gems(
             scale += 0.07 * (time.elapsed_secs() * 9.0).sin();
         }
 
-        // Cut off whatever is above the top of the board.
-        let hidden = (-row).clamp(0.0, 1.0);
-        let left = gem.color as f32 * CELL;
-        let rect = Rect::new(left, hidden * CELL, left + CELL, CELL);
-        let center = cell_center(row + hidden / 2.0, col);
-        let sprite = Sprite {
-            image: gems.sheet.clone(),
-            color: Color::WHITE.with_alpha(if hidden < 1.0 { alpha } else { 0.0 }),
-            // Never zero, or the sprite would fall back to the size of the image.
-            rect: Some(if hidden < 1.0 {
-                rect
-            } else {
-                Rect::new(left, 0.0, left + CELL, CELL)
-            }),
-            ..default()
-        };
-        let transform = at(center.x, center.y, depth).with_scale(Vec3::new(scale, scale, 1.0));
+        let center = cell_center(row, col);
+        let size = scale * CELL / 2.0;
+        let transform = at(center.x, center.y, depth).with_scale(Vec3::new(size, size, 1.0));
+        let (mesh, material) = &art.looks[gem.color];
 
         let entity = match unused.remove(&gem.id) {
             Some(entity) => {
-                if let Ok((mut old_sprite, mut old_transform)) = sprites.get_mut(entity) {
-                    old_sprite.set_if_neq(sprite);
+                if let Ok((mut view, mut old_transform, mut tag, mut old_mesh, mut old_material)) =
+                    views.get_mut(entity)
+                {
+                    view.animate(
+                        game.selected == Some(p),
+                        gem::NEUTRAL_TURNS[gem.color],
+                        time.delta_secs(),
+                    );
+                    tag.set_if_neq(gem::pack(view.angle, alpha, view.glow));
                     old_transform.set_if_neq(transform);
+                    // The colour changes when the board is shuffled.
+                    if old_mesh.0 != *mesh {
+                        old_mesh.0 = mesh.clone();
+                        old_material.0 = material.clone();
+                    }
                 }
                 entity
             }
-            None => commands.spawn((GemSprite, sprite, transform)).id(),
+            None => commands
+                .spawn((
+                    GemView::default(),
+                    Mesh2d(mesh.clone()),
+                    MeshMaterial2d(material.clone()),
+                    gem::pack(0.0, alpha, 0.0),
+                    transform,
+                ))
+                .id(),
         };
-        gems.entities.insert(gem.id, entity);
+        art.entities.insert(gem.id, entity);
     }
     for entity in unused.into_values() {
         commands.entity(entity).despawn();
@@ -198,6 +240,37 @@ fn log_specials(mut events: MessageReader<SimEvent>) {
             && let Some(kind) = m.special
         {
             debug!("{kind:?} earned at {:?} (gem colour {})", m.origin, m.color);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_gem_turns_while_selected_then_carries_on_to_the_next_neutral_angle() {
+        let dt = 1.0 / 60.0;
+        for neutral in gem::NEUTRAL_TURNS {
+            for held in [0.1, 0.9, 1.1, 1.9, 5.0] {
+                let mut view = GemView::default();
+                for _ in 0..(held / dt) as u32 {
+                    view.animate(true, neutral, dt);
+                }
+                let to_go = neutral - view.angle % neutral;
+                let mut turned = 0.0;
+                for _ in 0..90 {
+                    let before = view.angle;
+                    view.animate(false, neutral, dt);
+                    if view.angle == 0.0 {
+                        break;
+                    }
+                    assert!(view.angle > before, "turned back");
+                    turned += view.angle - before;
+                }
+                assert_eq!(view.angle, 0.0, "held for {held} s");
+                assert!(turned <= to_go + 1e-3, "went past a neutral angle");
+            }
         }
     }
 }

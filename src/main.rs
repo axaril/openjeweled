@@ -8,6 +8,7 @@ mod board;
 mod demo;
 mod effects;
 mod game;
+mod gem;
 mod input;
 mod layout;
 mod replay;
@@ -56,6 +57,7 @@ fn main() {
         layout::plugin,
         input::plugin,
         game::plugin,
+        gem::plugin,
         board::plugin,
         effects::plugin,
         ui::plugin,
