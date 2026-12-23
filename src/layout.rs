@@ -23,6 +23,8 @@ pub mod z {
     pub const TILES: f32 = 1.0;
     pub const GEMS: f32 = 10.0;
     pub const MARKERS: f32 = 15.0;
+    /// Over the gems, which drop in from behind it.
+    pub const FRAME: f32 = 17.0;
     pub const SHARDS: f32 = 20.0;
     pub const HUD: f32 = 40.0;
     pub const POPUPS: f32 = 50.0;
@@ -44,16 +46,12 @@ pub fn cell_center(row: f32, col: f32) -> Vec2 {
     BOARD + Vec2::new(col + 0.5, row + 0.5) * CELL
 }
 
-#[derive(Component)]
-struct Background;
-
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::BLACK))
-        .add_systems(Startup, setup)
-        .add_systems(Update, cover_window);
+        .add_systems(Startup, setup);
 }
 
-fn setup(mut commands: Commands, assets: Res<AssetServer>) {
+fn setup(mut commands: Commands) {
     commands.spawn((
         Camera2d,
         Projection::Orthographic(OrthographicProjection {
@@ -66,21 +64,4 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         }),
         at(VIEW_CENTER.x, VIEW_CENTER.y, 0.0),
     ));
-    commands.spawn((
-        Background,
-        Sprite::from_image(assets.load("art/complete_backgrounds/snowy_cliffs_castle.png")),
-        at(VIEW_CENTER.x, VIEW_CENTER.y, z::BACKGROUND),
-    ));
-}
-
-fn cover_window(
-    projection: Single<&Projection, Changed<Projection>>,
-    mut background: Single<&mut Transform, With<Background>>,
-) {
-    if let Projection::Orthographic(projection) = *projection {
-        let view = projection.area.size();
-        let image = Vec2::new(1920.0, 1200.0);
-        let scale = (view / image).max_element().max(1.0);
-        background.scale = Vec3::new(scale, scale, 1.0);
-    }
 }

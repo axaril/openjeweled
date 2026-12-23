@@ -3,10 +3,12 @@
     windows_subsystem = "windows"
 )]
 
+mod background;
 mod board;
 #[cfg(not(target_arch = "wasm32"))]
 mod demo;
 mod effects;
+mod frame;
 mod game;
 mod gem;
 mod input;
@@ -56,11 +58,13 @@ fn main() {
     )
     .add_plugins((
         layout::plugin,
+        background::plugin,
         input::plugin,
         game::plugin,
         material::plugin,
         gem::plugin,
         board::plugin,
+        frame::plugin,
         effects::plugin,
         ui::plugin,
     ));
