@@ -1,6 +1,6 @@
 //! What the simulation reports: matches, explosions and finished moves, and their causes.
 
-use super::Pos;
+use super::{CUBE_CHARGE, EVERY_COLOR, GEM_CHARGE, Pos};
 
 /// Numbers the accepted swaps of a game, from 0.
 pub type MoveId = u32;
@@ -63,8 +63,35 @@ impl Match {
 pub struct Blasted {
     pub y: f32,
     pub col: usize,
-    /// [`EVERY_COLOR`](super::EVERY_COLOR) for a hypercube.
+    /// [`EVERY_COLOR`] for a hypercube.
     pub color: usize,
+}
+
+impl Blasted {
+    /// How long it takes from being struck by the lightning of a hypercube until it breaks, in ticks.
+    pub fn charge(&self) -> u32 {
+        if self.color == EVERY_COLOR {
+            CUBE_CHARGE
+        } else {
+            GEM_CHARGE
+        }
+    }
+}
+
+/// The lightning of a hypercube leaping to a gem.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Leap {
+    /// Where it comes from, a `y` and a column: the hypercube, or a gem struck before.
+    pub from: (f32, usize),
+    pub to: Blasted,
+    /// Whether the hypercube destroys the whole board.
+    pub is_all: bool,
+}
+
+impl Leap {
+    pub fn charge(&self) -> u32 {
+        self.to.charge()
+    }
 }
 
 /// A special gem going off.
@@ -72,7 +99,7 @@ pub struct Blasted {
 pub struct Explosion {
     pub kind: SpecialKind,
     /// Of the special gem. For a hypercube, that of the gems it destroys, or
-    /// [`EVERY_COLOR`](super::EVERY_COLOR).
+    /// [`EVERY_COLOR`].
     pub color: usize,
     /// The centre, in rows. Not a whole number if the gem was falling.
     pub y: f32,
@@ -81,10 +108,11 @@ pub struct Explosion {
     /// is all but itself. For a lightning gem or a hypercube it is none: an [`Event::Struck`]
     /// follows for each, and for itself.
     pub gems: Vec<Blasted>,
-    /// Those that a lightning gem or a hypercube has yet to destroy, special gems included.
+    /// Those that a lightning gem or a hypercube has yet to destroy, special gems included. For a
+    /// hypercube, an [`Event::Leapt`] follows for each, in this order.
     pub targets: Vec<Blasted>,
-    /// Which of the targets a hypercube was swapped with, if that set it off.
-    pub first: Option<usize>,
+    /// The gem that a hypercube was swapped with, if that set it off.
+    pub swapped: Option<Blasted>,
     pub cause: Cause,
     /// For all the gems it hits, including those that lightning has yet to destroy.
     pub points: u32,
@@ -94,6 +122,8 @@ pub struct Explosion {
 pub enum Event {
     Matched(Match),
     Exploded(Explosion),
+    /// The lightning of a hypercube has struck a gem, which breaks once it has charged.
+    Leapt(Leap),
     /// A lightning gem or a hypercube has destroyed this gem, which may be itself. Any other special gem goes off instead, as [`Event::Exploded`].
     Struck(Blasted),
     /// One or more gems have landed on this tick, on another gem or at the bottom.

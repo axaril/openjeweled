@@ -1,6 +1,6 @@
 //! A gem, and what the cells of the board hold.
 
-use super::{Blasted, Cause, EVERY_COLOR, Pos, SpecialKind};
+use super::{Blasted, Cause, EVERY_COLOR, Leap, Pos, SpecialKind};
 
 /// How long a swap takes.
 pub(super) const SWAP_TICKS: u32 = 24;
@@ -82,6 +82,7 @@ impl Gem {
             struck: true,
             spent: false,
             partner: None,
+            leap: None,
         });
     }
 
@@ -118,6 +119,8 @@ pub(super) struct Fuse {
     pub(super) spent: bool,
     /// The id of the gem that a hypercube was swapped with, if that set it off.
     pub(super) partner: Option<u32>,
+    /// The lightning of a hypercube that has yet to strike it.
+    pub(super) leap: Option<Leap>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

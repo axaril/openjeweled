@@ -12,6 +12,7 @@ mod explosions;
 mod falling;
 mod gem;
 mod grid;
+mod leaps;
 mod matching;
 mod rng;
 mod setup;
@@ -20,15 +21,13 @@ mod tests;
 mod waiting;
 
 pub use event::*;
-pub use explosions::{
-    CUBE_DELAY, CUBE_SPREAD, LAST_IN_ORDER, STRIKE_DELAY, STRIKE_SPREAD, delay_until_struck,
-    reading_order, strike_reach,
-};
+pub use explosions::{STRIKE_DELAY, STRIKE_SPREAD, strike_reach};
 pub use gem::{Gem, GemState};
 pub use grid::*;
+pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
 pub use setup::Setup;
 
-use explosions::Detonation;
+use explosions::{Detonation, STRIKE_TICKS};
 use gem::{CLEAR_TICKS, Cell, SWAP_TICKS};
 use matching::{Colors, crossing, earned_specials, has_move, makes_match, match_groups, moves_in};
 use rng::Rng;
@@ -383,7 +382,11 @@ impl Sim {
         }
         for detonation in going_off {
             if detonation.kind.strikes() {
-                self.hold = self.hold.max(detonation.kind.strike_ticks());
+                self.hold = self.hold.max(match detonation.kind {
+                    // Longer if it has a lot to destroy, see `explode`.
+                    SpecialKind::Hypercube => CUBE_CHARGE + CLEAR_TICKS,
+                    _ => STRIKE_TICKS,
+                });
                 self.delay_clears(&detonation, &matched_cells);
             } else if self.hold > 0 {
                 // Set off by lightning, perhaps. What it destroys must be gone too.

@@ -435,7 +435,7 @@ fn cube() -> Vec<Step> {
         PlayFor(|e| matches!(e, Event::Exploded(e) if e.kind == SpecialKind::Hypercube)),
         Wait(0.04),
         Shot("16-flare-0"),
-        // Close enough together to follow the waves of lightning.
+        // Close enough together to follow the leaps of the lightning.
         Wait(0.12),
         Shot("16-flare"),
         Wait(0.12),
@@ -482,9 +482,9 @@ fn cube() -> Vec<Step> {
         Shot("17a-all-c"),
         Wait(0.15),
         Shot("17b-all"),
-        Wait(0.4),
+        Wait(0.5),
         Shot("17c-all"),
-        Wait(0.25),
+        Wait(0.5),
         Shot("17d-all"),
         Wait(4.0),
         Check("both are gone", |g| !has_cube(g)),

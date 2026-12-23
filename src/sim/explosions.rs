@@ -1,9 +1,10 @@
 //! Special gems going off: what they hit, when it is destroyed, and what that scores.
 
 use super::{
-    Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Pos, SIZE, Sim, SpecialKind, Swap,
+    Blasted, CUBE_CHARGE, Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Leap, Pos, SIZE,
+    Sim, SpecialKind, Swap,
     gem::{CLEAR_TICKS, Fuse},
-    positions,
+    leaps, positions,
 };
 
 /// How long a special gem caught in an explosion waits before it goes off too.
@@ -12,9 +13,9 @@ const FUSE_TICKS: u32 = 14;
 pub const STRIKE_DELAY: u32 = 90;
 /// How long it then takes to destroy the gems, one after another from the gem outwards.
 pub const STRIKE_SPREAD: u32 = 60;
-/// The same for a hypercube. All in all it takes 1.5 seconds, see [`SpecialKind::strike_ticks`].
-pub const CUBE_DELAY: u32 = 108;
-pub const CUBE_SPREAD: u32 = 42;
+/// How long it takes in all, until the last gem it destroys has vanished. Until then nothing starts to
+/// fall, so that everything falls at once.
+pub const STRIKE_TICKS: u32 = STRIKE_DELAY + STRIKE_SPREAD + CLEAR_TICKS;
 /// How far the explosion of a flame gem reaches from its centre, in cells: 3 x 3.
 const BLAST_REACH: f32 = 1.5;
 /// Points for each gem an explosion destroys, multiplied by the position in the chain.
@@ -72,6 +73,7 @@ impl Sim {
                 struck: false,
                 spent: false,
                 partner,
+                leap: None,
             });
         }
         true
@@ -85,6 +87,12 @@ impl Sim {
             if let Some(gem) = self.gem_mut(p)
                 && let Some(fuse) = &mut gem.fuse
             {
+                if let Some(leap) = fuse.leap
+                    && fuse.ticks <= leap.charge()
+                {
+                    events.push(Event::Leapt(leap));
+                    fuse.leap = None;
+                }
                 if fuse.ticks > 0 {
                     fuse.ticks -= 1;
                     continue;
@@ -123,6 +131,7 @@ impl Sim {
     /// Destroy the gems within reach of a special gem, except those in `spared`. They are hit
     /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
     /// is not. A lightning gem or a hypercube settles at once what it hits, but destroys it later.
+    /// A hypercube strikes one after another, from the bottom right to the left and row by row up.
     pub(super) fn explode(&mut self, detonation: Detonation, spared: &[Pos]) -> Explosion {
         let Detonation {
             at: center,
@@ -134,7 +143,9 @@ impl Sim {
         let y = self.gem(center).map_or(center.row as f32, |gem| gem.y);
         let mut gems = Vec::new();
         let mut targets = Vec::new();
-        let mut first = None;
+        // Those that a hypercube strikes.
+        let mut struck = Vec::new();
+        let mut swapped = None;
         let mut hits = 0;
         for p in positions() {
             if p == center || spared.contains(&p) {
@@ -152,14 +163,15 @@ impl Sim {
                 gem.color = color;
             }
             if kind.strikes() {
+                let target = gem.blasted(p.col);
                 if partner == Some(gem.id) {
-                    first = Some(targets.len());
+                    swapped = Some(target);
                 }
-                targets.push(gem.blasted(p.col));
-                gem.strike(
-                    delay_until_struck(kind, color, (y, center.col), (gem.y, p.col)),
-                    cause,
-                );
+                targets.push(target);
+                if kind == SpecialKind::Hypercube {
+                    struck.push(p);
+                }
+                gem.strike(delay_until_struck((y, center.col), (gem.y, p.col)), cause);
                 if color == EVERY_COLOR
                     && gem.is_hypercube()
                     && let Some(fuse) = &mut gem.fuse
@@ -177,12 +189,33 @@ impl Sim {
                     struck: false,
                     spent: false,
                     partner: None,
+                    leap: None,
                 });
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
             if !is_special {
                 gems.push(gem.blasted(p.col));
+            }
+        }
+        if kind == SpecialKind::Hypercube {
+            struck.reverse();
+            targets.reverse();
+            let charges: Vec<u32> = targets.iter().map(Blasted::charge).collect();
+            let is_all = color == EVERY_COLOR;
+            let strikes = leaps::plan(&charges, is_all, partner.is_some(), &mut self.rng);
+            for (i, strike) in strikes.iter().enumerate() {
+                let from = strike.from.map(|from| (targets[from].y, targets[from].col));
+                let ticks = strike.at + charges[i];
+                self.hold = self.hold.max(ticks + CLEAR_TICKS);
+                if let Some(fuse) = self.gem_mut(struck[i]).and_then(|gem| gem.fuse.as_mut()) {
+                    fuse.ticks = ticks;
+                    fuse.leap = Some(Leap {
+                        from: from.unwrap_or((y, center.col)),
+                        to: targets[i],
+                        is_all,
+                    });
+                }
             }
         }
         let points = BLAST_POINTS * hits * (cause.depth + 1);
@@ -194,42 +227,40 @@ impl Sim {
             col: center.col,
             gems,
             targets,
-            first,
+            swapped,
             cause,
             points,
         }
     }
 
     /// Have a lightning gem or a hypercube, and the gems matched on this tick that it hits, wait
-    /// for their turn like the others it hits.
+    /// for their turn like the others it hits. A hypercube only waits itself.
     pub(super) fn delay_clears(&mut self, detonation: &Detonation, matched: &[Pos]) {
         let &Detonation {
-            at,
-            kind,
-            color,
-            cause,
-            ..
+            at, kind, cause, ..
         } = detonation;
+        let is_cube = kind == SpecialKind::Hypercube;
         let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
         for p in positions() {
             let is_center = p == at;
             let Some(gem) = self.gem_mut(p) else { continue };
             // Other special gems in the match go off by themselves.
             let is_included = is_center
-                || matched.contains(&p) && gem.special.is_none() && detonation.hits(y, gem, p.col);
+                || !is_cube
+                    && matched.contains(&p)
+                    && gem.special.is_none()
+                    && detonation.hits(y, gem, p.col);
             // Those that started on this tick. A gem made anew is not clearing.
             if is_included && matches!(gem.state, GemState::Clearing { ticks: 0, .. }) {
                 gem.state = GemState::Free;
-                gem.strike(
-                    delay_until_struck(kind, color, (y, at.col), (gem.y, p.col)),
-                    cause,
-                );
+                let ticks = if is_cube {
+                    CUBE_CHARGE
+                } else {
+                    delay_until_struck((y, at.col), (gem.y, p.col))
+                };
+                gem.strike(ticks, cause);
                 if let Some(fuse) = &mut gem.fuse {
                     fuse.spent = true;
-                    if is_center && kind == SpecialKind::Hypercube {
-                        // Its light has to come from somewhere until the end.
-                        fuse.ticks = CUBE_DELAY + CUBE_SPREAD;
-                    }
                 }
             }
         }
@@ -241,22 +272,6 @@ impl SpecialKind {
     pub(super) fn strikes(self) -> bool {
         self != Self::Flame
     }
-
-    /// How long it plays before it destroys anything, and how long it then takes to destroy all, if it
-    /// [strikes](Self::strikes).
-    fn strike_timing(self) -> (u32, u32) {
-        match self {
-            Self::Hypercube => (CUBE_DELAY, CUBE_SPREAD),
-            _ => (STRIKE_DELAY, STRIKE_SPREAD),
-        }
-    }
-
-    /// How long it takes to go off, until the last gem it destroys has vanished. Until then nothing
-    /// starts to fall, so that everything falls at once.
-    pub(super) fn strike_ticks(self) -> u32 {
-        let (delay, spread) = self.strike_timing();
-        delay + spread + CLEAR_TICKS
-    }
 }
 
 /// How many cells it is from a lightning gem to the edge of the board farthest from it.
@@ -266,29 +281,9 @@ pub fn strike_reach(y: f32, col: usize) -> usize {
     row.max(last - row).max(col).max(last - col)
 }
 
-/// The place of a gem if the board is read like a page, but from the bottom up: row by row, each from
-/// left to right. It goes from 0 to [`LAST_IN_ORDER`].
-pub fn reading_order(y: f32, col: usize) -> usize {
-    let last = SIZE - 1;
-    (last - (y.round().max(0.0) as usize).min(last)) * SIZE + col
-}
-
-pub const LAST_IN_ORDER: usize = SIZE * SIZE - 1;
-
-/// When a special gem of this kind, that destroys this colour, destroys a gem. Both places are a `y`
-/// and a column. It goes outwards, but the whole board goes in [`reading_order`].
-pub fn delay_until_struck(
-    kind: SpecialKind,
-    color: usize,
-    from: (f32, usize),
-    to: (f32, usize),
-) -> u32 {
-    let part = if kind == SpecialKind::Hypercube && color == EVERY_COLOR {
-        reading_order(to.0, to.1) as f32 / LAST_IN_ORDER as f32
-    } else {
-        let away = (to.0 - from.0).abs().max(to.1.abs_diff(from.1) as f32);
-        away / strike_reach(from.0, from.1) as f32
-    };
-    let (delay, spread) = kind.strike_timing();
-    delay + (part * spread as f32).round() as u32
+/// When a lightning gem destroys a gem. Both places are a `y` and a column.
+fn delay_until_struck(from: (f32, usize), to: (f32, usize)) -> u32 {
+    let away = (to.0 - from.0).abs().max(to.1.abs_diff(from.1) as f32);
+    let part = away / strike_reach(from.0, from.1) as f32;
+    STRIKE_DELAY + (part * STRIKE_SPREAD as f32).round() as u32
 }

@@ -1,4 +1,4 @@
-//! Plays sounds in answer to [`SimEvent`]s, to [`GemHit`]s and to what the player does. Like drawing, it only
+//! Plays sounds in answer to [`SimEvent`]s and to what the player does. Like drawing, it only
 //! reads the simulation. `recipes` says how each sound is made, and `synth`
 //! makes it.
 
@@ -7,7 +7,7 @@ mod synth;
 
 use crate::{
     Frame,
-    effects::{COMPLIMENTS, GemHit},
+    effects::COMPLIMENTS,
     game::{Action, Game, SimEvent},
     sim::{Event, MoveId, Pos, SpecialKind, level_for},
 };
@@ -167,7 +167,6 @@ fn play(
     time: Res<Time>,
     mut clips: ResMut<Clips>,
     mut events: MessageReader<SimEvent>,
-    mut hits: MessageReader<GemHit>,
     mut actions: MessageReader<Action>,
     mut seen: Local<Option<Seen>>,
     mut count: Local<u32>,
@@ -178,7 +177,6 @@ fn play(
 
     let mut wanted = changes(before, now);
     wanted.extend(event_sounds(events.read().map(|e| &e.0)));
-    wanted.extend(hits.read().map(|_| Sound::Arc));
     wanted.extend(
         actions
             .read()
@@ -259,6 +257,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
                     sounds.push(Sound::Shatter);
                 }
             }
+            Event::Leapt(_) => sounds.push(Sound::Arc),
             Event::Struck(_) => sounds.push(Sound::Shatter),
             Event::Landed => has_landed = true,
             Event::SwapRejected => sounds.push(Sound::Reject),

@@ -23,14 +23,13 @@ use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, pos_center, z},
     replay::AWESOME_POINTS,
     sim::{
-        Blasted, COLORS, CUBE_DELAY, CUBE_SPREAD, EVERY_COLOR, Event, Explosion, Match, Pos, SIZE,
-        STRIKE_DELAY, STRIKE_SPREAD, SpecialKind, TICK_HZ, delay_until_struck, reading_order,
-        strike_reach,
+        Blasted, COLORS, CUBE_CHARGE, EVERY_COLOR, Event, Explosion, GEM_CHARGE, Leap, Match, Pos,
+        SIZE, STRIKE_DELAY, STRIKE_SPREAD, SpecialKind, TICK_HZ, strike_reach,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
-use chain::{ChainMaterial, Striking};
+use chain::ChainMaterial;
 use charge::ChargeMaterial;
 use flare::FlareMaterial;
 use ignite::IgniteMaterial;
@@ -84,21 +83,15 @@ const FOLD_SIZE: f32 = 0.8;
 
 /// How long the ring and the flares around a hypercube that goes off last, in seconds: until it
 /// breaks.
-const FLARE_LIFE: f32 = (CUBE_DELAY + CUBE_SPREAD) as f32 / TICK_HZ as f32;
+const FLARE_LIFE: f32 = CUBE_CHARGE as f32 / TICK_HZ as f32;
 
-/// How long the flash at a gem that a hypercube destroys lasts, and how long its lightning is drawn,
-/// in seconds. The latter ends just as the last gem has vanished, 1.5 seconds after it went off.
+/// How long the flash at a gem that a hypercube destroys lasts, in seconds, from when it breaks.
 const CHAIN_FLASH: f32 = 0.25;
-const CHAIN_LIFE: f32 = FLARE_LIFE + CHAIN_FLASH;
 
 /// How bright the lightning of a hypercube is, to one colour and to the whole board, which has a lot
 /// more of it.
 const CHAINS: f32 = 1.0;
 const ALL_CHAINS: f32 = 0.75;
-
-/// Lightning from a hypercube has reached a gem.
-#[derive(Message)]
-pub struct GemHit;
 
 #[derive(Resource)]
 struct EffectArt {
@@ -126,7 +119,6 @@ pub fn plugin(app: &mut App) {
         warp::plugin,
         tape::plugin,
     ))
-    .add_message::<GemHit>()
     .add_systems(Startup, load)
     .add_systems(
         Update,
@@ -135,7 +127,6 @@ pub fn plugin(app: &mut App) {
                 spawn,
                 clear,
                 motion::systems().run_if(|game: Res<Game>| !game.is_paused()),
-                chain::strike,
                 warp::bend,
             )
                 .chain(),
@@ -170,12 +161,16 @@ fn load(
                 (strip.clone(), strikes.add(material))
             })
         }),
-        chains: [(CHAINS, chain::LEAPS), (ALL_CHAINS, chain::SWEEP)].map(|(brightness, pace)| {
+        chains: [CHAINS, ALL_CHAINS].map(|brightness| {
             std::array::from_fn(|color| {
-                // Another hypercube is white.
-                let color = GEM_COLORS.get(color).copied().unwrap_or(Color::WHITE);
-                let material =
-                    ChainMaterial::new(color, brightness, CHAIN_FLASH / CHAIN_LIFE, pace);
+                // Another hypercube is white, and takes longer.
+                let tint = GEM_COLORS.get(color).copied().unwrap_or(Color::WHITE);
+                let ticks = if color < COLORS {
+                    GEM_CHARGE
+                } else {
+                    CUBE_CHARGE
+                };
+                let material = ChainMaterial::new(tint, brightness, seconds(ticks), CHAIN_FLASH);
                 (leap.clone(), chains.add(material))
             })
         }),
@@ -211,6 +206,7 @@ fn spawn(mut stage: Stage, mut events: MessageReader<SimEvent>) {
         match event {
             Event::Matched(m) => stage.show_match(m),
             Event::Exploded(e) => stage.show_explosion(e),
+            Event::Leapt(leap) => stage.leap(leap, false),
             Event::Struck(gem) => stage.zap(gem),
             Event::MoveFinished { points, .. } => stage.show_compliment(*points),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
@@ -378,51 +374,44 @@ impl Stage<'_, '_> {
         }
     }
 
-    /// A hypercube goes off. Its lightning leaps from gem to gem, to all that it destroys.
+    /// A hypercube goes off. An [`Event::Leapt`] follows for each gem that its lightning strikes.
     fn refract(&mut self, center: Vec2, explosion: &Explosion) {
         // In front of the hypercube and its lightning.
         let place = at(center, z::SHARDS + 1.0);
         let seed = self.counter.next() as u16;
         self.commands
             .spawn(play(&self.art.flare, seed, place, FLARE_LIFE));
-        let is_all = explosion.color == EVERY_COLOR;
-        let place = |gem: &Blasted| Vec2::new(gem.col as f32, gem.y);
-        let gems: Vec<Vec2> = explosion.targets.iter().map(place).collect();
-        let source = Vec2::new(explosion.col as f32, explosion.y);
-        let leaps = if is_all {
-            let order = explosion
-                .targets
-                .iter()
-                .map(|gem| reading_order(gem.y, gem.col));
-            let waves: Vec<u32> = order.map(|wave| wave as u32).collect();
-            chain::sweep(&waves)
-        } else {
-            let seed = self.counter.next();
-            chain::leaps(gems.len(), explosion.first, seed)
-        };
-        for ((gem, to), leap) in explosion.targets.iter().zip(&gems).zip(&leaps) {
-            let from = (explosion.y, explosion.col);
-            let ticks = delay_until_struck(explosion.kind, explosion.color, from, (gem.y, gem.col));
-            let hit = ticks as f32 / TICK_HZ as f32 / CHAIN_LIFE;
-            let seed = chain::seed(leap, hit, self.counter.next());
-            let from = leap.from.map_or(source, |i| gems[i]);
-            let from = at(cell_center(from.y, from.x), z::SHARDS - 1.0);
-            let to = at(cell_center(to.y, to.x), 0.0);
-            let way = (to.translation - from.translation).xy();
-            let (mesh, material) = &self.art.chains[usize::from(is_all)][gem.color];
-            let mut bolt = self.commands.spawn((
-                Mesh2d(mesh.clone()),
-                MeshMaterial2d(material.clone()),
-                burst::pack(0.0, seed),
-                chain::place(from, way),
-                Fading::new(CHAIN_LIFE),
-                Bursting { seed },
-            ));
-            let pace = if is_all { chain::SWEEP } else { chain::LEAPS };
-            if let Some(striking) = Striking::new(leap, pace) {
-                bolt.insert(striking);
-            }
+        if let Some(to) = explosion.swapped {
+            // Only for show: the gem is struck when it is its turn.
+            let leap = Leap {
+                from: (explosion.y, explosion.col),
+                to,
+                is_all: explosion.color == EVERY_COLOR,
+            };
+            self.leap(&leap, true);
         }
+    }
+
+    /// Lightning from a hypercube strikes a gem, which charges until it breaks. If it `is_idle`, the
+    /// gem does not mind.
+    fn leap(&mut self, leap: &Leap, is_idle: bool) {
+        let from = at(
+            cell_center(leap.from.0, leap.from.1 as f32),
+            z::SHARDS - 1.0,
+        );
+        let to = at(cell_center(leap.to.y, leap.to.col as f32), 0.0);
+        let way = (to.translation - from.translation).xy();
+        let (mesh, material) = &self.art.chains[usize::from(leap.is_all)][leap.to.color];
+        let seed = chain::seed(self.counter.next(), is_idle);
+        // Not `play`, as its length is its scale.
+        self.commands.spawn((
+            Mesh2d(mesh.clone()),
+            MeshMaterial2d(material.clone()),
+            burst::pack(0.0, seed),
+            chain::place(from, way),
+            Fading::new(seconds(leap.charge()) + CHAIN_FLASH),
+            Bursting { seed },
+        ));
     }
 
     /// Lightning or a hypercube destroys a gem, which breaks. `strike.wesl` or `chain.wesl` draws
@@ -438,6 +427,11 @@ impl Stage<'_, '_> {
         self.commands
             .spawn((at(center, z::SHARDS), Fading::new(life), Exploding { size }));
     }
+}
+
+/// How long some ticks of the simulation take.
+fn seconds(ticks: u32) -> f32 {
+    ticks as f32 / TICK_HZ as f32
 }
 
 /// An effect that a shader plays once. `life` is in seconds.

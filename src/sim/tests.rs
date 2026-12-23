@@ -279,7 +279,7 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     assert_eq!(sim.score, 50 + 240);
     let mut struck = Vec::new();
     let places: Vec<_> = sim.gems().map(|(p, gem)| (gem.id, p, gem.y)).collect();
-    let strike_ticks = SpecialKind::Lightning.strike_ticks();
+    let strike_ticks = STRIKE_TICKS;
     for tick in 1..=strike_ticks + CLEAR_TICKS + 1 {
         for event in sim.step() {
             if let Event::Struck(gem) = event {
@@ -330,7 +330,7 @@ fn nothing_falls_until_all_that_lightning_sets_off_is_gone() {
     assert!(sim.swap(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     let mut went_off = 0;
-    for _ in 0..2 * SpecialKind::Lightning.strike_ticks() {
+    for _ in 0..2 * STRIKE_TICKS {
         went_off += explosions(&sim.step()).len();
         if sim.gems().any(|(p, gem)| gem.y < p.row as f32) {
             assert_eq!(went_off, 2);
@@ -403,9 +403,18 @@ fn a_hypercube_matches_nothing_but_can_always_be_swapped() {
     assert!(!moves_in(&sim.colors_at_rest()).contains(&swap((6, 2), (7, 2))));
 }
 
-#[test]
-fn a_hypercube_takes_a_second_and_a_half() {
-    assert_eq!(SpecialKind::Hypercube.strike_ticks() as f64 / TICK_HZ, 1.5);
+/// Step until all that is being destroyed is gone, and gems fall again. Returns the events and the tick of each.
+fn step_through_strikes(sim: &mut Sim) -> Vec<(u32, Event)> {
+    let mut events = Vec::new();
+    for tick in 1.. {
+        let is_last = sim.hold == 0;
+        events.extend(sim.step().into_iter().map(|event| (tick, event)));
+        if is_last {
+            break;
+        }
+        assert!(tick < 2000, "it never ends");
+    }
+    events
 }
 
 #[test]
@@ -430,24 +439,32 @@ fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
         assert!(!sim.can_swap(pair));
         assert!(!events.contains(&Event::SwapRejected));
         assert_eq!(blast.targets.len(), doomed.len());
-        let first = &blast.targets[blast.first.unwrap()];
-        assert_eq!(
-            (first.y, first.col),
-            (3.0, 4),
-            "the one it was swapped with"
-        );
+        let swapped = blast.swapped.unwrap();
+        assert_eq!((swapped.y, swapped.col), (3.0, 4));
         assert_eq!(blast.points, 20 * doomed.len() as u32);
         assert!(sim.gem(Pos::new(3, 3)).unwrap().is_spent());
+        let mut leapt = Vec::new();
         let mut struck = Vec::new();
-        for _ in 0..SpecialKind::Hypercube.strike_ticks() + 1 {
-            struck.extend(sim.step().into_iter().filter_map(|e| match e {
-                Event::Struck(gem) => Some(gem.color),
-                _ => None,
-            }));
+        for (tick, event) in step_through_strikes(&mut sim) {
+            match event {
+                Event::Leapt(leap) => leapt.push((tick, leap.to)),
+                Event::Struck(gem) if gem.color == EVERY_COLOR => {
+                    assert_eq!(tick, CUBE_CHARGE + 1);
+                }
+                Event::Struck(gem) => struck.push((tick - GEM_CHARGE, gem)),
+                _ => {}
+            }
         }
-        // It goes last itself.
-        assert_eq!(struck.len(), doomed.len() + 1);
-        assert_eq!(struck.iter().filter(|c| **c == EVERY_COLOR).count(), 1);
+        // Each is struck once, in order, and breaks once it has charged.
+        assert_eq!(leapt, struck);
+        assert!(leapt.iter().map(|(_, gem)| gem).eq(&blast.targets));
+        let place = |gem: &Blasted| (gem.y as usize, gem.col);
+        assert!(
+            blast
+                .targets
+                .windows(2)
+                .all(|w| place(&w[0]) > place(&w[1]))
+        );
         // All others are still there, and new gems are falling in.
         let left: Vec<u32> = sim.gems().map(|(_, gem)| gem.id).collect();
         for id in &before {
@@ -469,25 +486,14 @@ fn two_hypercubes_destroy_the_whole_board() {
     let events = step_to_explosion(&mut sim);
     let blast = explosions(&events)[0];
     assert_eq!((blast.color, blast.targets.len()), (EVERY_COLOR, 63));
-    let mut went_off = 0;
-    let mut struck = Vec::new();
-    for tick in 0..SpecialKind::Hypercube.strike_ticks() + 1 {
-        let events = sim.step();
-        went_off += explosions(&events).len();
-        struck.extend(events.iter().filter_map(|e| match e {
-            Event::Struck(gem) => Some((reading_order(gem.y, gem.col), tick)),
-            _ => None,
-        }));
-    }
-    assert_eq!(struck.len(), 64);
-    // The one that was picked up goes with the last.
-    let (picked_up, end) = struck.remove(struck.iter().position(|(at, _)| *at == 35).unwrap());
-    struck.sort_unstable();
-    assert_eq!((picked_up, struck[62]), (35, (LAST_IN_ORDER, end)));
-    assert!(
-        struck.is_sorted_by_key(|(_, tick)| *tick) && struck[0].1 < struck[8].1,
-        "row by row, from the bottom left"
+    let events = step_through_strikes(&mut sim);
+    let count = |is: fn(&Event) -> bool| events.iter().filter(|(_, event)| is(event)).count();
+    assert_eq!(
+        count(|e| matches!(e, Event::Leapt(leap) if leap.is_all)),
+        63
     );
+    assert_eq!(count(|e| matches!(e, Event::Struck(_))), 64);
+    let went_off = count(|e| matches!(e, Event::Exploded(_)));
     assert_eq!(went_off, 0, "the second has nothing left to do");
     assert!(sim.gems().all(|(_, gem)| !before.contains(&gem.id)));
     settle(&mut sim);
@@ -504,6 +510,7 @@ fn a_hypercube_that_is_hit_destroys_the_colour_of_what_hit_it() {
         let events = step_to_explosion(&mut sim);
         let blast = explosions(&events)[0];
         assert_eq!((blast.kind, blast.color), (SpecialKind::Hypercube, 0));
+        assert_eq!(blast.swapped, None);
         settle(&mut sim);
     }
 }
