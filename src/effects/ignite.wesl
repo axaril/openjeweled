@@ -1,6 +1,7 @@
 // The making of a flame gem, in the same style as its explosion but the other way round:
-// heat and embers are drawn in to the gem until it catches fire with a flash. Then a ring of
-// curling flames comes off it and burns out.
+// heat and embers are drawn in to the gem until it catches fire with a flash. Then flames
+// burst straight out of it on all sides and burn out. Nothing goes round the gem, which would
+// make the whole effect seem to rotate.
 //
 // Space: 1 unit is a cell, with the middle of the gem at 0. Nothing may reach the edge of the
 // quad, HALF_SIZE in ignite.rs.
@@ -17,10 +18,6 @@ const RING_START: f32 = 0.40;
 const RING_END: f32 = 0.86;
 /// Length of the longest tongues.
 const TONGUE: f32 = 0.5;
-/// How far the tongues lean over, in radians per cell of length.
-const CURL: f32 = 1.5;
-/// How far the ring turns, in radians.
-const TURN: f32 = 1.1;
 const EMBERS: i32 = 18;
 const SPARKS: i32 = 12;
 
@@ -48,7 +45,7 @@ fn heat_ring(r: f32, gather: f32, after: f32) -> vec4<f32> {
         * light * 0.8;
 }
 
-/// Embers that spiral in to the gem.
+/// Embers that are drawn straight in to the gem.
 fn embers(p: vec2<f32>, gather: f32, seed: f32) -> vec4<f32> {
     var ember = 0.0;
     for (var i = 0; i < EMBERS; i++) {
@@ -57,13 +54,10 @@ fn embers(p: vec2<f32>, gather: f32, seed: f32) -> vec4<f32> {
         let way = saturate((gather - late) / (1.0 - late));
         let start = 1.0 + 0.5 * hash(one + vec2<i32>(41, 0));
         let r = mix(start, 0.3, way * way);
-        let angle = (f32(i) + hash(one)) / f32(EMBERS) * TAU + 1.3 * way;
+        let angle = (f32(i) + hash(one)) / f32(EMBERS) * TAU;
         let out = vec2<f32>(cos(angle), sin(angle));
-        // The way it moves: inwards, and round.
-        let inwards = 2.0 * way * (start - 0.3);
-        let forward = normalize(-out * (inwards + 0.05) + vec2<f32>(-out.y, out.x) * 1.3 * r);
         let size = (0.035 + 0.03 * hash(one + vec2<i32>(7, 7))) * smoothstep(0.0, 0.3, way) * (1.0 - smoothstep(0.85, 1.0, way));
-        ember = max(ember, drop(p, out * r, forward, size, 2.0 + 3.5 * way));
+        ember = max(ember, drop(p, out * r, -out, size, 2.0 + 3.5 * way));
     }
     return vec4<f32>(1.0, 0.62, 0.12, 1.0) * ember;
 }
@@ -93,7 +87,7 @@ fn flame_ring(p: vec2<f32>, after: f32, seed: f32) -> vec4<f32> {
     let fine = noise(p / (0.35 + grown) * 12.0 - shift) - 0.5;
     // Uneven, more so as it burns out.
     let d = r - mix(RING_START, RING_END, grown) - 0.28 * after * rough;
-    let angle = atan2(way.y, way.x) - TURN * grown + CURL * max(d, 0.0) + 0.22 * rough;
+    let angle = atan2(way.y, way.x) + 0.22 * rough;
 
     let longest = TONGUE * smoothstep(0.0, 0.25, after) * mix(1.0, 0.55, after);
     let big = tongues(angle, d, 13, max(longest, 0.01), i32(seed) + 3);
