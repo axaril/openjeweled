@@ -146,6 +146,10 @@ fn flames() -> Vec<Step> {
         Shot("10b-explosion"),
         Wait(0.15),
         Shot("10c-explosion"),
+        Wait(0.15),
+        Shot("10d-explosion"),
+        Wait(0.15),
+        Shot("10e-explosion"),
         Wait(2.0),
     ]
 }

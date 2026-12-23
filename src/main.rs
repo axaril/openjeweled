@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod blast;
 mod board;
 #[cfg(not(target_arch = "wasm32"))]
 mod demo;
@@ -15,6 +16,7 @@ mod layout;
 mod replay;
 mod sim;
 mod ui;
+mod warp;
 
 use bevy::{asset::AssetMetaCheck, prelude::*};
 
@@ -60,6 +62,8 @@ fn main() {
         game::plugin,
         gem::plugin,
         flame::plugin,
+        blast::plugin,
+        warp::plugin,
         board::plugin,
         effects::plugin,
         ui::plugin,

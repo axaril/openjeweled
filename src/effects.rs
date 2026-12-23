@@ -2,12 +2,14 @@
 
 use crate::{
     Frame,
+    blast::{self, BlastMaterial},
     board::GEM_COLORS,
     game::SimEvent,
     gem::{self, GemMaterial, Shard},
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
     replay::AWESOME_POINTS,
     sim::{COLORS, Event, SpecialKind},
+    warp::Warp,
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -33,21 +35,17 @@ const SHARD_SCALE: f32 = 0.3;
 /// How often a shard sparkles, in flashes per second.
 const SPARKLE_RATE: f32 = 3.0;
 
-/// The sheet shows one flame from start to end, 8 x 8 frames.
-const FLAME_FRAMES: f32 = 64.0;
-const FLAME_COLUMNS: f32 = 8.0;
-const FLAME_SIZE: f32 = 32.0;
-const FLAMES_PER_BLAST: u32 = 36;
+/// How long an explosion lasts, in seconds.
+const BLAST_LIFE: f32 = 0.8;
 
 #[derive(Resource)]
 struct EffectArt {
     /// By colour.
     shards: [Vec<Shard>; COLORS],
-    flames: Handle<Image>,
     flash: Handle<Image>,
     glow_ring: Handle<Image>,
     fire_ring: Handle<Image>,
-    blast: Handle<Image>,
+    blast: (Handle<Mesh>, Handle<BlastMaterial>),
     compliments: Vec<(u32, Handle<Image>)>,
 }
 
@@ -81,13 +79,15 @@ struct Growing {
     turn: f32,
 }
 
-/// Plays the flame sheet once over its life.
+/// An explosion, which `blast.wesl` plays once over its life.
 #[derive(Component)]
-struct Burning;
+struct Exploding {
+    seed: u16,
+}
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, load)
-        .add_systems(Update, (spawn, animate).chain().in_set(Frame::Draw));
+        .add_systems(Update, (spawn, animate, bend).chain().in_set(Frame::Draw));
 }
 
 /// A soft ball of light, white in the middle and orange at the edge.
@@ -124,14 +124,14 @@ fn load(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GemMaterial>>,
+    mut blasts: ResMut<Assets<BlastMaterial>>,
 ) {
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
-        flames: assets.load("art/help_screens/flame_gem_help/0_flame63.png"),
         flash: images.add(flash()),
         glow_ring: assets.load("art/effects/flame_gem_creation/flame_gem/large_ring.png"),
         fire_ring: assets.load("art/effects/flame_gem_creation/flame_gem/ring_of_flame.png"),
-        blast: assets.load("art/effects/flame_gem_explode/flame_explode_test/layer_1.png"),
+        blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         compliments: COMPLIMENTS
             .iter()
             .map(|(points, name)| {
@@ -178,7 +178,7 @@ fn spawn(
                     scatter_shards(&mut commands, &art.shards[gem.color], &mut count, from);
                 }
                 let center = cell_center(e.y, e.col as f32);
-                blast(&mut commands, &art, &mut count, center);
+                explode(&mut commands, &art, &mut count, center);
                 if e.points > 0 {
                     // Lower, to keep clear of the points for the match.
                     let below = center + Vec2::Y * CELL * 0.8;
@@ -324,56 +324,69 @@ fn ignite(commands: &mut Commands, art: &EffectArt, center: Vec2) {
 }
 
 /// A flame gem goes off.
-fn blast(commands: &mut Commands, art: &EffectArt, count: &mut u32, center: Vec2) {
-    // The rings are about 200 px wide, and end up 3 cells across.
-    for (image, life, from, to, turn, lift) in [
-        (&art.glow_ring, 0.5, 0.3, 2.1, 0.0, 0.0),
-        (&art.blast, 0.45, 0.3, 2.0, 2.5, 0.1),
-        (&art.flash, 0.3, 1.0, 3.8, 0.0, 0.2),
-    ] {
-        let transform = at(center.x, center.y, z::SHARDS + 1.0 + lift);
-        swell(commands, image, transform, life, Growing { from, to, turn });
-    }
-    for _ in 0..FLAMES_PER_BLAST {
-        *count = count.wrapping_add(1) % 10_000;
-        let direction = Vec2::from_angle(spread(*count) * TAU);
-        let reach = spread(*count * 7 + 3);
-        let start = center + direction * CELL * (0.3 + 0.5 * spread(*count * 11));
-        let scale = 1.3 + 1.6 * spread(*count * 5 + 1);
-        commands.spawn((
-            Sprite {
-                image: art.flames.clone(),
-                rect: Some(flame_frame(0.0)),
-                ..default()
-            },
-            at(start.x, start.y, z::SHARDS + 2.0).with_scale(Vec3::new(scale, scale, 1.0)),
-            Fading {
-                age: 0.0,
-                life: 0.45 + 0.35 * spread(*count * 3),
-                velocity: direction * (80.0 + 270.0 * reach),
-                // Flames rise.
-                gravity: -260.0,
-                pop: false,
-            },
-            Burning,
-        ));
-    }
+fn explode(commands: &mut Commands, art: &EffectArt, count: &mut u32, center: Vec2) {
+    *count = count.wrapping_add(1) % 10_000;
+    let seed = *count as u16;
+    let (mesh, material) = &art.blast;
+    commands.spawn((
+        Mesh2d(mesh.clone()),
+        MeshMaterial2d(material.clone()),
+        blast::pack(0.0, seed),
+        // Behind the shards, which fly out of it.
+        at(center.x, center.y, z::SHARDS - 1.0).with_scale(blast::SCALE),
+        Fading {
+            age: 0.0,
+            life: BLAST_LIFE,
+            velocity: Vec2::ZERO,
+            gravity: 0.0,
+            pop: false,
+        },
+        Exploding { seed },
+    ));
 }
 
-/// `t` is how much of the flame's life has passed, 0 to 1.
-fn flame_frame(t: f32) -> Rect {
-    let frame = (t * FLAME_FRAMES).floor().clamp(0.0, FLAME_FRAMES - 1.0);
-    let corner = Vec2::new(frame % FLAME_COLUMNS, (frame / FLAME_COLUMNS).floor()) * FLAME_SIZE;
-    Rect::from_corners(corner, corner + FLAME_SIZE)
+/// Bend the picture around the explosions.
+fn bend(
+    mut commands: Commands,
+    time: Res<Time>,
+    explosions: Query<(&Transform, &Fading), With<Exploding>>,
+    camera: Single<(Entity, &Transform, &Projection, Option<&mut Warp>), With<Camera2d>>,
+) {
+    let (camera, place, projection, old) = camera.into_inner();
+    let Projection::Orthographic(projection) = projection else {
+        return;
+    };
+    let middle = place.translation.xy();
+    let view = Rect {
+        min: projection.area.min + middle,
+        max: projection.area.max + middle,
+    };
+    let warp = Warp::new(
+        view,
+        explosions
+            .iter()
+            .map(|(place, fading)| (place.translation.xy(), fading.age / fading.life)),
+    );
+    // It also runs for a moment at the start, so that the shader is ready when it is needed.
+    if warp.is_idle() && time.elapsed_secs() > 1.0 {
+        if old.is_some() {
+            commands.entity(camera).remove::<Warp>();
+        }
+    } else if let Some(mut old) = old {
+        old.set_if_neq(warp);
+    } else {
+        commands.entity(camera).insert(warp);
+    }
 }
 
 type Effect<'a> = (
     Entity,
     &'a mut Fading,
     &'a mut Transform,
-    Option<(&'a Tumbling, &'a mut MeshTag)>,
+    Option<&'a Tumbling>,
+    Option<&'a Exploding>,
+    Option<&'a mut MeshTag>,
     Option<&'a Growing>,
-    Has<Burning>,
     Option<&'a mut Sprite>,
     Option<&'a mut TextColor>,
     Option<&'a mut Text2dShadow>,
@@ -381,8 +394,18 @@ type Effect<'a> = (
 
 fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) {
     let dt = time.delta_secs();
-    for (entity, mut fading, mut transform, tumbling, growing, burning, sprite, text, shadow) in
-        &mut effects
+    for (
+        entity,
+        mut fading,
+        mut transform,
+        tumbling,
+        exploding,
+        mut tag,
+        growing,
+        sprite,
+        text,
+        shadow,
+    ) in &mut effects
     {
         fading.age += dt;
         if fading.age >= fading.life {
@@ -407,7 +430,10 @@ fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) 
         }
         // Hold, then fade over the last 40%.
         let alpha = ((1.0 - t) / 0.4).min(1.0);
-        if let Some((tumbling, mut tag)) = tumbling {
+        if let (Some(exploding), Some(tag)) = (exploding, &mut tag) {
+            tag.set_if_neq(blast::pack(t, exploding.seed));
+        }
+        if let (Some(tumbling), Some(tag)) = (tumbling, &mut tag) {
             transform.rotate(Quat::from_axis_angle(*tumbling.axis, tumbling.speed * dt));
             // Short flashes, dark in between.
             let beat = (fading.age * SPARKLE_RATE + tumbling.phase) * TAU;
@@ -416,9 +442,6 @@ fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) 
         }
         if let Some(mut sprite) = sprite {
             sprite.color.set_alpha(alpha);
-            if burning {
-                sprite.rect = Some(flame_frame(t));
-            }
         }
         if let Some(mut text) = text {
             text.0.set_alpha(alpha);
