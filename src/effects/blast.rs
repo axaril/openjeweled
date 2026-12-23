@@ -8,7 +8,7 @@ use bevy::{
 
 /// From the middle to the side of the square it is drawn on, in cells. The shader stays
 /// inside it.
-const HALF_SIZE: f32 = 2.5;
+const HALF_SIZE: f32 = 3.0;
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "blast.wesl");

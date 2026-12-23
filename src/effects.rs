@@ -48,6 +48,9 @@ const SHARD_SCALE: f32 = 0.3;
 /// How long an explosion lasts, in seconds.
 const BLAST_LIFE: f32 = 0.6;
 
+/// How long the picture is bent around it, in seconds. Shorter, as the smoke lingers.
+const BLAST_WARP_LIFE: f32 = 0.6;
+
 /// Size of the warp for flame gem destroys.
 const BLAST_SIZE: f32 = 1.2;
 
@@ -287,10 +290,9 @@ impl Stage<'_, '_> {
         // Behind the shards, which fly out of it.
         let place = at(center, z::SHARDS - 1.0);
         let seed = self.counter.next() as u16;
-        self.commands.spawn((
-            play(&self.art.blast, seed, place, BLAST_LIFE),
-            Exploding { size: BLAST_SIZE },
-        ));
+        self.commands
+            .spawn(play(&self.art.blast, seed, place, BLAST_LIFE));
+        self.warp(center, BLAST_WARP_LIFE, BLAST_SIZE);
     }
 
     /// A lightning gem is made.
@@ -319,12 +321,13 @@ impl Stage<'_, '_> {
     fn zap(&mut self, gem: &Blasted) {
         let center = cell_center(gem.y, gem.col as f32);
         self.scatter_shards(gem.color, center);
-        // Bends the picture without drawing anything.
-        self.commands.spawn((
-            at(center, z::SHARDS),
-            Fading::new(ZAP_LIFE),
-            Exploding { size: ZAP_SIZE },
-        ));
+        self.warp(center, ZAP_LIFE, ZAP_SIZE);
+    }
+
+    /// Bends the picture without drawing anything. `life` is in seconds.
+    fn warp(&mut self, center: Vec2, life: f32, size: f32) {
+        self.commands
+            .spawn((at(center, z::SHARDS), Fading::new(life), Exploding { size }));
     }
 }
 
