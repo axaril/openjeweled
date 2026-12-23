@@ -7,29 +7,37 @@
 import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
     vertex_input::{Vertex, decompress_vertex},
-    view_bindings::{globals, view},
+    view_bindings::globals,
 };
+import jewels::common::{flicker, to_output};
 
-@if(TONEMAP_IN_SHADER)
-import bevy_core_pipeline::tonemapping;
-@if(SRGB_OUTPUT)
-import bevy_render::color_operations::linear_to_srgb;
-@if(OKLAB_OUTPUT)
-import bevy_render::color_operations::linear_rgb_to_oklab;
-
-// Must match MAX_FACETS in gem.rs.
+// Must match MAX_FACETS and MAX_FIRES in gem.rs.
 const MAX_FACETS: u32 = 32u;
-
-// Must match MAX_FIRES in gem.rs.
 const MAX_FIRES: u32 = 16u;
 // Must match CELL in layout.rs.
 const HALF_CELL: f32 = 64.0;
+// The layers of the mesh. Must match the constants in gem/mesh.rs.
+const SOLID: u32 = 0u;
+const OUTLINE: u32 = 1u;
+const SHADOW: u32 = 2u;
+/// The star on a shard.
+const SPARKLE: u32 = 3u;
+/// Distance of the eye, for a little perspective. Must match EYE in gem/solid.rs.
+const EYE: f32 = 5.0;
 
+/// How blurred the far facets look through the gem. Towards 0 they become sharp.
+const SOFTNESS: f32 = 0.03;
+/// How far the points of a sparkle reach from the middle of a shard.
+const SPARKLE_SIZE: f32 = 1.7;
+/// How far the shadow falls to the lower right.
+const SHADOW_OFFSET: vec2<f32> = vec2<f32>(0.055, -0.065);
 /// How strongly the highlights of a flame gem waver.
 const SHIMMER: f32 = 0.45;
 /// How strongly a flame gem lights the gems around it, and how far, in half cells.
 const FIRELIGHT: f32 = 1.5;
 const FIRELIGHT_REACH: f32 = 4.2;
+
+const TAU: f32 = 6.2831853;
 
 struct Gem {
     /// Outward normal and distance from the centre of each facet.
@@ -64,14 +72,6 @@ struct Gem {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> gem: Gem;
 
-const TAU: f32 = 6.2831853;
-/// Distance of the eye, for a little perspective.
-const EYE: f32 = 5.0;
-/// How blurred the far facets look through the gem. Towards 0 they become sharp.
-const SOFTNESS: f32 = 0.03;
-/// How far the points of a sparkle reach from the middle of a shard.
-const SPARKLE_SIZE: f32 = 1.7;
-
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     /// On the gem, before turning.
@@ -80,8 +80,8 @@ struct Varyings {
     /// Where the turn takes the x and y axes.
     @location(2) @interpolate(flat) turn_x: vec3<f32>,
     @location(8) @interpolate(flat) turn_y: vec3<f32>,
-    /// 0 for the gem, 1 for its outline, 2 for its shadow, 3 for the sparkle on a shard.
-    @location(3) layer: f32,
+    /// SOLID, OUTLINE, SHADOW or SPARKLE.
+    @location(3) @interpolate(flat) layer: u32,
     @location(4) alpha: f32,
     @location(5) glow: f32,
     @location(6) world: vec2<f32>,
@@ -89,6 +89,7 @@ struct Varyings {
     @location(7) @interpolate(flat) middle: vec2<f32>,
 }
 
+/// From the gem before turning to the gem as it is seen.
 fn turned(v: vec3<f32>, turn: mat3x3<f32>) -> vec3<f32> {
     return turn * v;
 }
@@ -119,17 +120,17 @@ fn vertex(vertex: Vertex) -> Varyings {
     out.glow = f32(tag >> 24u) / 255.0;
     out.local = v.position;
     out.normal = v.normal;
-    out.layer = v.uv.x;
+    out.layer = u32(v.uv.x + 0.5);
 
     let p = turned(v.position, turn);
     // Everything is drawn flat at the depth of the entity.
-    let w = select(1.0 - p.z / EYE, 1.0, out.layer > 2.5);
+    let w = select(1.0 - p.z / EYE, 1.0, out.layer == SPARKLE);
     var flat_position = p.xy / w;
-    if out.layer > 2.5 {
+    if out.layer == SPARKLE {
         // Always faces the player.
         flat_position = v.position.xy * SPARKLE_SIZE * (0.5 + 0.5 * out.glow);
-    } else if out.layer > 1.5 {
-        flat_position += vec2<f32>(0.055, -0.065);
+    } else if out.layer == SHADOW {
+        flat_position += SHADOW_OFFSET;
     }
     let middle = world_from_local[3];
     let world = vec4<f32>(middle.xy + flat_position * scale, middle.z, 1.0);
@@ -171,12 +172,6 @@ fn distance_to(facet: vec4<f32>, origin: vec3<f32>, direction: vec3<f32>) -> f32
     return max(facet.w - dot(facet.xyz, origin), 0.0) / speed;
 }
 
-/// The brightness of a fire over time. The glow in flame.wesl follows the same rhythm.
-fn flicker(phase: f32) -> f32 {
-    let time = globals.time;
-    return 0.78 + 0.12 * sin(3.0 * time + phase) + 0.10 * sin(7.3 * time + 1.7 * phase);
-}
-
 /// From -1 to 1, drifting over the facets, so that they do not all brighten together.
 fn waver(facing: vec3<f32>, phase: f32) -> f32 {
     let time = globals.time;
@@ -184,7 +179,8 @@ fn waver(facing: vec3<f32>, phase: f32) -> f32 {
         + 0.4 * sin(6.7 * time - phase + dot(facing, vec3<f32>(-8.0, 4.0, 6.0)));
 }
 
-/// Light from the flame gems nearby, and how much they make the highlights waver. For looks only: it passes through whatever is between.
+/// Light from the flame gems nearby, and how much they make the highlights waver. For looks
+/// only: it passes through whatever is between.
 fn firelight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>) -> vec2<f32> {
     var light = 0.0;
     var wavering = 0.0;
@@ -206,7 +202,7 @@ fn firelight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>, far: vec3<f32>) 
             // The far side, seen through the gem, catches it as well.
             + 0.7 * pow(saturate(dot(far, -toward)), 4.0);
         let shimmer = 1.0 + 0.45 * waver(near + far, fire.w);
-        light += fire.z * flicker(fire.w) * fade * fade * shine * shimmer;
+        light += fire.z * flicker(globals.time, fire.w) * fade * fade * shine * shimmer;
         wavering += fire.z * fade * waver(near + far, fire.w);
     }
     return vec2<f32>(light * FIRELIGHT, wavering);
@@ -222,6 +218,8 @@ fn own_fire(middle: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(0.0);
 }
 
+/// The colour of the gem itself, at a point on its surface. `p` and `normal` are before
+/// turning.
 fn shade(
     p: vec3<f32>,
     normal: vec3<f32>,
@@ -270,24 +268,19 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         discard;
     }
     var color: vec4<f32>;
-    if in.layer > 2.5 {
+    if in.layer == SPARKLE {
         // Its strength is in the glow.
         let strength = sparkle(in.local.xy) * in.glow * in.alpha;
         color = vec4<f32>(mix(gem.pale.rgb, vec3<f32>(1.0), 0.7), strength);
-    } else if in.layer > 1.5 {
+    } else if in.layer == SHADOW {
         // Several of these overlap, which softens the edge.
         color = vec4<f32>(0.0, 0.0, 0.0, 0.20 * in.alpha);
-    } else if in.layer > 0.5 {
+    } else if in.layer == OUTLINE {
         color = vec4<f32>(gem.dark.rgb * 0.25, 0.85 * in.alpha);
     } else {
         let turn = mat3x3<f32>(in.turn_x, in.turn_y, cross(in.turn_x, in.turn_y));
-        color = vec4<f32>(shade(in.local, normalize(in.normal), turn, in.glow, in.world, in.middle), in.alpha);
+        let shaded = shade(in.local, normalize(in.normal), turn, in.glow, in.world, in.middle);
+        color = vec4<f32>(shaded, in.alpha);
     }
-@if(TONEMAP_IN_SHADER)
-    color = tonemapping::tone_mapping(color, view.color_grading);
-@if(SRGB_OUTPUT)
-    color = vec4(linear_to_srgb(color.rgb), color.a);
-@if(OKLAB_OUTPUT)
-    color = vec4(linear_rgb_to_oklab(color.rgb), color.a);
-    return color;
+    return to_output(color);
 }

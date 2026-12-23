@@ -7,12 +7,29 @@
 //! Everything that affects the outcome (including the RNG) lives in [`Sim`], so a clone
 //! of it plus the swaps that followed reproduces the same game. Replays rely on this.
 
+mod event;
+mod grid;
+mod matching;
+mod rng;
+#[cfg(test)]
+mod tests;
+
+pub use event::*;
+pub use grid::*;
+
+use matching::{Colors, classify, makes_match, match_groups, moves_in};
+use rng::Rng;
+
+/// Rows and columns of the board.
 pub const SIZE: usize = 8;
+/// How many colours of gem there are. A colour is an index below this.
 pub const COLORS: usize = 7;
 pub const TICK_HZ: f64 = 120.0;
 const DT: f32 = 1.0 / TICK_HZ as f32;
 
+/// How long a swap takes.
 const SWAP_TICKS: u32 = 24;
+/// How long a gem takes to vanish. Until then it holds up the gems above it.
 const CLEAR_TICKS: u32 = 30;
 /// How long a flame gem caught in an explosion waits before it goes off too.
 const FUSE_TICKS: u32 = 14;
@@ -20,64 +37,12 @@ const FUSE_TICKS: u32 = 14;
 const BLAST_REACH: f32 = 1.5;
 /// Points for each gem an explosion destroys, multiplied by the position in the chain.
 const BLAST_POINTS: u32 = 20;
+/// How often to redraw the colours of new gems that would leave no move.
+const RECOLOR_ATTEMPTS: u32 = 20;
 /// Rows per second squared.
 const GRAVITY: f32 = 38.0;
+/// Rows per second.
 const MAX_FALL: f32 = 18.0;
-
-/// Board coordinates. Row 0 is the top.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub struct Pos {
-    pub row: usize,
-    pub col: usize,
-}
-
-impl Pos {
-    pub const fn new(row: usize, col: usize) -> Self {
-        Self { row, col }
-    }
-
-    pub fn adjacent(self, other: Pos) -> bool {
-        self.row.abs_diff(other.row) + self.col.abs_diff(other.col) == 1
-    }
-
-    pub fn offset(self, row: i32, col: i32) -> Option<Pos> {
-        let r = self.row as i32 + row;
-        let c = self.col as i32 + col;
-        let range = 0..SIZE as i32;
-        (range.contains(&r) && range.contains(&c)).then(|| Pos::new(r as usize, c as usize))
-    }
-}
-
-/// A swap of two adjacent gems. The only input the simulation takes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Swap {
-    /// The gem the player picked up.
-    pub from: Pos,
-    pub to: Pos,
-}
-
-pub type MoveId = u32;
-
-/// A gem that an explosion has reached but not yet destroyed.
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Fuse {
-    ticks: u32,
-    cause: Cause,
-}
-
-/// Which player move caused something, and how many matches deep in its chain it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Cause {
-    pub move_id: MoveId,
-    pub depth: u32,
-}
-
-impl Cause {
-    /// The deeper cause wins; the more recent move breaks ties.
-    fn strongest(a: Option<Cause>, b: Option<Cause>) -> Option<Cause> {
-        a.into_iter().chain(b).max_by_key(|c| (c.depth, c.move_id))
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum GemState {
@@ -101,6 +66,7 @@ pub struct Gem {
     pub color: usize,
     /// Vertical position in rows. A gem owns the cell it is falling to, so `y <= row`.
     pub y: f32,
+    /// Falling speed in rows per second.
     vy: f32,
     pub state: GemState,
     /// Only [`SpecialKind::Flame`] is ever created so far.
@@ -135,6 +101,13 @@ impl Gem {
     }
 }
 
+/// A gem that an explosion has reached but not yet destroyed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Fuse {
+    ticks: u32,
+    cause: Cause,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Cell {
     /// A hole remembers what made it, so that gems falling into it join the chain.
@@ -142,73 +115,28 @@ enum Cell {
     Gem(Gem),
 }
 
-/// The special gem a match has earned.
-///
-/// Every match is classified and reported in [`Event::Matched`], but only flame gems are
-/// created. In the other matches all the gems clear as usual.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SpecialKind {
-    /// Four in a line. When matched, destroys the gems around it.
-    Flame,
-    /// An L, T or + shape.
-    Star,
-    /// Five or more in a line.
-    Hypercube,
+impl Cell {
+    /// What the cell is part of: what is destroying its gem, or else what moved it.
+    fn cause(&self) -> Option<Cause> {
+        match self {
+            Cell::Empty(cause) => *cause,
+            Cell::Gem(gem) => match (gem.fuse, gem.state) {
+                (Some(fuse), _) => Some(fuse.cause),
+                (None, GemState::Clearing { cause, .. }) => Some(cause),
+                (None, _) => gem.cause,
+            },
+        }
+    }
 }
 
-#[derive(Clone, PartialEq, Debug)]
-pub struct Match {
-    pub cells: Vec<Pos>,
-    pub color: usize,
-    /// The swapped gem if there is one, otherwise the middle of the match.
-    /// This is where a special gem appears.
-    pub origin: Pos,
-    pub special: Option<SpecialKind>,
-    pub cause: Cause,
-    pub points: u32,
-}
-
-/// A gem destroyed by an explosion, where it was drawn at the time.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Blasted {
-    pub y: f32,
-    pub col: usize,
-    pub color: usize,
-}
-
-/// A flame gem going off.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Explosion {
-    /// The centre, in rows. Not a whole number if the gem was falling.
-    pub y: f32,
-    pub col: usize,
-    /// Without the flame gem itself, or any flame gems it has set off.
-    pub gems: Vec<Blasted>,
-    pub cause: Cause,
-    pub points: u32,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub enum Event {
-    Matched(Match),
-    Exploded(Explosion),
-    /// The swap made no match, and the gems are going back.
-    SwapRejected,
-    /// A move and all its cascades have finished.
-    MoveFinished {
-        move_id: MoveId,
-        points: u32,
-    },
-    /// There were no moves left, so the board was recoloured.
-    Shuffled,
-}
-
+/// A move whose cascades are still running, and what it has scored so far.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct ActiveMove {
     id: MoveId,
     points: u32,
 }
 
+/// A game: the board, the score, and everything that decides what happens next.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Sim {
     cells: [[Cell; SIZE]; SIZE],
@@ -313,12 +241,17 @@ impl Sim {
 
     /// Swaps that would match right now, using only gems at rest.
     pub fn available_moves(&self) -> Vec<Swap> {
-        moves_in(&self.colors_where(|p| self.is_at_rest(p)))
+        moves_in(&self.colors_at_rest())
     }
 
     /// The id the next accepted swap will get.
     pub fn next_move_id(&self) -> MoveId {
         self.next_move
+    }
+
+    /// The colours that can match right now.
+    fn colors_at_rest(&self) -> Colors {
+        self.colors_where(|p| self.is_at_rest(p))
     }
 
     fn colors_where(&self, include: impl Fn(Pos) -> bool) -> Colors {
@@ -362,7 +295,7 @@ impl Sim {
         }
     }
 
-    /// Advance by one tick.
+    /// Advance by one tick. The order of the phases is part of the rules.
     pub fn step(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.tick += 1;
@@ -373,18 +306,11 @@ impl Sim {
         self.move_falling_gems();
         self.find_matches(&swapped, &mut events);
         self.finish_moves(&mut events);
-        if self.is_settled() && self.available_moves().is_empty() {
-            let colors = self.fresh_colors();
-            for p in positions() {
-                if let Some(gem) = self.gem_mut(p) {
-                    gem.color = colors[p.row][p.col];
-                }
-            }
-            events.push(Event::Shuffled);
-        }
+        self.shuffle_if_stuck(&mut events);
         events
     }
 
+    /// Turn gems that have finished clearing into holes.
     fn advance_clears(&mut self) {
         for cell in self.cells.iter_mut().flatten() {
             if let Cell::Gem(gem) = cell
@@ -422,34 +348,45 @@ impl Sim {
 
         let mut landed = Vec::new();
         for (a, b, returning) in done {
-            let (cell_a, cell_b) = (self.cells[a.row][a.col], self.cells[b.row][b.col]);
-            self.cells[a.row][a.col] = cell_b;
-            self.cells[b.row][b.col] = cell_a;
-            for p in [a, b] {
-                if let Some(gem) = self.gem_mut(p) {
-                    gem.y = p.row as f32;
-                    gem.vy = 0.0;
-                    gem.state = GemState::Free;
+            self.exchange(a, b);
+            if !returning && self.is_swap_wasted(a, b) {
+                if let Some(cause) = self.gem(a).and_then(|gem| gem.cause) {
+                    self.begin_swap(Swap { from: a, to: b }, cause, true);
                 }
+                events.push(Event::SwapRejected);
+            } else {
+                landed.extend([a, b]);
             }
-            // A swap interrupted by an explosion has nothing to go back to.
-            let hit = [a, b]
-                .iter()
-                .any(|&p| self.gem(p).is_some_and(Gem::is_doomed));
-            if !returning && !hit {
-                // Judged against the board as it is now, not as it was when the swap began.
-                let colors = self.colors_where(|p| self.is_at_rest(p));
-                if !makes_match(&colors, a) && !makes_match(&colors, b) {
-                    if let Some(cause) = self.gem(a).and_then(|gem| gem.cause) {
-                        self.begin_swap(Swap { from: a, to: b }, cause, true);
-                    }
-                    events.push(Event::SwapRejected);
-                    continue;
-                }
-            }
-            landed.extend([a, b]);
         }
         landed
+    }
+
+    /// Trade the contents of two cells, and put both gems at rest.
+    fn exchange(&mut self, a: Pos, b: Pos) {
+        let (cell_a, cell_b) = (self.cells[a.row][a.col], self.cells[b.row][b.col]);
+        self.cells[a.row][a.col] = cell_b;
+        self.cells[b.row][b.col] = cell_a;
+        for p in [a, b] {
+            if let Some(gem) = self.gem_mut(p) {
+                gem.y = p.row as f32;
+                gem.vy = 0.0;
+                gem.state = GemState::Free;
+            }
+        }
+    }
+
+    /// Whether the gems that have just traded places must go back, as they made no match.
+    /// Judged against the board as it is now, not as it was when the swap began.
+    fn is_swap_wasted(&self, a: Pos, b: Pos) -> bool {
+        // A swap interrupted by an explosion has nothing to go back to.
+        if [a, b]
+            .iter()
+            .any(|&p| self.gem(p).is_some_and(Gem::is_doomed))
+        {
+            return false;
+        }
+        let colors = self.colors_at_rest();
+        !makes_match(&colors, a) && !makes_match(&colors, b)
     }
 
     /// Reassign gems above holes to the cells they will land in.
@@ -478,25 +415,27 @@ impl Sim {
         }
     }
 
+    /// Fill the holes at the top of each column with new gems, stacked up above the board.
     fn spawn_gems(&mut self) {
         let mut spawned = Vec::new();
         for col in 0..SIZE {
-            let depth = (0..SIZE)
+            let holes = (0..SIZE)
                 .take_while(|&row| self.gem(Pos::new(row, col)).is_none())
                 .count();
-            if depth == 0 {
+            if holes == 0 {
                 continue;
             }
             let mut y = -1.0_f32;
             let mut vy = 0.0;
-            if depth < SIZE
-                && let Some(top) = self.gem(Pos::new(depth, col))
+            // Queue behind the top gem if it has yet to enter the board.
+            if holes < SIZE
+                && let Some(top) = self.gem(Pos::new(holes, col))
                 && top.y - 1.0 < y
             {
                 y = top.y - 1.0;
                 vy = top.vy;
             }
-            for row in (0..depth).rev() {
+            for row in (0..holes).rev() {
                 let Cell::Empty(cause) = self.cells[row][col] else {
                     unreachable!("counted as empty above")
                 };
@@ -508,16 +447,19 @@ impl Sim {
                 y -= 1.0;
             }
         }
-        if spawned.is_empty() {
-            return;
+        if !spawned.is_empty() {
+            self.recolor_until_playable(&spawned);
         }
-        // Prefer colours that leave a move on the board once everything lands.
-        for _ in 0..20 {
+    }
+
+    /// Prefer colours for new gems that leave a move on the board once everything lands.
+    fn recolor_until_playable(&mut self, spawned: &[Pos]) {
+        for _ in 0..RECOLOR_ATTEMPTS {
             let landed = self.colors_where(|p| self.gem(p).is_some_and(|gem| !gem.is_doomed()));
             if !moves_in(&landed).is_empty() {
                 break;
             }
-            for &p in &spawned {
+            for &p in spawned {
                 let color = self.rng.color();
                 if let Some(gem) = self.gem_mut(p) {
                     gem.color = color;
@@ -554,55 +496,79 @@ impl Sim {
         }
     }
 
+    /// Clear the matches among the gems at rest, and set off the flame gems that were hit.
+    /// `swapped` are the cells whose swap completed on this tick.
     fn find_matches(&mut self, swapped: &[Pos], events: &mut Vec<Event>) {
-        // Flame gems going off on this tick, and those just created, which are safe from them.
         let mut going_off = self.burn_fuses();
+        // Flame gems created on this tick, which are safe from its explosions.
         let mut created = Vec::new();
-        let colors = self.colors_where(|p| self.is_at_rest(p));
-        for (color, cells) in match_groups(&colors) {
-            let cause = cells
-                .iter()
-                .filter_map(|&p| self.gem(p)?.cause)
-                .fold(None, |best, c| Cause::strongest(best, Some(c)));
+        for (color, cells) in match_groups(&self.colors_at_rest()) {
             // Matches only form when a gem comes to rest, and those always carry a cause,
             // except for the opening drop, which is dealt without matches.
-            let Some(cause) = cause else { continue };
-            let special = classify(&cells);
-            let points = points_for(cells.len(), cause.depth);
-            let origin = cells
+            let Some(cause) = self.strongest_cause(&cells) else {
+                continue;
+            };
+            let flames = cells
                 .iter()
-                .copied()
-                .find(|p| swapped.contains(p))
-                .unwrap_or(cells[cells.len() / 2]);
-            for &p in &cells {
-                if let Some(gem) = self.gem_mut(p) {
-                    if gem.is_flame() {
-                        going_off.push((p, cause));
-                    }
-                    if p == origin && special == Some(SpecialKind::Flame) {
-                        // If it was a flame gem already, it goes off and is made anew.
-                        gem.special = special;
-                        created.push(p);
-                    } else {
-                        gem.state = GemState::Clearing { ticks: 0, cause };
-                    }
-                }
+                .filter(|&&p| self.gem(p).is_some_and(Gem::is_flame));
+            going_off.extend(flames.map(|&p| (p, cause)));
+            let matched = self.clear_match(color, cells, cause, swapped);
+            if matched.special == Some(SpecialKind::Flame) {
+                created.push(matched.origin);
             }
-            self.award(points, cause);
-            events.push(Event::Matched(Match {
-                cells,
-                color,
-                origin,
-                special,
-                cause,
-                points,
-            }));
+            events.push(Event::Matched(matched));
         }
         for (p, cause) in going_off {
             let explosion = self.explode(p, cause, &created);
             events.push(Event::Exploded(explosion));
         }
-        // Gems that came to rest without matching have left their chain.
+        self.release_resting_gems();
+    }
+
+    fn strongest_cause(&self, cells: &[Pos]) -> Option<Cause> {
+        cells
+            .iter()
+            .filter_map(|&p| self.gem(p)?.cause)
+            .fold(None, |best, cause| Cause::strongest(best, Some(cause)))
+    }
+
+    /// Score a match and start clearing its gems, except one that becomes a flame gem.
+    fn clear_match(
+        &mut self,
+        color: usize,
+        cells: Vec<Pos>,
+        cause: Cause,
+        swapped: &[Pos],
+    ) -> Match {
+        let special = classify(&cells);
+        let points = points_for(cells.len(), cause.depth);
+        let origin = cells
+            .iter()
+            .copied()
+            .find(|p| swapped.contains(p))
+            .unwrap_or(cells[cells.len() / 2]);
+        for &p in &cells {
+            let Some(gem) = self.gem_mut(p) else { continue };
+            if p == origin && special == Some(SpecialKind::Flame) {
+                // If it was a flame gem already, it goes off and is made anew.
+                gem.special = special;
+            } else {
+                gem.state = GemState::Clearing { ticks: 0, cause };
+            }
+        }
+        self.award(points, cause);
+        Match {
+            cells,
+            color,
+            origin,
+            special,
+            cause,
+            points,
+        }
+    }
+
+    /// Gems that came to rest without matching have left their chain.
+    fn release_resting_gems(&mut self) {
         for p in positions() {
             if self.is_at_rest(p)
                 && let Some(gem) = self.gem_mut(p)
@@ -612,6 +578,7 @@ impl Sim {
         }
     }
 
+    /// Add points to the score and to the move that earned them.
     fn award(&mut self, points: u32, cause: Cause) {
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
@@ -683,34 +650,42 @@ impl Sim {
         }
     }
 
+    /// Report the moves that no gem or hole on the board belongs to any more.
     fn finish_moves(&mut self, events: &mut Vec<Event>) {
         if self.active.is_empty() {
             return;
         }
-        let mut live: Vec<MoveId> = Vec::new();
-        for cell in self.cells.iter().flatten() {
-            let cause = match cell {
-                Cell::Empty(cause) => *cause,
-                Cell::Gem(Gem {
-                    fuse: Some(fuse), ..
-                }) => Some(fuse.cause),
-                Cell::Gem(gem) => match gem.state {
-                    GemState::Clearing { cause, .. } => Some(cause),
-                    _ => gem.cause,
-                },
-            };
-            live.extend(cause.map(|c| c.move_id));
-        }
+        let running: Vec<MoveId> = self
+            .cells
+            .iter()
+            .flatten()
+            .filter_map(Cell::cause)
+            .map(|cause| cause.move_id)
+            .collect();
         self.active.retain(|m| {
-            let running = live.contains(&m.id);
-            if !running {
+            let is_running = running.contains(&m.id);
+            if !is_running {
                 events.push(Event::MoveFinished {
                     move_id: m.id,
                     points: m.points,
                 });
             }
-            running
+            is_running
         });
+    }
+
+    /// Recolour the board if it has come to rest without a move left.
+    fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
+        if !self.is_settled() || !self.available_moves().is_empty() {
+            return;
+        }
+        let colors = self.fresh_colors();
+        for p in positions() {
+            if let Some(gem) = self.gem_mut(p) {
+                gem.color = colors[p.row][p.col];
+            }
+        }
+        events.push(Event::Shuffled);
     }
 }
 
@@ -727,458 +702,4 @@ fn points_for(gems: usize, depth: u32) -> u32 {
 /// The level reached with `score`. Each level takes 1500 points more than the last.
 pub fn level_for(score: u32) -> u32 {
     (1..).find(|n| score < 750 * n * (n + 1)).unwrap_or(1)
-}
-
-pub fn positions() -> impl Iterator<Item = Pos> {
-    (0..SIZE).flat_map(|row| (0..SIZE).map(move |col| Pos::new(row, col)))
-}
-
-type Colors = [[Option<usize>; SIZE]; SIZE];
-
-/// How far the same colour extends from `p` in a direction, not counting `p`.
-fn reach(colors: &Colors, p: Pos, row: i32, col: i32) -> usize {
-    let color = colors[p.row][p.col];
-    let mut n = 0;
-    let mut at = p;
-    while let Some(next) = at.offset(row, col)
-        && color.is_some()
-        && colors[next.row][next.col] == color
-    {
-        at = next;
-        n += 1;
-    }
-    n
-}
-
-fn makes_match(colors: &Colors, p: Pos) -> bool {
-    reach(colors, p, 0, -1) + reach(colors, p, 0, 1) >= 2
-        || reach(colors, p, -1, 0) + reach(colors, p, 1, 0) >= 2
-}
-
-fn moves_in(colors: &Colors) -> Vec<Swap> {
-    let mut moves = Vec::new();
-    let mut colors = *colors;
-    for a in positions() {
-        for (row, col) in [(0, 1), (1, 0)] {
-            let Some(b) = a.offset(row, col) else {
-                continue;
-            };
-            let (ca, cb) = (colors[a.row][a.col], colors[b.row][b.col]);
-            if ca.is_none() || cb.is_none() || ca == cb {
-                continue;
-            }
-            colors[a.row][a.col] = cb;
-            colors[b.row][b.col] = ca;
-            // `from` is the gem that completes the match.
-            if makes_match(&colors, b) {
-                moves.push(Swap { from: a, to: b });
-            } else if makes_match(&colors, a) {
-                moves.push(Swap { from: b, to: a });
-            }
-            colors[a.row][a.col] = ca;
-            colors[b.row][b.col] = cb;
-        }
-    }
-    moves
-}
-
-/// Lines of three or more, merged into one group wherever they share a gem.
-fn match_groups(colors: &Colors) -> Vec<(usize, Vec<Pos>)> {
-    let mut groups: Vec<(usize, Vec<Pos>)> = Vec::new();
-    for (row, col) in [(0, 1), (1, 0)] {
-        for start in positions() {
-            let Some(color) = colors[start.row][start.col] else {
-                continue;
-            };
-            let len = 1 + reach(colors, start, row, col);
-            if reach(colors, start, -row, -col) > 0 || len < 3 {
-                continue;
-            }
-            let mut merged: Vec<Pos> = (0..len as i32)
-                .filter_map(|i| start.offset(row * i, col * i))
-                .collect();
-            groups.retain(|(_, cells)| {
-                let touches = cells.iter().any(|p| merged.contains(p));
-                if touches {
-                    for &p in cells {
-                        if !merged.contains(&p) {
-                            merged.push(p);
-                        }
-                    }
-                }
-                !touches
-            });
-            merged.sort_by_key(|p| (p.row, p.col));
-            groups.push((color, merged));
-        }
-    }
-    groups
-}
-
-fn classify(cells: &[Pos]) -> Option<SpecialKind> {
-    let mut mask: Colors = [[None; SIZE]; SIZE];
-    for p in cells {
-        mask[p.row][p.col] = Some(0);
-    }
-    let longest = |row, col| {
-        cells
-            .iter()
-            .map(|&p| 1 + reach(&mask, p, row, col))
-            .max()
-            .unwrap_or(0)
-    };
-    let (across, down) = (longest(0, 1), longest(1, 0));
-    if across.max(down) >= 5 {
-        Some(SpecialKind::Hypercube)
-    } else if across.min(down) >= 3 {
-        Some(SpecialKind::Star)
-    } else if across.max(down) == 4 {
-        Some(SpecialKind::Flame)
-    } else {
-        None
-    }
-}
-
-/// SplitMix64. Small, and identical on every platform.
-#[derive(Clone, PartialEq, Debug)]
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    fn color(&mut self) -> usize {
-        (self.next() % COLORS as u64) as usize
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-
-    /// Build a settled board from rows of colour digits.
-    fn board(rows: [&str; SIZE]) -> Sim {
-        let mut sim = Sim::new(1);
-        for p in positions() {
-            let color = rows[p.row].as_bytes()[p.col] - b'0';
-            let gem = sim.gem_mut(p).unwrap();
-            gem.color = color as usize;
-            gem.y = p.row as f32;
-        }
-        sim
-    }
-
-    /// No matches; swapping (7,2) with (6,2) makes 0 0 0 along the bottom.
-    const PLAIN: [&str; SIZE] = [
-        "12345612", "34561234", "56123456", "12345612", "34561234", "56123456", "12045612",
-        "00561234",
-    ];
-
-    pub fn settle(sim: &mut Sim) -> Vec<Event> {
-        let mut events = Vec::new();
-        for _ in 0..20_000 {
-            events.extend(sim.step());
-            if sim.is_settled() && sim.active.is_empty() {
-                return events;
-            }
-        }
-        panic!("board never settled");
-    }
-
-    fn matches(events: &[Event]) -> Vec<&Match> {
-        events
-            .iter()
-            .filter_map(|e| match e {
-                Event::Matched(m) => Some(m),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn swap(a: (usize, usize), b: (usize, usize)) -> Swap {
-        Swap {
-            from: Pos::new(a.0, a.1),
-            to: Pos::new(b.0, b.1),
-        }
-    }
-
-    #[test]
-    fn new_boards_settle_without_matching() {
-        for seed in 0..50 {
-            let mut sim = Sim::new(seed);
-            assert!(settle(&mut sim).is_empty());
-            assert_eq!(sim.score, 0);
-            assert!(!sim.available_moves().is_empty());
-        }
-    }
-
-    #[test]
-    fn matching_swap_clears_and_refills() {
-        let mut sim = board(PLAIN);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
-        let events = settle(&mut sim);
-        let first = matches(&events)[0];
-        assert_eq!(
-            first.cells,
-            [(7, 0), (7, 1), (7, 2)].map(|(r, c)| Pos::new(r, c))
-        );
-        assert_eq!(first.origin, Pos::new(7, 2));
-        assert_eq!((first.points, first.special), (50, None));
-        assert_eq!(sim.gems().count(), SIZE * SIZE);
-    }
-
-    #[test]
-    fn swap_without_a_match_goes_back() {
-        let mut sim = board(PLAIN);
-        let before = sim.colors_where(|_| true);
-        assert!(sim.swap(swap((0, 0), (0, 1))));
-        let events = settle(&mut sim);
-        assert!(events.contains(&Event::SwapRejected));
-        assert_eq!(sim.colors_where(|_| true), before);
-        assert_eq!(sim.score, 0);
-    }
-
-    #[test]
-    fn rejects_distant_and_moving_gems() {
-        let mut sim = board(PLAIN);
-        assert!(!sim.swap(swap((0, 0), (0, 2))));
-        assert!(!sim.swap(swap((0, 0), (1, 1))));
-        assert!(sim.swap(swap((0, 0), (0, 1))));
-        assert!(!sim.swap(swap((0, 1), (0, 2))), "already swapping");
-    }
-
-    #[test]
-    fn can_swap_while_other_gems_fall() {
-        let mut sim = board(PLAIN);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
-        while sim.gem(Pos::new(0, 0)).is_some_and(|gem| gem.y >= 0.0) {
-            sim.step();
-        }
-        assert!(!sim.is_settled());
-        assert!(!sim.can_swap(swap((0, 0), (0, 1))), "these are falling");
-        assert!(sim.swap(swap((0, 6), (0, 7))), "these are not");
-    }
-
-    /// Swapping (5,2) with (6,2) makes a row of four 0s.
-    const FOUR: [&str; SIZE] = [
-        "12345612", "34561234", "56123456", "12345612", "34561234", "56023456", "00405612",
-        "34561234",
-    ];
-
-    fn explosions(events: &[Event]) -> Vec<&Explosion> {
-        events
-            .iter()
-            .filter_map(|e| match e {
-                Event::Exploded(e) => Some(e),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn make_flame(sim: &mut Sim, row: usize, col: usize) {
-        sim.gem_mut(Pos::new(row, col)).unwrap().special = Some(SpecialKind::Flame);
-    }
-
-    /// Step until something explodes.
-    fn step_to_explosion(sim: &mut Sim) -> Vec<Event> {
-        for _ in 0..200 {
-            let events = sim.step();
-            if !explosions(&events).is_empty() {
-                return events;
-            }
-        }
-        panic!("nothing exploded");
-    }
-
-    fn is_clearing(sim: &Sim, row: usize, col: usize) -> bool {
-        sim.gem(Pos::new(row, col))
-            .is_some_and(|gem| matches!(gem.state, GemState::Clearing { .. }))
-    }
-
-    #[test]
-    fn four_in_a_row_leaves_a_flame_gem_where_the_swap_was() {
-        let mut sim = board(FOUR);
-        let id = sim.gem(Pos::new(5, 2)).unwrap().id;
-        assert!(sim.swap(swap((5, 2), (6, 2))));
-        for _ in 0..SWAP_TICKS + CLEAR_TICKS / 2 {
-            sim.step();
-        }
-        let flame = sim.gem(Pos::new(6, 2)).unwrap();
-        assert_eq!((flame.id, flame.color), (id, 0));
-        assert!(flame.is_flame() && sim.is_at_rest(Pos::new(6, 2)));
-        assert!([0, 1, 3].iter().all(|&col| is_clearing(&sim, 6, col)));
-        assert_eq!(sim.gems().filter(|(_, gem)| gem.is_flame()).count(), 1);
-        assert_eq!(sim.score, 100);
-    }
-
-    #[test]
-    fn a_matched_flame_gem_destroys_the_3x3_around_it() {
-        let mut sim = board(PLAIN);
-        make_flame(&mut sim, 6, 2);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
-        let events = step_to_explosion(&mut sim);
-        let blast = explosions(&events)[0];
-        assert_eq!((blast.y, blast.col), (7.0, 2));
-        for p in positions() {
-            let near = p.row >= 6 && (1..=3).contains(&p.col);
-            let matched = p.row == 7 && p.col <= 2;
-            assert_eq!(is_clearing(&sim, p.row, p.col), near || matched, "{p:?}");
-        }
-        // (7,1) went with the match, which leaves four.
-        assert_eq!((blast.gems.len(), blast.points), (4, 80));
-        assert_eq!(sim.score, 50 + 80);
-        settle(&mut sim);
-    }
-
-    #[test]
-    fn an_explosion_sets_off_other_flame_gems_after_a_moment() {
-        let mut sim = board(PLAIN);
-        make_flame(&mut sim, 6, 2);
-        make_flame(&mut sim, 6, 3);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
-        step_to_explosion(&mut sim);
-        assert!(!is_clearing(&sim, 6, 3) && !is_clearing(&sim, 5, 4));
-        let events = step_to_explosion(&mut sim);
-        assert_eq!(
-            (explosions(&events)[0].y, explosions(&events)[0].col),
-            (6.0, 3)
-        );
-        assert!(is_clearing(&sim, 6, 3) && is_clearing(&sim, 5, 4));
-        settle(&mut sim);
-    }
-
-    #[test]
-    fn a_flame_gem_in_a_match_of_four_explodes_and_leaves_a_new_one() {
-        // The flame gem is either the one swapped in, or another in the row.
-        for flame in [(5, 2), (6, 1)] {
-            let mut sim = board(FOUR);
-            make_flame(&mut sim, flame.0, flame.1);
-            assert!(sim.swap(swap((5, 2), (6, 2))));
-            let events = step_to_explosion(&mut sim);
-            assert_eq!(explosions(&events).len(), 1);
-            let gem = sim.gem(Pos::new(6, 2)).unwrap();
-            assert!(gem.is_flame() && gem.state == GemState::Free);
-            assert!(is_clearing(&sim, 7, 1) && is_clearing(&sim, 5, 2));
-        }
-    }
-
-    #[test]
-    fn a_gem_hit_in_mid_swap_is_destroyed_when_the_swap_ends() {
-        let mut sim = board(PLAIN);
-        make_flame(&mut sim, 6, 2);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
-        for _ in 0..SWAP_TICKS / 2 {
-            sim.step();
-        }
-        // Makes no match. Only (6,3) is within reach.
-        assert!(sim.swap(swap((6, 3), (6, 4))));
-        let hit = sim.gem(Pos::new(6, 3)).unwrap().id;
-        step_to_explosion(&mut sim);
-        assert!(!is_clearing(&sim, 6, 3));
-        for _ in 0..SWAP_TICKS / 2 {
-            sim.step();
-        }
-        assert!(is_clearing(&sim, 6, 4) && !is_clearing(&sim, 6, 3));
-        assert_eq!(sim.gem(Pos::new(6, 4)).unwrap().id, hit);
-        settle(&mut sim);
-    }
-
-    #[test]
-    fn classifies_special_matches() {
-        let cells = |list: &[(usize, usize)]| {
-            let list: Vec<Pos> = list.iter().map(|&(r, c)| Pos::new(r, c)).collect();
-            classify(&list)
-        };
-        assert_eq!(cells(&[(0, 0), (0, 1), (0, 2)]), None);
-        assert_eq!(
-            cells(&[(0, 0), (0, 1), (0, 2), (0, 3)]),
-            Some(SpecialKind::Flame)
-        );
-        assert_eq!(
-            cells(&[(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)]),
-            Some(SpecialKind::Star)
-        );
-        assert_eq!(
-            cells(&[(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]),
-            Some(SpecialKind::Hypercube)
-        );
-    }
-
-    #[test]
-    fn crossing_lines_are_one_match() {
-        let mut colors: Colors = [[None; SIZE]; SIZE];
-        for (r, c) in [(2, 0), (2, 1), (2, 2), (0, 1), (1, 1)] {
-            colors[r][c] = Some(3);
-        }
-        let groups = match_groups(&colors);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].1.len(), 5);
-    }
-
-    #[test]
-    fn levels() {
-        assert_eq!(level_for(0), 1);
-        assert_eq!(level_for(1_499), 1);
-        assert_eq!(level_for(1_500), 2);
-        assert_eq!(level_for(22_490), 5);
-        assert_eq!(level_for(22_500), 6);
-    }
-
-    /// Swap constantly, including mid-cascade, and check the board stays coherent.
-    #[test]
-    fn frantic_play_keeps_the_board_intact() {
-        for seed in 0..10 {
-            let mut sim = Sim::new(seed);
-            let mut rng = Rng::new(seed);
-            let (mut started, mut finished, mut mid_fall) = (0, 0, 0);
-            let (mut exploded, mut points) = (0, 0);
-            for tick in 0..20_000 {
-                if tick % 17 == 0 {
-                    let moves = sim.available_moves();
-                    if !moves.is_empty() {
-                        let settled = sim.is_settled();
-                        let m = moves[rng.next() as usize % moves.len()];
-                        assert!(sim.swap(m));
-                        started += 1;
-                        mid_fall += u32::from(!settled);
-                    }
-                }
-                for event in sim.step() {
-                    exploded += u32::from(matches!(event, Event::Exploded(_)));
-                    if let Event::MoveFinished { points: p, .. } = event {
-                        finished += 1;
-                        points += p;
-                    }
-                }
-                for col in 0..SIZE {
-                    let mut last = f32::MIN;
-                    for row in 0..SIZE {
-                        if let Some(gem) = sim.gem(Pos::new(row, col)) {
-                            assert!(gem.y <= row as f32);
-                            assert!(gem.y - last > 0.999, "gems overlap");
-                            last = gem.y;
-                        }
-                    }
-                }
-            }
-            for event in settle(&mut sim) {
-                if let Event::MoveFinished { points: p, .. } = event {
-                    finished += 1;
-                    points += p;
-                }
-            }
-            assert!(started > 100 && mid_fall > 100 && exploded > 10);
-            assert!(finished == started && sim.active.is_empty());
-            assert_eq!(points, sim.score, "every point belongs to a move");
-        }
-    }
 }

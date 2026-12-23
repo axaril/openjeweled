@@ -25,29 +25,38 @@ pub enum Mode {
     Replaying(Box<Replay>),
 }
 
+/// A suggested swap, on show for a while.
 pub struct Hint {
     pub swap: Swap,
+    /// In seconds.
     remaining: f32,
 }
 
+/// A replay the player may watch, for a while.
 struct Offer {
     replay: Replay,
+    /// In seconds of play.
     remaining: f32,
 }
 
+/// The game in progress, and what the player is doing with it.
 #[derive(Resource)]
 pub struct Game {
     session: Session,
     pub mode: Mode,
+    /// The gem that has been picked up.
     pub selected: Option<Pos>,
     drag: Option<Drag>,
     pub hint: Option<Hint>,
+    /// Seconds until the next hint can be had.
     hint_cooldown: f32,
     offer: Option<Offer>,
 }
 
+/// A gem held down by the pointer.
 struct Drag {
     gem: Pos,
+    /// Where the pointer went down, in design space.
     start: Vec2,
     /// Letting go without dragging puts the gem down again.
     deselect: bool,
@@ -74,6 +83,18 @@ impl Game {
         }
     }
 
+    pub fn is_playing(&self) -> bool {
+        matches!(self.mode, Mode::Playing)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        matches!(self.mode, Mode::Paused)
+    }
+
+    pub fn is_replaying(&self) -> bool {
+        matches!(self.mode, Mode::Replaying(_))
+    }
+
     pub fn score(&self) -> u32 {
         self.session.sim().score
     }
@@ -84,7 +105,7 @@ impl Game {
     }
 
     pub fn replay_offered(&self) -> bool {
-        self.offer.is_some() && matches!(self.mode, Mode::Playing)
+        self.offer.is_some() && self.is_playing()
     }
 
     fn drop_gestures(&mut self) {
@@ -102,7 +123,7 @@ impl Game {
     }
 
     fn show_hint(&mut self) {
-        if !matches!(self.mode, Mode::Playing) || self.hint_cooldown > 0.0 {
+        if !self.is_playing() || self.hint_cooldown > 0.0 {
             return;
         }
         // Mid-cascade there may be nothing to suggest yet; that costs no cooldown.
@@ -117,8 +138,8 @@ impl Game {
         }
     }
 
+    /// Advance what is on screen by one tick.
     fn step(&mut self) -> Vec<Event> {
-        let dt = 1.0 / TICK_HZ as f32;
         match &mut self.mode {
             Mode::Paused => Vec::new(),
             Mode::Replaying(replay) => {
@@ -128,39 +149,89 @@ impl Game {
                 }
                 events
             }
-            Mode::Playing => {
-                let events = self.session.step();
-                self.hint_cooldown = (self.hint_cooldown - dt).max(0.0);
-                if let Some(hint) = &mut self.hint {
-                    hint.remaining -= dt;
-                    if hint.remaining <= 0.0 || !self.session.sim().can_swap(hint.swap) {
-                        self.hint = None;
-                    }
-                }
-                if let Some(offer) = &mut self.offer {
-                    offer.remaining -= dt;
-                    if offer.remaining <= 0.0 {
-                        self.offer = None;
-                    }
-                }
-                for event in &events {
-                    if let Event::MoveFinished { move_id, points } = *event
-                        && points >= AWESOME_POINTS
-                    {
-                        self.offer = Some(Offer {
-                            replay: self.session.replay_of(move_id),
-                            remaining: REPLAY_OFFERED,
-                        });
-                    }
-                }
-                if self
-                    .selected
-                    .is_some_and(|p| !self.session.sim().is_at_rest(p))
-                {
-                    self.selected = None;
-                }
-                events
+            Mode::Playing => self.step_live(),
+        }
+    }
+
+    fn step_live(&mut self) -> Vec<Event> {
+        let events = self.session.step();
+        self.run_timers(1.0 / TICK_HZ as f32);
+        for event in &events {
+            if let Event::MoveFinished { move_id, points } = *event
+                && points >= AWESOME_POINTS
+            {
+                self.offer = Some(Offer {
+                    replay: self.session.replay_of(move_id),
+                    remaining: REPLAY_OFFERED,
+                });
             }
+        }
+        let sim = self.session.sim();
+        if self.selected.is_some_and(|p| !sim.is_at_rest(p)) {
+            self.selected = None;
+        }
+        events
+    }
+
+    /// Count down the hint and the replay offer, and withdraw them when it is time.
+    fn run_timers(&mut self, dt: f32) {
+        self.hint_cooldown = (self.hint_cooldown - dt).max(0.0);
+        if let Some(hint) = &mut self.hint {
+            hint.remaining -= dt;
+            if hint.remaining <= 0.0 || !self.session.sim().can_swap(hint.swap) {
+                self.hint = None;
+            }
+        }
+        if let Some(offer) = &mut self.offer {
+            offer.remaining -= dt;
+            if offer.remaining <= 0.0 {
+                self.offer = None;
+            }
+        }
+    }
+
+    /// The pointer went down at `start`: swap with the selected gem, or pick one up.
+    fn press(&mut self, start: Vec2) {
+        let pressed = cell_at(start).filter(|&p| self.session.sim().is_at_rest(p));
+        match (self.selected, pressed) {
+            (Some(selected), Some(pressed)) if selected.adjacent(pressed) => {
+                self.swap(selected, pressed);
+            }
+            (selected, Some(pressed)) => {
+                self.drag = Some(Drag {
+                    gem: pressed,
+                    start,
+                    deselect: selected == Some(pressed),
+                });
+                self.selected = Some(pressed);
+            }
+            (_, None) => self.selected = None,
+        }
+    }
+
+    /// The pointer is held at `position`: swap once it has moved far enough.
+    fn drag_to(&mut self, position: Vec2) {
+        let Some(drag) = &self.drag else { return };
+        let moved = position - drag.start;
+        if moved.abs().max_element() <= DRAG * CELL {
+            return;
+        }
+        let (row, col) = if moved.x.abs() > moved.y.abs() {
+            (0, moved.x.signum() as i32)
+        } else {
+            (moved.y.signum() as i32, 0)
+        };
+        let from = drag.gem;
+        match from.offset(row, col) {
+            Some(to) => self.swap(from, to),
+            None => self.drag = None,
+        }
+    }
+
+    /// The pointer is up.
+    fn release(&mut self) {
+        if self.drag.take().is_some_and(|drag| drag.deselect) {
+            self.selected = None;
         }
     }
 }
@@ -169,6 +240,7 @@ impl Game {
 #[derive(Message)]
 pub struct SimEvent(pub Event);
 
+/// What a button or key asks for.
 #[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Hint,
@@ -233,7 +305,7 @@ fn handle_actions(
         match action {
             Action::Hint => game.show_hint(),
             Action::Replay => {
-                if matches!(game.mode, Mode::Playing)
+                if game.is_playing()
                     && let Some(offer) = game.offer.take()
                 {
                     game.drop_gestures();
@@ -241,7 +313,7 @@ fn handle_actions(
                 }
             }
             Action::SkipReplay => {
-                if matches!(game.mode, Mode::Replaying(_)) {
+                if game.is_replaying() {
                     game.mode = Mode::Playing;
                 }
             }
@@ -258,6 +330,7 @@ fn handle_actions(
     }
 }
 
+/// The cell at a point in design space.
 fn cell_at(p: Vec2) -> Option<Pos> {
     let cell = ((p - BOARD) / CELL).floor();
     let on_board = cell.min_element() >= 0.0 && cell.max_element() < SIZE as f32;
@@ -266,54 +339,19 @@ fn cell_at(p: Vec2) -> Option<Pos> {
 
 /// Swap by dragging a gem towards its neighbour, or by clicking one and then the other.
 fn board_gestures(mut game: ResMut<Game>, mut pointer: ResMut<Pointer>) {
-    if pointer.just_pressed && matches!(game.mode, Mode::Replaying(_)) {
+    if pointer.just_pressed && game.is_replaying() {
         // Click anywhere to skip.
         pointer.just_pressed = false;
         game.mode = Mode::Playing;
         return;
     }
-    if !matches!(game.mode, Mode::Playing) {
+    if !game.is_playing() {
         return;
     }
-    if pointer.just_pressed
-        && let Some(start) = pointer.position
-    {
-        let pressed = cell_at(start).filter(|&p| game.session.sim().is_at_rest(p));
-        match (game.selected, pressed) {
-            (Some(selected), Some(pressed)) if selected.adjacent(pressed) => {
-                game.swap(selected, pressed);
-            }
-            (selected, Some(pressed)) => {
-                game.drag = Some(Drag {
-                    gem: pressed,
-                    start,
-                    deselect: selected == Some(pressed),
-                });
-                game.selected = Some(pressed);
-            }
-            (_, None) => game.selected = None,
-        }
-        return;
-    }
-    let Some(drag) = &game.drag else { return };
-    if !pointer.pressed {
-        if drag.deselect {
-            game.selected = None;
-        }
-        game.drag = None;
-    } else if let Some(position) = pointer.position {
-        let moved = position - drag.start;
-        if moved.abs().max_element() > DRAG * CELL {
-            let (row, col) = if moved.x.abs() > moved.y.abs() {
-                (0, moved.x.signum() as i32)
-            } else {
-                (moved.y.signum() as i32, 0)
-            };
-            let from = drag.gem;
-            match from.offset(row, col) {
-                Some(to) => game.swap(from, to),
-                None => game.drag = None,
-            }
-        }
+    match pointer.position {
+        Some(position) if pointer.just_pressed => game.press(position),
+        _ if !pointer.pressed => game.release(),
+        Some(position) => game.drag_to(position),
+        None => {}
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::layout::CELL;
 use bevy::{
-    asset::{embedded_asset, embedded_path},
+    asset::embedded_asset,
     core_pipeline::{
         Core2d, Core2dSystems,
         fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
@@ -63,10 +63,7 @@ impl Warp {
 
 impl FullscreenMaterial for Warp {
     fn fragment_shader() -> ShaderRef {
-        ShaderRef::Path(
-            bevy::asset::AssetPath::from_path_buf(embedded_path!("warp.wesl"))
-                .with_source("embedded"),
-        )
+        "embedded://jewels/effects/warp.wesl".into()
     }
 
     fn schedule() -> impl ScheduleLabel + Clone {

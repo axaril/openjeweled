@@ -4,11 +4,10 @@
 // Distances are in cells.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+import jewels::common::shock_radius;
 
 // Must match MAX_WAVES in warp.rs.
 const MAX_WAVES: u32 = 8u;
-// Must match SHOCK in blast.wesl.
-const SHOCK: f32 = 2.3;
 
 /// How far the ring shifts the picture, and how wide it is.
 const STRENGTH: f32 = 0.26;
@@ -54,8 +53,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let t = warp.waves[i].z;
         let r = length(p);
 
-        // The same path as the wave in blast.wesl.
-        let wave = SHOCK * (1.0 - pow(1.0 - min(t * 1.5, 1.0), 2.5));
+        let wave = shock_radius(t);
         let off = (r - wave) / WIDTH;
         let ring = STRENGTH * exp(-off * off) * (1.0 - smoothstep(0.1, 0.7, t))
             // Weak until it has left the fire, to keep the points there readable.

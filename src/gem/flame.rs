@@ -1,11 +1,12 @@
 //! The fire around a flame gem, drawn by `flame.wesl`.
 
+use crate::material::blend_premultiplied;
 use bevy::{
-    asset::{embedded_asset, embedded_path},
+    asset::embedded_asset,
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
     prelude::*,
     render::render_resource::{
-        AsBindGroup, BlendState, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
     },
     shader::ShaderRef,
     sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
@@ -37,10 +38,7 @@ pub struct FlameMaterial {
 
 impl Material2d for FlameMaterial {
     fn vertex_shader() -> ShaderRef {
-        ShaderRef::Path(
-            bevy::asset::AssetPath::from_path_buf(embedded_path!("flame.wesl"))
-                .with_source("embedded"),
-        )
+        "embedded://jewels/gem/flame.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {
@@ -57,12 +55,7 @@ impl Material2d for FlameMaterial {
         _: &MeshVertexBufferLayoutRef,
         _: Material2dKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        // Lets one quad both cover and add light.
-        if let Some(fragment) = &mut descriptor.fragment {
-            for target in fragment.targets.iter_mut().flatten() {
-                target.blend = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-            }
-        }
+        blend_premultiplied(descriptor);
         Ok(())
     }
 }

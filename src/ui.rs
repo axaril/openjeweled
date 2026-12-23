@@ -2,7 +2,7 @@
 
 use crate::{
     Frame,
-    game::{Action, Game, Mode},
+    game::{Action, Game},
     input::Pointer,
     layout::{BOARD, BOARD_SIZE, DESIGN, VIEW_CENTER, at, z},
     sim::level_for,
@@ -11,16 +11,39 @@ use bevy::prelude::*;
 
 const BOARD_MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
 
+// The middles of the buttons.
+pub const HINT: Vec2 = Vec2::new(412.0, 855.0);
+pub const MENU: Vec2 = Vec2::new(411.0, 1025.0);
+/// Just below the board, so that it covers no gems.
+pub const REPLAY: Vec2 = Vec2::new(BOARD_MIDDLE, 1106.0);
+pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
+/// The sign shown during a replay.
+const BADGE_Y: f32 = 100.0;
+/// Width and height of the hint button.
+const HINT_SIZE: f32 = 186.0;
+
+/// An area that can be clicked, in design space.
 #[derive(Component)]
 struct Button {
     action: Action,
     center: Vec2,
     half_size: Vec2,
+    /// An ellipse, not a rectangle.
     round: bool,
-    shown: Shown,
 }
 
-/// When something is on screen. Buttons only work while shown.
+impl Button {
+    fn contains(&self, p: Vec2) -> bool {
+        let offset = (p - self.center) / self.half_size;
+        if self.round {
+            offset.length() <= 1.0
+        } else {
+            offset.abs().max_element() <= 1.0
+        }
+    }
+}
+
+/// When something is on screen. Buttons need one, and only work while shown.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Shown {
     /// Always visible, but only usable while playing.
@@ -35,13 +58,13 @@ impl Shown {
         match self {
             Shown::InGame => true,
             Shown::ReplayOffered => game.replay_offered(),
-            Shown::Replaying => matches!(game.mode, Mode::Replaying(_)),
-            Shown::Menu => matches!(game.mode, Mode::Paused),
+            Shown::Replaying => game.is_replaying(),
+            Shown::Menu => game.is_paused(),
         }
     }
 
     fn usable(self, game: &Game) -> bool {
-        self.now(game) && (self != Shown::InGame || matches!(game.mode, Mode::Playing))
+        self.now(game) && (self != Shown::InGame || game.is_playing())
     }
 }
 
@@ -54,6 +77,7 @@ struct Hover {
 
 #[derive(Component)]
 struct ScoreText {
+    /// Counts up to the score.
     shown: f32,
 }
 
@@ -64,11 +88,12 @@ struct LevelText;
 #[derive(Component)]
 struct HintFill;
 
+/// The blinking sign over a replay.
 #[derive(Component)]
 struct ReplayBadge;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, (spawn_hud, spawn_menu))
+    app.add_systems(Startup, (spawn_hud, spawn_replay_controls, spawn_menu))
         .add_systems(Update, press_buttons.in_set(Frame::Buttons))
         .add_systems(
             Update,
@@ -92,13 +117,6 @@ fn text(content: &str, size: f32) -> impl Bundle {
     )
 }
 
-pub const HINT: Vec2 = Vec2::new(412.0, 855.0);
-pub const MENU: Vec2 = Vec2::new(411.0, 1025.0);
-/// Just below the board, so that it covers no gems.
-pub const REPLAY: Vec2 = Vec2::new(BOARD_MIDDLE, 1106.0);
-pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
-const HINT_SIZE: f32 = 186.0;
-
 fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
     let mut image = |path: &str, x: f32, y: f32, layer: f32| {
         commands.spawn((
@@ -121,95 +139,84 @@ fn spawn_hud(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     commands.spawn((LevelText, text("1", 38.0), at(410.0, 252.0, z::HUD + 0.5)));
 
-    let hint = assets.load("art/ui/in_game/hint_button_classic_frames/00.png");
+    // Under the lit part, which does not always cover it.
     commands.spawn((
         Sprite {
             color: Color::srgb(0.35, 0.3, 0.4),
-            ..Sprite::from_image(hint.clone())
+            ..Sprite::from_image(assets.load("art/ui/in_game/hint_button_classic_frames/00.png"))
         },
         at(HINT.x, HINT.y, z::HUD + 0.1),
     ));
     commands.spawn((
         HintFill,
-        Button {
-            action: Action::Hint,
-            center: HINT,
-            half_size: Vec2::splat(HINT_SIZE / 2.0),
-            round: true,
-            shown: Shown::InGame,
-        },
-        Hover {
-            normal: hint.clone(),
-            over: assets.load("art/ui/in_game/hint_button_classic_frames/01.png"),
-        },
-        Sprite::from_image(hint),
+        Shown::InGame,
+        round_button(Action::Hint, HINT, Vec2::splat(HINT_SIZE)),
+        picture(&assets, "in_game/hint_button_classic_frames", "00", "01"),
         at(HINT.x, HINT.y, z::HUD + 0.2),
     ));
-    let menu = assets.load("art/ui/in_game/menu_button_classic_frames/00.png");
     commands.spawn((
-        Button {
-            action: Action::OpenMenu,
-            center: MENU,
-            half_size: Vec2::splat(52.0),
-            round: true,
-            shown: Shown::InGame,
-        },
-        Hover {
-            normal: menu.clone(),
-            over: assets.load("art/ui/in_game/menu_button_classic_frames/01.png"),
-        },
-        Sprite::from_image(menu),
+        Shown::InGame,
+        round_button(Action::OpenMenu, MENU, Vec2::splat(104.0)),
+        picture(&assets, "in_game/menu_button_classic_frames", "00", "01"),
         at(MENU.x, MENU.y, z::HUD + 0.1),
     ));
+}
 
-    let replay = assets.load("art/ui/in_game/replay_button_frames/00.png");
-    let center = REPLAY;
+fn round_button(action: Action, center: Vec2, size: Vec2) -> Button {
+    Button {
+        action,
+        center,
+        half_size: size / 2.0,
+        round: true,
+    }
+}
+
+/// The picture of a button: two frames from a folder in `art/ui`.
+fn picture(assets: &AssetServer, folder: &str, normal: &str, over: &str) -> (Hover, Sprite) {
+    let load = |frame: &str| assets.load(format!("art/ui/{folder}/{frame}.png"));
+    let normal: Handle<Image> = load(normal);
+    let hover = Hover {
+        normal: normal.clone(),
+        over: load(over),
+    };
+    (hover, Sprite::from_image(normal))
+}
+
+/// The button that offers a replay, and what is shown during one.
+fn spawn_replay_controls(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         Shown::ReplayOffered,
         Sprite::from_image(assets.load("art/ui/in_game/replay_widget.png")),
-        at(center.x, center.y, z::HUD),
-        Visibility::Hidden,
+        at(REPLAY.x, REPLAY.y, z::HUD),
     ));
     commands.spawn((
         Shown::ReplayOffered,
-        Button {
-            action: Action::Replay,
-            center,
-            half_size: Vec2::new(115.0, 25.0),
-            round: true,
-            shown: Shown::ReplayOffered,
-        },
-        Hover {
-            normal: replay.clone(),
-            over: assets.load("art/ui/in_game/replay_button_frames/01.png"),
-        },
-        Sprite::from_image(replay),
-        at(center.x, center.y, z::HUD + 0.1),
-        Visibility::Hidden,
+        round_button(Action::Replay, REPLAY, Vec2::new(230.0, 50.0)),
+        picture(&assets, "in_game/replay_button_frames", "00", "01"),
+        at(REPLAY.x, REPLAY.y, z::HUD + 0.1),
     ));
+
+    // Dark strips behind the badge and the text.
     for (y, size) in [
-        (100.0, Vec2::new(380.0, 74.0)),
+        (BADGE_Y, Vec2::new(380.0, 74.0)),
         (REPLAY.y, Vec2::new(280.0, 46.0)),
     ] {
         commands.spawn((
             Shown::Replaying,
             Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.7), size),
             at(BOARD_MIDDLE, y, z::POPUPS + 1.5),
-            Visibility::Hidden,
         ));
     }
     commands.spawn((
         Shown::Replaying,
         ReplayBadge,
         Sprite::from_image(assets.load("art/ui/replay.png")),
-        at(BOARD_MIDDLE, 100.0, z::POPUPS + 2.0),
-        Visibility::Hidden,
+        at(BOARD_MIDDLE, BADGE_Y, z::POPUPS + 2.0),
     ));
     commands.spawn((
         Shown::Replaying,
         text("Click to skip", 30.0),
         at(REPLAY.x, REPLAY.y, z::POPUPS + 2.0),
-        Visibility::Hidden,
     ));
 }
 
@@ -220,23 +227,18 @@ fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
         // Large enough to dim windows of any shape.
         Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.55), DESIGN * 5.0),
         at(middle.x, middle.y, z::DIALOG),
-        Visibility::Hidden,
     ));
     commands.spawn((
         Shown::Menu,
         Sprite::from_image(assets.load("art/ui/dialog/background.png")),
         at(middle.x, middle.y, z::DIALOG + 1.0),
-        Visibility::Hidden,
     ));
     commands.spawn((
         Shown::Menu,
         text("Begilded", 34.0),
         at(middle.x, middle.y - 160.0, z::DIALOG + 2.0),
-        Visibility::Hidden,
     ));
 
-    let normal: Handle<Image> = assets.load("art/ui/dialog/button_frames/00.png");
-    let over: Handle<Image> = assets.load("art/ui/dialog/button_frames/02.png");
     let items = [
         ("Resume", Action::Resume),
         ("New Game", Action::NewGame),
@@ -247,6 +249,7 @@ fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
     for (i, (label, action)) in items.into_iter().enumerate() {
         let center = RESUME + Vec2::Y * 90.0 * i as f32;
         let size = Vec2::new(250.0, 81.0);
+        let (hover, sprite) = picture(&assets, "dialog/button_frames", "00", "02");
         commands.spawn((
             Shown::Menu,
             Button {
@@ -254,44 +257,31 @@ fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
                 center,
                 half_size: size / 2.0,
                 round: false,
-                shown: Shown::Menu,
             },
-            Hover {
-                normal: normal.clone(),
-                over: over.clone(),
-            },
+            hover,
             Sprite {
                 custom_size: Some(size),
-                ..Sprite::from_image(normal.clone())
+                ..sprite
             },
             at(center.x, center.y, z::DIALOG + 2.0),
-            Visibility::Hidden,
         ));
         commands.spawn((
             Shown::Menu,
             text(label, 32.0),
             at(center.x, center.y, z::DIALOG + 3.0),
-            Visibility::Hidden,
         ));
     }
 }
 
+/// Finds the button under the pointer, and claims the press if there is one.
 fn press_buttons(
     game: Res<Game>,
     mut pointer: ResMut<Pointer>,
-    mut buttons: Query<(&Button, &Hover, &mut Sprite)>,
+    mut buttons: Query<(&Button, &Shown, &Hover, &mut Sprite)>,
     mut actions: MessageWriter<Action>,
 ) {
-    for (button, hover, mut sprite) in &mut buttons {
-        let over = button.shown.usable(&game)
-            && pointer.position.is_some_and(|p| {
-                let offset = (p - button.center) / button.half_size;
-                if button.round {
-                    offset.length() <= 1.0
-                } else {
-                    offset.abs().max_element() <= 1.0
-                }
-            });
+    for (button, shown, hover, mut sprite) in &mut buttons {
+        let over = shown.usable(&game) && pointer.position.is_some_and(|p| button.contains(p));
         let image = if over { &hover.over } else { &hover.normal };
         if sprite.image != *image {
             sprite.image = image.clone();

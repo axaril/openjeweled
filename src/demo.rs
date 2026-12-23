@@ -8,7 +8,7 @@
 
 use crate::{
     Frame,
-    game::{Game, Mode},
+    game::Game,
     input::{Pointer, read_pointer},
     layout::cell_center,
     replay::AWESOME_POINTS,
@@ -22,7 +22,9 @@ use bevy::{
 use std::{collections::VecDeque, path::PathBuf};
 
 enum Step {
+    /// In seconds.
     Wait(f32),
+    /// Save a screenshot under this name.
     Shot(&'static str),
     Click(Vec2),
     /// Pick up a flame gem, or put it down.
@@ -46,7 +48,45 @@ struct Demo {
     /// Pointer states still to be played, one per frame.
     pointer: VecDeque<(Vec2, bool)>,
     was_pressed: bool,
+    /// Seconds until the next step.
     wait: f32,
+}
+
+impl Demo {
+    /// The next state of the pointer, if a gesture is still under way.
+    fn next_pointer(&mut self) -> Option<Pointer> {
+        let (position, pressed) = self.pointer.pop_front()?;
+        let just_pressed = pressed && !self.was_pressed;
+        self.was_pressed = pressed;
+        Some(Pointer {
+            position: Some(position),
+            just_pressed,
+            pressed,
+        })
+    }
+
+    fn click(&mut self, p: Vec2) {
+        self.pointer.extend([(p, false), (p, true), (p, false)]);
+    }
+
+    fn drag(&mut self, swap: Swap) {
+        let (from, to) = (center(swap.from), center(swap.to));
+        self.pointer.extend([
+            (from, true),
+            (from.lerp(to, 0.3), true),
+            (to, true),
+            (to, false),
+        ]);
+    }
+
+    /// Make some swap, if there is one, and come back to `step` after a moment.
+    fn play_on(&mut self, sim: &Sim, step: Step) {
+        if let Some(swap) = any_swap(sim) {
+            self.drag(swap);
+        }
+        self.wait = 0.5;
+        self.steps.push_front(step);
+    }
 }
 
 pub fn plugin(app: &mut App) {
@@ -106,19 +146,17 @@ fn basics() -> Vec<Step> {
         Shot("6-replay-offered"),
         Click(REPLAY),
         Wait(1.6),
-        Check("replay is running", |g| {
-            matches!(g.mode, Mode::Replaying(_))
-        }),
+        Check("replay is running", |g| g.is_replaying()),
         Shot("7-replaying"),
         Wait(12.0),
-        Check("replay ended", |g| matches!(g.mode, Mode::Playing)),
+        Check("replay ended", |g| g.is_playing()),
         Click(MENU),
         Wait(0.3),
         Shot("8-menu"),
-        Check("menu pauses", |g| matches!(g.mode, Mode::Paused)),
+        Check("menu pauses", |g| g.is_paused()),
         Click(RESUME),
         Wait(0.3),
-        Check("resumed", |g| matches!(g.mode, Mode::Playing)),
+        Check("resumed", |g| g.is_playing()),
     ]
 }
 
@@ -158,6 +196,12 @@ fn has_flame(game: &Game) -> bool {
     game.visible_sim().gems().any(|(_, gem)| gem.is_flame())
 }
 
+/// One of the swaps that would match right now.
+fn any_swap(sim: &Sim) -> Option<Swap> {
+    let moves = sim.available_moves();
+    moves.get(sim.tick as usize % moves.len().max(1)).copied()
+}
+
 /// A swap that causes such an event at once, found by trying them all on a copy.
 fn swap_for(sim: &Sim, wanted: fn(&Event) -> bool) -> Option<Swap> {
     sim.available_moves().into_iter().find(|&swap| {
@@ -170,6 +214,7 @@ fn center(p: Pos) -> Vec2 {
     cell_center(p.row as f32, p.col as f32)
 }
 
+/// Play the gesture under way, or else take the next step.
 fn run(
     mut commands: Commands,
     mut demo: ResMut<Demo>,
@@ -179,14 +224,9 @@ fn run(
     mut exit: MessageWriter<AppExit>,
 ) {
     let demo = &mut *demo;
-    *pointer = Pointer::default();
-    if let Some((position, pressed)) = demo.pointer.pop_front() {
-        *pointer = Pointer {
-            position: Some(position),
-            just_pressed: pressed && !demo.was_pressed,
-            pressed,
-        };
-        demo.was_pressed = pressed;
+    let next = demo.next_pointer();
+    *pointer = next.unwrap_or_default();
+    if next.is_some() {
         return;
     }
     demo.wait -= time.delta_secs();
@@ -194,49 +234,33 @@ fn run(
         return;
     }
     let sim = game.visible_sim();
-    let best = || -> Option<Swap> {
-        let moves = sim.available_moves();
-        moves.get(sim.tick as usize % moves.len().max(1)).copied()
-    };
-    let click = |p: Vec2| [(p, false), (p, true), (p, false)];
-    let drag = |swap: Swap| {
-        let (from, to) = (center(swap.from), center(swap.to));
-        [
-            (from, true),
-            (from.lerp(to, 0.3), true),
-            (to, true),
-            (to, false),
-        ]
-    };
     let Some(step) = demo.steps.pop_front() else {
         return;
     };
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
-        Step::Click(p) => demo.pointer.extend(click(p)),
+        Step::Click(p) => demo.click(p),
         Step::ClickFlame => {
-            let flame = sim.gems().find(|(_, gem)| gem.is_flame());
-            demo.pointer
-                .extend(flame.map(|(p, _)| click(center(p))).into_iter().flatten());
+            if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.is_flame()) {
+                demo.click(center(p));
+            }
         }
-        Step::ClickSwap => match best() {
+        Step::ClickSwap => match any_swap(sim) {
             Some(swap) => {
-                demo.pointer.extend(click(center(swap.from)));
-                demo.pointer.extend(click(center(swap.to)));
+                demo.click(center(swap.from));
+                demo.click(center(swap.to));
             }
             None => demo.steps.push_front(step),
         },
-        Step::DragSwap => match best() {
-            Some(swap) => demo.pointer.extend(drag(swap)),
+        Step::DragSwap => match any_swap(sim) {
+            Some(swap) => demo.drag(swap),
             None => demo.steps.push_front(step),
         },
         Step::PlayUntilReplay => {
-            if !game.replay_offered() {
-                demo.pointer.extend(best().map(drag).into_iter().flatten());
-                demo.wait = 0.5;
-                demo.steps.push_front(step);
-            } else {
+            if game.replay_offered() {
                 info!("demo: a move scored at least {AWESOME_POINTS}");
+            } else {
+                demo.play_on(sim, step);
             }
         }
         Step::PlayFor(wanted) => {
@@ -244,11 +268,9 @@ fn run(
             if !sim.is_settled() {
                 demo.steps.push_front(step);
             } else if let Some(swap) = swap_for(sim, wanted) {
-                demo.pointer.extend(drag(swap));
+                demo.drag(swap);
             } else {
-                demo.pointer.extend(best().map(drag).into_iter().flatten());
-                demo.wait = 0.5;
-                demo.steps.push_front(step);
+                demo.play_on(sim, step);
             }
         }
         Step::Shot(name) => {

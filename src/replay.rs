@@ -10,17 +10,22 @@ use std::collections::VecDeque;
 /// Points a single move, including its cascades, must score to earn a replay.
 pub const AWESOME_POINTS: u32 = 300;
 
+/// In ticks, as are the times below.
 const SECOND: u64 = TICK_HZ as u64;
 /// How far back a replay can reach. Longer chains lose their beginning.
 const HISTORY: u64 = 120 * SECOND;
+/// How much is shown before the move, and after its end.
 const LEAD_IN: u64 = SECOND / 2;
 const LEAD_OUT: u64 = SECOND / 2;
 
 /// A game in progress, along with enough history to replay its latest moves.
 pub struct Session {
     sim: Sim,
+    /// One for each second, oldest first. Never empty.
     snapshots: VecDeque<Sim>,
+    /// Accepted swaps, each with the tick it follows.
     swaps: VecDeque<(u64, Swap)>,
+    /// The tick at which each move was made.
     move_starts: VecDeque<(u64, MoveId)>,
 }
 
@@ -55,19 +60,24 @@ impl Session {
         // before any swap can be made on this tick.
         if self.sim.tick.is_multiple_of(SECOND) {
             self.snapshots.push_back(self.sim.clone());
-            let oldest = self.sim.tick.saturating_sub(HISTORY);
-            while self.snapshots.len() > 1 && self.snapshots[0].tick < oldest {
-                self.snapshots.pop_front();
-            }
-            let oldest = self.snapshots[0].tick;
-            while self.swaps.front().is_some_and(|s| s.0 < oldest) {
-                self.swaps.pop_front();
-            }
-            while self.move_starts.front().is_some_and(|s| s.0 < oldest) {
-                self.move_starts.pop_front();
-            }
+            self.forget_old();
         }
         events
+    }
+
+    /// Drop what is too old for any replay. The oldest snapshot decides which swaps are kept.
+    fn forget_old(&mut self) {
+        let oldest = self.sim.tick.saturating_sub(HISTORY);
+        while self.snapshots.len() > 1 && self.snapshots[0].tick < oldest {
+            self.snapshots.pop_front();
+        }
+        let oldest = self.snapshots[0].tick;
+        while self.swaps.front().is_some_and(|s| s.0 < oldest) {
+            self.swaps.pop_front();
+        }
+        while self.move_starts.front().is_some_and(|s| s.0 < oldest) {
+            self.move_starts.pop_front();
+        }
     }
 
     /// A replay from just before `move_id` was made until now.
@@ -101,10 +111,13 @@ impl Session {
     }
 }
 
+/// A part of a game being played again.
 #[derive(Clone)]
 pub struct Replay {
     sim: Sim,
+    /// Swaps still to be made, each with the tick it follows.
     swaps: VecDeque<(u64, Swap)>,
+    /// The tick at which to stop.
     end: u64,
 }
 
@@ -117,6 +130,7 @@ impl Replay {
         self.sim.tick >= self.end
     }
 
+    /// Make the swaps that are due, and advance by one tick.
     pub fn step(&mut self) -> Vec<Event> {
         while let Some(&(tick, swap)) = self.swaps.front()
             && tick <= self.sim.tick

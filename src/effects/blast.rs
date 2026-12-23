@@ -1,12 +1,12 @@
 //! The explosion of a flame gem, drawn by `blast.wesl`.
 
-use crate::layout::CELL;
+use crate::{layout::CELL, material::blend_premultiplied};
 use bevy::{
-    asset::{embedded_asset, embedded_path},
+    asset::embedded_asset,
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
     prelude::*,
     render::render_resource::{
-        AsBindGroup, BlendState, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+        AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
     },
     shader::ShaderRef,
     sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
@@ -27,10 +27,7 @@ pub struct BlastMaterial {}
 
 impl Material2d for BlastMaterial {
     fn vertex_shader() -> ShaderRef {
-        ShaderRef::Path(
-            bevy::asset::AssetPath::from_path_buf(embedded_path!("blast.wesl"))
-                .with_source("embedded"),
-        )
+        "embedded://jewels/effects/blast.wesl".into()
     }
 
     fn fragment_shader() -> ShaderRef {
@@ -47,12 +44,7 @@ impl Material2d for BlastMaterial {
         _: &MeshVertexBufferLayoutRef,
         _: Material2dKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        // Lets one quad both cover and add light.
-        if let Some(fragment) = &mut descriptor.fragment {
-            for target in fragment.targets.iter_mut().flatten() {
-                target.blend = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-            }
-        }
+        blend_premultiplied(descriptor);
         Ok(())
     }
 }
