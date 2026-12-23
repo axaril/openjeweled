@@ -1,6 +1,6 @@
 //! Moves, turns, sparkles and fades the effects, each by its components, until they are over.
 
-use super::blast;
+use super::burst;
 use crate::gem;
 use bevy::{
     ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, mesh::MeshTag, prelude::*,
@@ -69,24 +69,15 @@ pub struct Tumbling {
     pub phase: f32,
 }
 
-/// Changes size over its life, quickly at first, and turns.
+/// Played once over its life by a shader, `blast.wesl` or `ignite.wesl`.
 #[derive(Component)]
-pub struct Growing {
-    pub from: f32,
-    pub to: f32,
-    /// Radians per second.
-    pub turn: f32,
-}
-
-/// An explosion, which `blast.wesl` plays once over its life.
-#[derive(Component)]
-pub struct Exploding {
+pub struct Bursting {
     pub seed: u16,
 }
 
 pub fn systems() -> ScheduleConfigs<ScheduleSystem> {
     // The others go by the age that the first one sets.
-    (age, grow, tumble, burn, fade).chain()
+    (age, tumble, play, fade).chain()
 }
 
 fn age(
@@ -113,16 +104,6 @@ fn age(
     }
 }
 
-fn grow(time: Res<Time>, mut effects: Query<(&Fading, &Growing, &mut Transform)>) {
-    for (fading, growing, mut transform) in &mut effects {
-        let left = 1.0 - fading.progress();
-        let eased = 1.0 - left * left;
-        let scale = growing.from + (growing.to - growing.from) * eased;
-        transform.scale = Vec3::new(scale, scale, 1.0);
-        transform.rotate_z(growing.turn * time.delta_secs());
-    }
-}
-
 fn tumble(time: Res<Time>, mut effects: Query<(&Fading, &Tumbling, &mut Transform, &mut MeshTag)>) {
     for (fading, tumbling, mut transform, mut tag) in &mut effects {
         let angle = tumbling.speed * time.delta_secs();
@@ -134,13 +115,13 @@ fn tumble(time: Res<Time>, mut effects: Query<(&Fading, &Tumbling, &mut Transfor
     }
 }
 
-fn burn(mut effects: Query<(&Fading, &Exploding, &mut MeshTag)>) {
-    for (fading, exploding, mut tag) in &mut effects {
-        tag.set_if_neq(blast::pack(fading.progress(), exploding.seed));
+fn play(mut effects: Query<(&Fading, &Bursting, &mut MeshTag)>) {
+    for (fading, bursting, mut tag) in &mut effects {
+        tag.set_if_neq(burst::pack(fading.progress(), bursting.seed));
     }
 }
 
-/// Fades pictures and text. Shards and explosions have their alpha in the tag.
+/// Fades pictures and text. The shaders fade the rest by its tag.
 fn fade(
     mut sprites: Query<(&Fading, &mut Sprite)>,
     mut texts: Query<(&Fading, &mut TextColor)>,

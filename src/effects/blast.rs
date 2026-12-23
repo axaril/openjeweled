@@ -1,9 +1,9 @@
 //! The explosion of a flame gem, drawn by `blast.wesl`.
 
-use crate::{layout::CELL, material::blend_premultiplied};
+use crate::material::blend_premultiplied;
 use bevy::{
     asset::embedded_asset,
-    mesh::{MeshTag, MeshVertexBufferLayoutRef},
+    mesh::MeshVertexBufferLayoutRef,
     prelude::*,
     render::render_resource::{
         AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
@@ -21,7 +21,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(Material2dPlugin::<BlastMaterial>::default());
 }
 
-/// All explosions share one. What differs between them is in the tag, see [`pack`].
+/// All explosions share one. What differs between them is in the tag, see [`pack`](super::burst::pack).
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct BlastMaterial {}
 
@@ -49,26 +49,7 @@ impl Material2d for BlastMaterial {
     }
 }
 
-/// What every explosion is drawn on. 1 unit is a cell; see [`SCALE`].
+/// What every explosion is drawn on. 1 unit is a cell; see [`SCALE`](super::burst::SCALE).
 pub fn quad() -> Mesh {
     Rectangle::new(2.0 * HALF_SIZE, 2.0 * HALF_SIZE).into()
-}
-
-pub const SCALE: Vec3 = Vec3::new(CELL, CELL, 1.0);
-
-/// `progress` runs from 0 to 1. Each `seed` gives a different explosion.
-pub fn pack(progress: f32, seed: u16) -> MeshTag {
-    let progress = (progress.clamp(0.0, 1.0) * 65535.0).round() as u32;
-    MeshTag::new(progress | u32::from(seed) << 16)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn packing_keeps_progress_and_seed_apart() {
-        assert_eq!(pack(0.0, 3).value, 0x0003_0000);
-        assert_eq!(pack(2.0, 0xabcd).value, 0xabcd_ffff);
-    }
 }

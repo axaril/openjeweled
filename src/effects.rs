@@ -1,8 +1,11 @@
 //! Short-lived decoration: shards, score popups, compliments and explosions. This spawns
 //! them in answer to [`SimEvent`]s; `motion` moves them and takes them away. `blast` draws
-//! an explosion, and `warp` bends the picture around it.
+//! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
+//! gem.
 
 mod blast;
+mod burst;
+mod ignite;
 mod motion;
 mod warp;
 
@@ -14,14 +17,10 @@ use crate::{
     replay::AWESOME_POINTS,
     sim::{COLORS, Event, Explosion, Match, Pos, SpecialKind},
 };
-use bevy::{
-    asset::RenderAssetUsages,
-    prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
-    sprite::Text2dShadow,
-};
+use bevy::{prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
-use motion::{Exploding, Fading, Growing, Tumbling};
+use ignite::IgniteMaterial;
+use motion::{Bursting, Fading, Tumbling};
 use warp::Warp;
 
 /// Points a move needs for each compliment, best first.
@@ -39,19 +38,24 @@ const SHARD_SCALE: f32 = 0.3;
 /// How long an explosion lasts, in seconds.
 const BLAST_LIFE: f32 = 0.8;
 
+/// How long the making of a flame gem is shown, in seconds.
+const IGNITE_LIFE: f32 = 0.7;
+
+/// An explosion, which bends the picture.
+#[derive(Component)]
+struct Exploding;
+
 #[derive(Resource)]
 struct EffectArt {
     /// By colour.
     shards: [Vec<Shard>; COLORS],
-    flash: Handle<Image>,
-    glow_ring: Handle<Image>,
-    fire_ring: Handle<Image>,
     blast: (Handle<Mesh>, Handle<BlastMaterial>),
+    ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
     compliments: Vec<(u32, Handle<Image>)>,
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((blast::plugin, warp::plugin))
+    app.add_plugins((burst::plugin, blast::plugin, ignite::plugin, warp::plugin))
         .add_systems(Startup, load)
         .add_systems(
             Update,
@@ -59,48 +63,18 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// A soft ball of light, white in the middle and orange at the edge.
-fn flash() -> Image {
-    const SIZE: u32 = 128;
-    let middle = (SIZE - 1) as f32 / 2.0;
-    let pixels = (0..SIZE * SIZE).flat_map(|i| {
-        let offset = Vec2::new((i % SIZE) as f32, (i / SIZE) as f32) - middle;
-        let light = (1.0 - offset.length() / middle).max(0.0);
-        let byte = |x: f32| (x.min(1.0) * 255.0) as u8;
-        [
-            255,
-            byte(0.45 + light * 0.9),
-            byte(0.05 + light * light * 1.6),
-            byte(light * light * (3.0 - 2.0 * light) * 1.15),
-        ]
-    });
-    Image::new(
-        Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        pixels.collect(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-}
-
 fn load(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GemMaterial>>,
     mut blasts: ResMut<Assets<BlastMaterial>>,
+    mut ignitions: ResMut<Assets<IgniteMaterial>>,
 ) {
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
-        flash: images.add(flash()),
-        glow_ring: assets.load("art/effects/flame_gem_creation/flame_gem/large_ring.png"),
-        fire_ring: assets.load("art/effects/flame_gem_creation/flame_gem/ring_of_flame.png"),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
+        ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
         compliments: COMPLIMENTS
             .iter()
             .map(|(points, name)| {
@@ -137,7 +111,7 @@ fn spawn(
 ) {
     for SimEvent(event) in events.read() {
         match event {
-            Event::Matched(m) => show_match(&mut commands, &art, m),
+            Event::Matched(m) => show_match(&mut commands, &art, &mut counter, m),
             Event::Exploded(e) => show_explosion(&mut commands, &art, &mut counter, e),
             Event::MoveFinished { points, .. } => show_compliment(&mut commands, &art, *points),
             Event::Shuffled => announce_shuffle(&mut commands),
@@ -147,10 +121,10 @@ fn spawn(
 }
 
 /// Matched gems only shrink away, in `draw_gems`. Shards are for explosions.
-fn show_match(commands: &mut Commands, art: &EffectArt, m: &Match) {
+fn show_match(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, m: &Match) {
     let center = |p: &Pos| cell_center(p.row as f32, p.col as f32);
     if m.special == Some(SpecialKind::Flame) {
-        ignite(commands, art, center(&m.origin));
+        ignite(commands, art, counter, center(&m.origin));
     }
     let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
     show_points(
@@ -270,47 +244,36 @@ fn show_points(commands: &mut Commands, points: u32, depth: u32, middle: Vec2, c
     ));
 }
 
-/// A picture that grows in place and fades.
-fn swell(
-    commands: &mut Commands,
-    image: &Handle<Image>,
-    transform: Transform,
-    life: f32,
-    growing: Growing,
-) {
-    commands.spawn((
-        Sprite::from_image(image.clone()),
-        transform.with_scale(Vec3::new(growing.from, growing.from, 1.0)),
-        Fading::new(life),
-        growing,
-    ));
-}
-
 /// A flame gem is made.
-fn ignite(commands: &mut Commands, art: &EffectArt, center: Vec2) {
-    for (image, life, from, to, turn, lift) in [
-        (&art.flash, 0.35, 0.5, 2.0, 0.0, 0.0),
-        (&art.glow_ring, 0.45, 1.5, 0.6, 0.0, 0.1),
-        (&art.fire_ring, 0.55, 0.4, 1.2, 4.0, 0.2),
-    ] {
-        let transform = at(center.x, center.y, z::SHARDS + 1.0 + lift);
-        swell(commands, image, transform, life, Growing { from, to, turn });
-    }
+fn ignite(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, center: Vec2) {
+    // In front of the gem, which it lights up.
+    let place = at(center.x, center.y, z::SHARDS + 1.0);
+    commands.spawn(play(&art.ignite, counter, place, IGNITE_LIFE));
 }
 
 /// A flame gem goes off.
 fn explode(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, center: Vec2) {
+    // Behind the shards, which fly out of it.
+    let place = at(center.x, center.y, z::SHARDS - 1.0);
+    commands.spawn((play(&art.blast, counter, place, BLAST_LIFE), Exploding));
+}
+
+/// An effect that a shader plays once. `life` is in seconds.
+fn play<M: Material2d>(
+    (mesh, material): &(Handle<Mesh>, Handle<M>),
+    counter: &mut Counter,
+    place: Transform,
+    life: f32,
+) -> impl Bundle + use<M> {
     let seed = counter.next() as u16;
-    let (mesh, material) = &art.blast;
-    commands.spawn((
+    (
         Mesh2d(mesh.clone()),
         MeshMaterial2d(material.clone()),
-        blast::pack(0.0, seed),
-        // Behind the shards, which fly out of it.
-        at(center.x, center.y, z::SHARDS - 1.0).with_scale(blast::SCALE),
-        Fading::new(BLAST_LIFE),
-        Exploding { seed },
-    ));
+        burst::pack(0.0, seed),
+        place.with_scale(burst::SCALE),
+        Fading::new(life),
+        Bursting { seed },
+    )
 }
 
 /// Bend the picture around the explosions.
