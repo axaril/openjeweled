@@ -5,9 +5,10 @@ use crate::{
     input::Pointer,
     layout::{BOARD, CELL},
     replay::{AWESOME_POINTS, Replay, Session},
-    sim::{Event, Pos, SIZE, Sim, Swap, TICK_HZ},
+    sim::{Event, Pos, SIZE, Setup, Sim, Swap, TICK_HZ},
 };
 use bevy::prelude::*;
+use std::collections::VecDeque;
 
 const HINT_COOLDOWN: f32 = 8.0;
 const HINT_SHOWN: f32 = 4.0;
@@ -51,6 +52,10 @@ pub struct Game {
     /// Seconds until the next hint can be had.
     hint_cooldown: f32,
     offer: Option<Offer>,
+    /// Shows the buttons that prepare gems to try out.
+    pub debug: bool,
+    /// Asked for in debug mode, and done once the board is settled.
+    setups: VecDeque<Setup>,
 }
 
 /// A gem held down by the pointer.
@@ -72,6 +77,8 @@ impl Game {
             hint: None,
             hint_cooldown: 0.0,
             offer: None,
+            debug: false,
+            setups: VecDeque::new(),
         }
     }
 
@@ -153,7 +160,23 @@ impl Game {
         }
     }
 
+    /// Prepare the next thing asked for in debug mode, and point out how to use it.
+    fn prepare(&mut self) {
+        if self.session.sim().is_settled()
+            && let Some(setup) = self.setups.pop_front()
+            && let Some(swap) = self.session.prepare(setup)
+        {
+            self.selected = None;
+            self.drag = None;
+            self.hint = Some(Hint {
+                swap,
+                remaining: HINT_SHOWN,
+            });
+        }
+    }
+
     fn step_live(&mut self) -> Vec<Event> {
+        self.prepare();
         let events = self.session.step();
         self.run_timers(1.0 / TICK_HZ as f32);
         for event in &events {
@@ -249,6 +272,9 @@ pub enum Action {
     OpenMenu,
     Resume,
     NewGame,
+    ToggleDebug,
+    /// Only in debug mode.
+    Prepare(Setup),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Quit,
 }
@@ -287,6 +313,19 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
     if keys.just_pressed(KeyCode::KeyR) {
         actions.write(Action::Replay);
     }
+    // Not for players: it is left out of release builds.
+    if cfg!(debug_assertions) && keys.just_pressed(KeyCode::KeyD) {
+        actions.write(Action::ToggleDebug);
+    }
+    for (key, setup) in [
+        (KeyCode::Digit1, Setup::Flame),
+        (KeyCode::Digit2, Setup::Lightning),
+        (KeyCode::Digit3, Setup::Five),
+    ] {
+        if keys.just_pressed(key) {
+            actions.write(Action::Prepare(setup));
+        }
+    }
     if keys.just_pressed(KeyCode::Escape) {
         actions.write(match game.mode {
             Mode::Playing => Action::OpenMenu,
@@ -322,7 +361,21 @@ fn handle_actions(
                 game.mode = Mode::Paused;
             }
             Action::Resume => game.mode = Mode::Playing,
-            Action::NewGame => *game = Game::new(clock_seed()),
+            Action::NewGame => {
+                *game = Game {
+                    debug: game.debug,
+                    ..Game::new(clock_seed())
+                }
+            }
+            Action::ToggleDebug => {
+                game.debug = !game.debug;
+                game.setups.clear();
+            }
+            Action::Prepare(setup) => {
+                if game.debug && game.is_playing() {
+                    game.setups.push_back(*setup);
+                }
+            }
             Action::Quit => {
                 exit.write(AppExit::Success);
             }

@@ -87,12 +87,28 @@ pub fn match_groups(colors: &Colors) -> Vec<(usize, Vec<Pos>)> {
     groups
 }
 
-/// The special gem that a match of this shape earns.
-pub fn classify(cells: &[Pos]) -> Option<SpecialKind> {
+/// The gem that is part of both a row and a column of three or more, in an L, T or +.
+pub fn crossing(cells: &[Pos]) -> Option<Pos> {
+    let mask = mask(cells);
+    let through = |p, row, col| 1 + reach(&mask, p, row, col) + reach(&mask, p, -row, -col);
+    cells
+        .iter()
+        .copied()
+        .find(|&p| through(p, 0, 1) >= 3 && through(p, 1, 0) >= 3)
+}
+
+/// A board with only these cells, all of one colour.
+fn mask(cells: &[Pos]) -> Colors {
     let mut mask: Colors = [[None; SIZE]; SIZE];
     for p in cells {
         mask[p.row][p.col] = Some(0);
     }
+    mask
+}
+
+/// The special gem that a match of this shape earns.
+pub fn classify(cells: &[Pos]) -> Option<SpecialKind> {
+    let mask = mask(cells);
     let longest = |row, col| {
         cells
             .iter()
@@ -104,7 +120,7 @@ pub fn classify(cells: &[Pos]) -> Option<SpecialKind> {
     if across.max(down) >= 5 {
         Some(SpecialKind::Hypercube)
     } else if across.min(down) >= 3 {
-        Some(SpecialKind::Star)
+        Some(SpecialKind::Lightning)
     } else if across.max(down) == 4 {
         Some(SpecialKind::Flame)
     } else {

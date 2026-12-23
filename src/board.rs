@@ -4,8 +4,10 @@ use crate::{
     Frame,
     game::{Game, SimEvent},
     gem::{
-        self, GemMaterial,
-        flame::{self, FlameMaterial},
+        self, GemMaterial, Lights,
+        aura::{self, Aura, Edge},
+        flame::FlameMaterial,
+        lightning::LightningMaterial,
     },
     layout::{BOARD, CELL, at, cell_center, z},
     sim::{Event, Gem, GemState, Pos, SpecialKind, positions},
@@ -23,9 +25,9 @@ struct GemArt {
     looks: [(Handle<Mesh>, Handle<GemMaterial>); crate::sim::COLORS],
     /// By colour. See [`gem::corners`].
     corners: [Vec<Vec3>; crate::sim::COLORS],
-    flame_quad: Handle<Mesh>,
-    /// The flame gems, as last given to the gems' materials.
-    fires: Vec<Vec4>,
+    aura_quad: Handle<Mesh>,
+    /// The special gems, as last given to the gems' materials.
+    lights: Lights,
     /// The world height of the top of the board.
     top: f32,
     /// The [`GemView`] of each gem, by [`Gem::id`].
@@ -39,14 +41,17 @@ struct GemView {
     angle: f32,
     glow: f32,
     /// The fire, if it is a flame gem.
-    fire: Option<Fire>,
-    /// How brightly the fire shines on other gems. Rises to 1 once it is lit.
-    firelight: f32,
+    fire: Option<AuraView<FlameMaterial>>,
+    /// The sparks, if it is a lightning gem.
+    sparks: Option<AuraView<LightningMaterial>>,
+    /// How brightly a special gem shines on others. Rises to 1 once it is made.
+    shine: f32,
 }
 
-struct Fire {
+/// What surrounds a special gem on screen.
+struct AuraView<M: Aura> {
     entity: Entity,
-    material: Handle<FlameMaterial>,
+    material: Handle<M>,
     /// The colour and angle of the gem that it is shaped for.
     shape: (usize, f32),
 }
@@ -121,8 +126,8 @@ impl Pose {
                 pose.alpha = 1.0 - progress * progress;
             }
         }
-        if gem.is_flame() {
-            // Its fire reaches over its neighbours.
+        if gem.special.is_some() {
+            // Its fire or lightning reaches over its neighbours.
             pose.depth += 2.0;
         }
         pose
@@ -152,8 +157,8 @@ fn setup(
     commands.insert_resource(GemArt {
         looks: gem::build(&mut meshes, &mut materials, top),
         corners: gem::corners(),
-        flame_quad: meshes.add(flame::quad()),
-        fires: Vec::new(),
+        aura_quad: meshes.add(aura::quad()),
+        lights: Lights::default(),
         top,
         entities: HashMap::default(),
     });
@@ -197,12 +202,14 @@ fn draw_gems(
         &mut MeshMaterial2d<GemMaterial>,
     )>,
     mut fires: Query<&mut MeshMaterial2d<FlameMaterial>>,
+    mut sparks: Query<&mut MeshMaterial2d<LightningMaterial>>,
     mut fire_materials: ResMut<Assets<FlameMaterial>>,
+    mut spark_materials: ResMut<Assets<LightningMaterial>>,
     mut gem_materials: ResMut<Assets<GemMaterial>>,
 ) {
     let dt = time.delta_secs();
     let mut unused = std::mem::take(&mut art.entities);
-    let mut lights = Vec::new();
+    let mut lights = Lights::default();
     for (p, gem) in game.visible_sim().gems() {
         let mut pose = Pose::of(p, gem);
         if let Some(hint) = &game.hint
@@ -230,34 +237,46 @@ fn draw_gems(
         {
             let is_selected = game.selected == Some(p);
             view.animate(is_selected, gem::NEUTRAL_TURNS[gem.color], dt);
-            // Not only when it is created: a replay shows the same gems earlier on.
-            if gem.is_flame() {
-                view.firelight = (view.firelight + dt * 3.0).min(1.0);
-                let brightness = view.firelight * pose.alpha;
-                let middle = transform.translation.xy();
-                lights.push(gem::fire(gem.id, middle, brightness));
-                shape_fire(
-                    &mut commands,
-                    &art,
-                    &mut fire_materials,
-                    entity,
-                    gem,
-                    &mut view,
-                );
-            } else if let Some(fire) = view.fire.take() {
-                commands.entity(fire.entity).despawn();
-                view.firelight = 0.0;
+            if gem.special.is_some() {
+                view.shine = (view.shine + dt * 3.0).min(1.0);
+            } else {
+                view.shine = 0.0;
             }
+            let middle = transform.translation.xy();
+            let light = gem::light(gem.id, middle, view.shine * pose.alpha);
+            if gem.is_flame() {
+                lights.fires.push(light);
+            } else if gem.is_lightning() {
+                lights.storms.push(light);
+            }
+            // Not only when it is created: a replay shows the same gems earlier on.
+            let view = &mut *view;
+            let turned = Turned {
+                entity,
+                gem,
+                angle: view.angle,
+            };
+            turned.surround(
+                &mut commands,
+                &art,
+                &mut fire_materials,
+                &mut view.fire,
+                gem.is_flame(),
+            );
+            turned.surround(
+                &mut commands,
+                &art,
+                &mut spark_materials,
+                &mut view.sparks,
+                gem.is_lightning(),
+            );
             tag.set_if_neq(gem::pack(view.angle, pose.alpha, view.glow));
             if old_transform.translation.z != pose.depth {
                 // Bevy only looks at the depth of a 2D mesh when it is queued,
                 // which a change of material causes and a move does not.
                 old_material.set_changed();
-                if let Some(fire) = &view.fire
-                    && let Ok(mut material) = fires.get_mut(fire.entity)
-                {
-                    material.set_changed();
-                }
+                requeue(&view.fire, &mut fires);
+                requeue(&view.sparks, &mut sparks);
             }
             old_transform.set_if_neq(transform);
             // The colour changes when the board is shuffled.
@@ -271,46 +290,69 @@ fn draw_gems(
     for entity in unused.into_values() {
         commands.entity(entity).despawn();
     }
-    // The shader does the flickering, so this is only needed when a flame gem moves or fades.
-    if art.fires != lights {
+    // The shader does the flickering, so this is only needed when a special gem moves or fades.
+    if art.lights != lights {
         for (_, material) in &art.looks {
             if let Some(mut material) = gem_materials.get_mut(material) {
-                material.set_fires(&lights);
+                material.set_lights(&lights);
             }
         }
-        art.fires = lights;
+        art.lights = lights;
     }
 }
 
-/// Light the fire of a flame gem if it has none yet, and fit it to the gem as it is turned.
-/// `entity` is the one that draws the gem.
-fn shape_fire(
-    commands: &mut Commands,
-    art: &GemArt,
-    materials: &mut Assets<FlameMaterial>,
-    entity: Entity,
-    gem: &Gem,
-    view: &mut GemView,
-) {
-    let shape = (gem.color, view.angle);
-    if view.fire.as_ref().is_some_and(|fire| fire.shape == shape) {
-        return;
+/// Have Bevy look at the depth of an aura again.
+fn requeue<M: Aura>(aura: &Option<AuraView<M>>, materials: &mut Query<&mut MeshMaterial2d<M>>) {
+    if let Some(aura) = aura
+        && let Ok(mut material) = materials.get_mut(aura.entity)
+    {
+        material.set_changed();
     }
-    let edge = gem::silhouette(&art.corners[gem.color], view.angle);
-    let look = FlameMaterial::new(&edge, art.top);
-    if let Some(fire) = &mut view.fire {
-        fire.shape = shape;
-        if let Some(mut material) = materials.get_mut(&fire.material) {
-            *material = look;
+}
+
+/// A gem as it is turned, and the entity that draws it.
+struct Turned<'a> {
+    entity: Entity,
+    gem: &'a Gem,
+    angle: f32,
+}
+
+impl Turned<'_> {
+    /// Give the gem an aura if it is to have one, fitted to its edge, or else take it away.
+    fn surround<M: Aura>(
+        &self,
+        commands: &mut Commands,
+        art: &GemArt,
+        materials: &mut Assets<M>,
+        aura: &mut Option<AuraView<M>>,
+        wanted: bool,
+    ) {
+        if !wanted {
+            if let Some(aura) = aura.take() {
+                commands.entity(aura.entity).despawn();
+            }
+            return;
         }
-    } else {
-        let material = materials.add(look);
-        let fire = flame::bundle(gem.id, &art.flame_quad, material.clone());
-        view.fire = Some(Fire {
-            entity: commands.spawn((fire, ChildOf(entity))).id(),
-            material,
-            shape,
-        });
+        let shape = (self.gem.color, self.angle);
+        if aura.as_ref().is_some_and(|aura| aura.shape == shape) {
+            return;
+        }
+        let outline = gem::silhouette(&art.corners[self.gem.color], self.angle);
+        let look = M::around(Edge::new(&outline, art.top));
+        if let Some(aura) = aura {
+            aura.shape = shape;
+            if let Some(mut material) = materials.get_mut(&aura.material) {
+                *material = look;
+            }
+        } else {
+            let material = materials.add(look);
+            let bundle = aura::bundle(self.gem.id, &art.aura_quad, material.clone());
+            *aura = Some(AuraView {
+                entity: commands.spawn((bundle, ChildOf(self.entity))).id(),
+                material,
+                shape,
+            });
+        }
     }
 }
 
@@ -340,13 +382,13 @@ fn draw_markers(
     );
 }
 
-/// Only flame gems exist so far. Matches that earn another special gem are logged; when
-/// they are added, `origin` is where the gem should appear.
+/// Hypercubes do not exist yet. Matches that earn one are logged; when they are added,
+/// `origin` is where the gem should appear.
 fn log_specials(mut events: MessageReader<SimEvent>) {
     for SimEvent(event) in events.read() {
         if let Event::Matched(m) = event
             && let Some(kind) = m.special
-            && kind != SpecialKind::Flame
+            && kind == SpecialKind::Hypercube
         {
             debug!("{kind:?} earned at {:?} (gem colour {})", m.origin, m.color);
         }

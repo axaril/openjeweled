@@ -2,12 +2,15 @@
 //! them. `gem.wesl` does the turning, refraction and lighting.
 //!
 //! `cuts` lists the shapes, `looks` the colours and lamps. `solid` does the geometry, and
-//! `mesh` turns it into meshes. `flame` is the fire around a flame gem.
+//! `mesh` turns it into meshes. `flame` and `lightning` are what
+//! surrounds a special gem, and `aura` is what those two share.
 //!
 //! Space: 1 unit is half a cell, x right, y up, z towards the player.
 
+pub mod aura;
 mod cuts;
 pub mod flame;
+pub mod lightning;
 mod looks;
 mod mesh;
 mod solid;
@@ -35,12 +38,18 @@ use std::f32::consts::TAU;
 
 /// The most facets a solid can have. Must match the constant in `gem.wesl`.
 const MAX_FACETS: usize = 32;
-/// The most flame gems that give light at a time. Must match the constant in `gem.wesl`.
-pub const MAX_FIRES: usize = 16;
+/// The most gems of each special kind that give light at a time. Must match the constant in
+/// `gem.wesl`.
+const MAX_LIGHTS: usize = 16;
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "gem.wesl");
-    app.add_plugins((Material2dPlugin::<GemMaterial>::default(), flame::plugin));
+    app.add_plugins((
+        Material2dPlugin::<GemMaterial>::default(),
+        aura::plugin,
+        flame::plugin,
+        lightning::plugin,
+    ));
 }
 
 #[derive(Clone, ShaderType)]
@@ -54,8 +63,9 @@ struct GemUniform {
     /// See [`Lamp::packed`].
     behind: [Vec4; 3],
     front: [Vec4; 4],
-    /// See [`fire`].
-    fires: [Vec4; MAX_FIRES],
+    /// The flame gems and the lightning gems. See [`light`].
+    fires: [Vec4; MAX_LIGHTS],
+    storms: [Vec4; MAX_LIGHTS],
     rim_start: f32,
     rim_width: f32,
     refraction: f32,
@@ -64,11 +74,11 @@ struct GemUniform {
     facet_count: u32,
     top: f32,
     fire_count: u32,
+    storm_count: u32,
     /// WebGL wants a multiple of 16 bytes.
     padding_0: u32,
     padding_1: u32,
     padding_2: u32,
-    padding_3: u32,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -78,18 +88,34 @@ pub struct GemMaterial {
 }
 
 impl GemMaterial {
-    /// Set the flame gems that shine on gems of this colour. Any beyond [`MAX_FIRES`] give
-    /// no light.
-    pub fn set_fires(&mut self, fires: &[Vec4]) {
-        self.uniform.fire_count = fires.len().min(MAX_FIRES) as u32;
-        for (slot, fire) in self.uniform.fires.iter_mut().zip(fires) {
-            *slot = *fire;
-        }
+    /// Set the flame gems and lightning gems that shine on gems of this colour. Any beyond
+    /// [`MAX_LIGHTS`] of a kind give no light.
+    pub fn set_lights(&mut self, lights: &Lights) {
+        let uniform = &mut self.uniform;
+        uniform.fire_count = fill(&mut uniform.fires, &lights.fires);
+        uniform.storm_count = fill(&mut uniform.storms, &lights.storms);
     }
 }
 
-/// A flame gem as the shader wants it. `brightness` is 0 to 1.
-pub fn fire(gem: u32, middle: Vec2, brightness: f32) -> Vec4 {
+/// Returns how many there was room for.
+fn fill(slots: &mut [Vec4], lights: &[Vec4]) -> u32 {
+    for (slot, light) in slots.iter_mut().zip(lights) {
+        *slot = *light;
+    }
+    lights.len().min(slots.len()) as u32
+}
+
+/// The special gems on the board, each made by [`light`].
+#[derive(Default, PartialEq)]
+pub struct Lights {
+    /// Flame gems.
+    pub fires: Vec<Vec4>,
+    /// Lightning gems.
+    pub storms: Vec<Vec4>,
+}
+
+/// A special gem as the shader wants it. `brightness` is 0 to 1.
+pub fn light(gem: u32, middle: Vec2, brightness: f32) -> Vec4 {
     // The same phase as `flame.wesl` gets from the tag.
     let phase = (gem as f32 * 7.31) % TAU;
     (middle / (CELL / 2.0)).extend(brightness).extend(phase)
@@ -194,12 +220,13 @@ fn material(facets: &[Facet], look: &Look, top: f32) -> GemMaterial {
         base: look.base,
         facet_count: facets.len() as u32,
         top,
-        fires: [Vec4::ZERO; MAX_FIRES],
+        fires: [Vec4::ZERO; MAX_LIGHTS],
+        storms: [Vec4::ZERO; MAX_LIGHTS],
         fire_count: 0,
+        storm_count: 0,
         padding_0: 0,
         padding_1: 0,
         padding_2: 0,
-        padding_3: 0,
     };
     for (slot, facet) in uniform.facets.iter_mut().zip(facets) {
         *slot = facet.normal.extend(facet.distance);

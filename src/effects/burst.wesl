@@ -1,4 +1,4 @@
-// Shared by blast.wesl and ignite.wesl, which import it as `jewels::effects::burst`.
+// Shared by the effects that are played once, which import it as `jewels::effects::burst`.
 
 import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
@@ -15,6 +15,7 @@ struct Varyings {
     /// 0 to 1.
     @location(1) @interpolate(flat) progress: f32,
     @location(2) @interpolate(flat) seed: f32,
+    @location(3) world: vec2<f32>,
 }
 
 /// The vertex shader of these effects.
@@ -29,6 +30,7 @@ fn burst_vertex(vertex: Vertex) -> Varyings {
     var out: Varyings;
     out.position = mesh_functions::mesh2d_position_world_to_clip(world);
     out.local = v.position.xy;
+    out.world = world.xy;
     out.progress = f32(tag & 0xffffu) / 65535.0;
     out.seed = f32((tag >> 16u) % 97u) * 7.0;
     return out;

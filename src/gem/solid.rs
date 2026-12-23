@@ -225,7 +225,7 @@ mod tests {
                 let angle = TAU * step as f32 / 64.0;
                 let edge = silhouette(corners, angle);
                 assert!(
-                    (3..=crate::gem::flame::MAX_CORNERS).contains(&edge.len()),
+                    (3..=crate::gem::aura::MAX_CORNERS).contains(&edge.len()),
                     "{color}"
                 );
                 for &corner in corners {

@@ -21,14 +21,14 @@ impl Cause {
 
 /// The special gem a match has earned.
 ///
-/// Every match is classified and reported in [`Event::Matched`], but only flame gems are
-/// created. In the other matches all the gems clear as usual.
+/// Every match is classified and reported in [`Event::Matched`], but hypercubes are not
+/// created yet: all the gems of such a match clear as usual.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SpecialKind {
     /// Four in a line. When matched, destroys the gems around it.
     Flame,
-    /// An L, T or + shape.
-    Star,
+    /// An L, T or + shape. When matched, destroys the gems in its row and column.
+    Lightning,
     /// Five or more in a line.
     Hypercube,
 }
@@ -37,7 +37,7 @@ pub enum SpecialKind {
 pub struct Match {
     pub cells: Vec<Pos>,
     pub color: usize,
-    /// The swapped gem if there is one, otherwise the middle of the match.
+    /// The swapped gem if there is one, otherwise where its lines cross, or its middle.
     /// This is where a special gem appears.
     pub origin: Pos,
     pub special: Option<SpecialKind>,
@@ -53,13 +53,14 @@ pub struct Blasted {
     pub color: usize,
 }
 
-/// A flame gem going off.
+/// A special gem going off.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Explosion {
+    pub kind: SpecialKind,
     /// The centre, in rows. Not a whole number if the gem was falling.
     pub y: f32,
     pub col: usize,
-    /// Without the flame gem itself, or any flame gems it has set off.
+    /// Without the special gem itself, or any others it has set off.
     pub gems: Vec<Blasted>,
     pub cause: Cause,
     pub points: u32,

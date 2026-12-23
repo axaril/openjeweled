@@ -9,11 +9,12 @@ import bevy_sprite_render::mesh2d::{
     vertex_input::{Vertex, decompress_vertex},
     view_bindings::globals,
 };
-import jewels::common::{flicker, to_output};
+import jewels::bolt::{bolt, crackle, dim, electric};
+import jewels::common::{flicker, hash, to_output};
 
-// Must match MAX_FACETS and MAX_FIRES in gem.rs.
+// Must match MAX_FACETS and MAX_LIGHTS in gem.rs.
 const MAX_FACETS: u32 = 32u;
-const MAX_FIRES: u32 = 16u;
+const MAX_LIGHTS: u32 = 16u;
 // Must match CELL in layout.rs.
 const HALF_CELL: f32 = 64.0;
 // The layers of the mesh. Must match the constants in gem/mesh.rs.
@@ -36,6 +37,14 @@ const SHIMMER: f32 = 0.45;
 /// How strongly a flame gem lights the gems around it, and how far, in half cells.
 const FIRELIGHT: f32 = 1.5;
 const FIRELIGHT_REACH: f32 = 4.2;
+/// The same for a lightning gem.
+const STORMLIGHT: f32 = 0.9;
+const STORMLIGHT_REACH: f32 = 3.6;
+/// How many arcs crawl over a lightning gem at a time, how often each jumps to another place,
+/// per second, and how thick it is.
+const ARCS: i32 = 5;
+const ARC_RATE: f32 = 4.5;
+const ARC_WIDTH: f32 = 0.028;
 
 const TAU: f32 = 6.2831853;
 
@@ -54,7 +63,9 @@ struct Gem {
     front: array<vec4<f32>, 4>,
     /// The flame gems on the board: x and y in half cells, brightness, and a phase that
     /// keeps them from flickering in step.
-    fires: array<vec4<f32>, MAX_FIRES>,
+    fires: array<vec4<f32>, MAX_LIGHTS>,
+    /// The lightning gems, in the same way.
+    storms: array<vec4<f32>, MAX_LIGHTS>,
     rim_start: f32,
     rim_width: f32,
     refraction: f32,
@@ -64,10 +75,10 @@ struct Gem {
     /// World height above which nothing is drawn.
     top: f32,
     fire_count: u32,
+    storm_count: u32,
     padding_0: u32,
     padding_1: u32,
     padding_2: u32,
-    padding_3: u32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> gem: Gem;
@@ -218,6 +229,62 @@ fn own_fire(middle: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(0.0);
 }
 
+/// The brightness and phase of the gem's own lightning. The brightness is 0 if it has none.
+fn own_storm(middle: vec2<f32>) -> vec2<f32> {
+    for (var i = 0u; i < gem.storm_count; i++) {
+        if distance(gem.storms[i].xy, middle) < 0.1 {
+            return gem.storms[i].zw;
+        }
+    }
+    return vec2<f32>(0.0);
+}
+
+/// Light from the lightning gems nearby.
+fn stormlight(at: vec2<f32>, middle: vec2<f32>, near: vec3<f32>) -> f32 {
+    var light = 0.0;
+    for (var i = 0u; i < gem.storm_count; i++) {
+        let storm = gem.storms[i];
+        if distance(storm.xy, middle) < 0.1 {
+            continue;
+        }
+        let to = storm.xy - at;
+        let fade = saturate(1.0 - length(to) / STORMLIGHT_REACH);
+        let facing = saturate(dot(near, normalize(vec3<f32>(to, 0.9))));
+        light += storm.z * crackle(globals.time, storm.w) * fade * fade
+            * (0.45 * facing + 1.3 * pow(facing, 10.0));
+    }
+    return light * STORMLIGHT;
+}
+
+/// Arcs that crawl over the side of the gem that is seen, premultiplied. `p` is on the
+/// surface, after turning.
+fn arcs(p: vec3<f32>, phase: f32) -> vec4<f32> {
+    let d = normalize(p);
+    var light = vec4<f32>(0.0);
+    for (var i = 0; i < ARCS; i++) {
+        let key = i32(phase * 1000.0) + 37 * i;
+        let beat = globals.time * ARC_RATE + hash(vec2<i32>(key, 5));
+        let jump = i32(floor(beat));
+        let one = vec2<i32>(jump, key);
+        // Laid out on a sphere around the gem, so that the facets bend it.
+        let place = TAU * hash(one);
+        let off = 0.75 * sqrt(hash(one + vec2<i32>(0, 11000)));
+        let middle = normalize(vec3<f32>(off * cos(place), off * sin(place), 0.7));
+        let course = TAU * hash(one + vec2<i32>(0, 23000));
+        let along = normalize(cross(middle, vec3<f32>(cos(course), sin(course), 0.0)));
+        let aside = cross(middle, along);
+        let half_length = 0.45 + 0.4 * hash(one + vec2<i32>(0, 31000));
+        // It writhes while it lasts.
+        let shape = key + 7 * jump + 1000 * i32(floor(fract(beat) * 3.0));
+        let at = vec2<f32>(dot(d, along), dot(d, aside));
+        let arc = bolt(at, vec2<f32>(-half_length, 0.0), vec2<f32>(half_length, 0.0), 0.5, 0.0, shape);
+        let thin = 0.35 + 0.65 * (1.0 - abs(2.0 * arc.y - 1.0));
+        let strength = (1.0 - smoothstep(0.55, 1.0, fract(beat))) * step(0.0, dot(d, middle));
+        light = max(light, dim(electric(arc.x, ARC_WIDTH * thin), strength));
+    }
+    return light;
+}
+
 /// The colour of the gem itself, at a point on its surface. `p` and `normal` are before
 /// turning.
 fn shade(
@@ -252,8 +319,20 @@ fn shade(
     let warm = vec3<f32>(1.0, 0.42, 0.10);
     color += warm * (0.35 + 0.9 * color) * others.x;
 
+    let cool = vec3<f32>(0.22, 0.50, 1.0);
+    color += cool * (0.35 + 0.9 * color) * stormlight(world / HALF_CELL, middle, near);
+
     let rim = smoothstep(0.0, 1.0, (gem.rim_start - dot(normal, -ray)) / gem.rim_width);
-    return mix(color, gem.rim.rgb, rim);
+    color = mix(color, gem.rim.rgb, rim);
+
+    let storm = own_storm(middle);
+    if storm.x > 0.0 {
+        // The highlights flare up with the current.
+        color += cool * 0.12 * highlights * storm.x * crackle(globals.time, storm.y);
+        let arc = arcs(turned(p, turn), storm.y) * storm.x;
+        color = color * (1.0 - arc.a) + arc.rgb;
+    }
+    return color;
 }
 
 /// A star with four points and a bright middle. `at` runs from -1 to 1.

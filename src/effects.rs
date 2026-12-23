@@ -1,12 +1,14 @@
 //! Short-lived decoration: shards, score popups, compliments and explosions. This spawns
 //! them in answer to [`SimEvent`]s; `motion` moves them and takes them away. `blast` draws
 //! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
-//! gem.
+//! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off.
 
 mod blast;
 mod burst;
+mod charge;
 mod ignite;
 mod motion;
+mod strike;
 mod warp;
 
 use crate::{
@@ -19,8 +21,11 @@ use crate::{
 };
 use bevy::{prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
+use charge::ChargeMaterial;
 use ignite::IgniteMaterial;
 use motion::{Bursting, Fading, Tumbling};
+use std::f32::consts::FRAC_PI_2;
+use strike::StrikeMaterial;
 use warp::Warp;
 
 /// Points a move needs for each compliment, best first.
@@ -41,6 +46,12 @@ const BLAST_LIFE: f32 = 0.8;
 /// How long the making of a flame gem is shown, in seconds.
 const IGNITE_LIFE: f32 = 0.7;
 
+/// The same for a lightning gem.
+const CHARGE_LIFE: f32 = 0.7;
+
+/// How long the lightning along a row and column lasts, in seconds.
+const STRIKE_LIFE: f32 = 0.65;
+
 /// An explosion, which bends the picture.
 #[derive(Component)]
 struct Exploding;
@@ -51,16 +62,25 @@ struct EffectArt {
     shards: [Vec<Shard>; COLORS],
     blast: (Handle<Mesh>, Handle<BlastMaterial>),
     ignite: (Handle<Mesh>, Handle<IgniteMaterial>),
+    charge: (Handle<Mesh>, Handle<ChargeMaterial>),
+    strike: (Handle<Mesh>, Handle<StrikeMaterial>),
     compliments: Vec<(u32, Handle<Image>)>,
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((burst::plugin, blast::plugin, ignite::plugin, warp::plugin))
-        .add_systems(Startup, load)
-        .add_systems(
-            Update,
-            (spawn, motion::systems(), bend).chain().in_set(Frame::Draw),
-        );
+    app.add_plugins((
+        burst::plugin,
+        blast::plugin,
+        ignite::plugin,
+        charge::plugin,
+        strike::plugin,
+        warp::plugin,
+    ))
+    .add_systems(Startup, load)
+    .add_systems(
+        Update,
+        (spawn, motion::systems(), bend).chain().in_set(Frame::Draw),
+    );
 }
 
 fn load(
@@ -70,11 +90,18 @@ fn load(
     mut materials: ResMut<Assets<GemMaterial>>,
     mut blasts: ResMut<Assets<BlastMaterial>>,
     mut ignitions: ResMut<Assets<IgniteMaterial>>,
+    mut charges: ResMut<Assets<ChargeMaterial>>,
+    mut strikes: ResMut<Assets<StrikeMaterial>>,
 ) {
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
+        charge: (meshes.add(charge::quad()), charges.add(ChargeMaterial {})),
+        strike: (
+            meshes.add(strike::quad()),
+            strikes.add(StrikeMaterial::new()),
+        ),
         compliments: COMPLIMENTS
             .iter()
             .map(|(points, name)| {
@@ -123,8 +150,10 @@ fn spawn(
 /// Matched gems only shrink away, in `draw_gems`. Shards are for explosions.
 fn show_match(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, m: &Match) {
     let center = |p: &Pos| cell_center(p.row as f32, p.col as f32);
-    if m.special == Some(SpecialKind::Flame) {
-        ignite(commands, art, counter, center(&m.origin));
+    match m.special {
+        Some(SpecialKind::Flame) => ignite(commands, art, counter, center(&m.origin)),
+        Some(SpecialKind::Lightning) => charge(commands, art, counter, center(&m.origin)),
+        Some(SpecialKind::Hypercube) | None => {}
     }
     let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
     show_points(
@@ -147,7 +176,11 @@ fn show_explosion(
         scatter_shards(commands, &art.shards[gem.color], counter, from);
     }
     let center = cell_center(explosion.y, explosion.col as f32);
-    explode(commands, art, counter, center);
+    if explosion.kind == SpecialKind::Lightning {
+        strike(commands, art, counter, center);
+    } else {
+        explode(commands, art, counter, center);
+    }
     if explosion.points > 0 {
         // Lower, to keep clear of the points for the match.
         let below = center + Vec2::Y * CELL * 0.8;
@@ -256,6 +289,21 @@ fn explode(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, cent
     // Behind the shards, which fly out of it.
     let place = at(center.x, center.y, z::SHARDS - 1.0);
     commands.spawn((play(&art.blast, counter, place, BLAST_LIFE), Exploding));
+}
+
+/// A lightning gem is made.
+fn charge(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, center: Vec2) {
+    let place = at(center.x, center.y, z::SHARDS + 1.0);
+    commands.spawn(play(&art.charge, counter, place, CHARGE_LIFE));
+}
+
+/// A lightning gem goes off, along its row and its column.
+fn strike(commands: &mut Commands, art: &EffectArt, counter: &mut Counter, center: Vec2) {
+    for angle in [0.0, FRAC_PI_2] {
+        let place =
+            at(center.x, center.y, z::SHARDS - 1.0).with_rotation(Quat::from_rotation_z(angle));
+        commands.spawn(play(&art.strike, counter, place, STRIKE_LIFE));
+    }
 }
 
 /// An effect that a shader plays once. `life` is in seconds.

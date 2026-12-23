@@ -3,17 +3,17 @@
 //! Set `BEGILDED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `BEGILDED_DEMO_PART` to `basics` or `flames` to run only that part. The parts do not
+//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning` or `debug` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 
 use crate::{
     Frame,
-    game::Game,
+    game::{Action, Game},
     input::{Pointer, read_pointer},
     layout::cell_center,
     replay::AWESOME_POINTS,
     sim::{Event, Pos, Sim, SpecialKind, Swap},
-    ui::{HINT, MENU, REPLAY, RESUME},
+    ui::{DEBUG, DEBUG_SPACING, HINT, MENU, REPLAY, RESUME},
 };
 use bevy::{
     prelude::*,
@@ -27,10 +27,16 @@ enum Step {
     /// Save a screenshot under this name.
     Shot(&'static str),
     Click(Vec2),
-    /// Pick up a flame gem, or put it down.
-    ClickFlame,
+    /// Start another game, from this seed.
+    NewGame(u64),
+    /// Pick up a special gem, or put it down.
+    ClickSpecial,
     /// Click one gem, then its neighbour.
     ClickSwap,
+    /// Make the swap that the hint shows.
+    DragHint,
+    /// What a key would do.
+    Do(Action),
     DragSwap,
     /// Keep swapping until a replay is offered.
     PlayUntilReplay,
@@ -94,12 +100,17 @@ pub fn plugin(app: &mut App) {
         return;
     };
     let part = std::env::var("BEGILDED_DEMO_PART").ok();
-    let steps: VecDeque<Step> = [("basics", basics()), ("flames", flames())]
-        .into_iter()
-        .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
-        .flat_map(|(_, steps)| steps)
-        .chain([Step::Exit])
-        .collect();
+    let steps: VecDeque<Step> = [
+        ("basics", basics()),
+        ("flames", flames()),
+        ("lightning", lightning()),
+        ("debug", debug()),
+    ]
+    .into_iter()
+    .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
+    .flat_map(|(_, steps)| steps)
+    .chain([Step::Exit])
+    .collect();
     assert!(steps.len() > 1, "no such part of the demo: {part:?}");
     app.insert_resource(Game::new(7))
         .insert_resource(Demo {
@@ -181,11 +192,11 @@ fn flames() -> Vec<Step> {
         Shot("9b-flame-gem"),
         Wait(0.3),
         Shot("9b-flame-gem-later"),
-        ClickFlame,
+        ClickSpecial,
         Wait(0.25),
         Check("flame gem is selected", |g| g.selected.is_some()),
         Shot("9c-flame-gem-turning"),
-        ClickFlame,
+        ClickSpecial,
         Wait(1.0),
         PlayFor(|e| matches!(e, Event::Exploded(_))),
         Wait(0.22),
@@ -200,6 +211,96 @@ fn flames() -> Vec<Step> {
         Shot("10e-explosion"),
         Wait(2.0),
     ]
+}
+
+/// On this board a lightning gem can be made with the first swap, and matched with the next.
+const LIGHTNING_SEED: u64 = 62;
+
+fn lightning() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(LIGHTNING_SEED),
+        Wait(0.5),
+        PlayFor(|e| matches!(e, Event::Matched(m) if m.special == Some(SpecialKind::Lightning))),
+        Wait(0.25),
+        Shot("11-lightning-created"),
+        Wait(0.1),
+        Shot("11-lightning-created-b"),
+        Wait(0.1),
+        Shot("11-lightning-created-c"),
+        Wait(0.1),
+        Shot("11-lightning-created-d"),
+        Wait(0.15),
+        Shot("11-lightning-created-e"),
+        Wait(1.5),
+        Check("there is a lightning gem", has_lightning),
+        Shot("11b-lightning-gem"),
+        Wait(0.3),
+        Shot("11b-lightning-gem-later"),
+        ClickSpecial,
+        Wait(0.25),
+        Check("lightning gem is selected", |g| g.selected.is_some()),
+        Shot("11c-lightning-gem-turning"),
+        ClickSpecial,
+        Wait(1.0),
+        PlayFor(|e| matches!(e, Event::Exploded(e) if e.kind == SpecialKind::Lightning)),
+        Wait(0.2),
+        Shot("12-strike"),
+        Wait(0.05),
+        Shot("12b-strike"),
+        Wait(0.1),
+        Shot("12c-strike"),
+        Wait(0.15),
+        Shot("12d-strike"),
+        Wait(0.15),
+        Shot("12e-strike"),
+        Wait(2.0),
+        Check("lightning gem is gone", |g| !has_lightning(g)),
+    ]
+}
+
+fn debug() -> Vec<Step> {
+    use Step::*;
+    let button = |i: f32| Click(DEBUG + Vec2::Y * DEBUG_SPACING * i);
+    vec![
+        NewGame(7),
+        Wait(0.5),
+        Do(Action::ToggleDebug),
+        // Asked for while the gems still fall.
+        button(0.0),
+        Wait(2.5),
+        Check("flame gem is prepared", |g| {
+            has_flame(g) && g.hint.is_some()
+        }),
+        Shot("13-debug-flame"),
+        DragHint,
+        Wait(3.0),
+        Check("flame gem is used", |g| !has_flame(g) && g.score() > 0),
+        button(1.0),
+        Wait(0.5),
+        Check("lightning gem is prepared", |g| {
+            has_lightning(g) && g.hint.is_some()
+        }),
+        Shot("13b-debug-lightning"),
+        DragHint,
+        Wait(3.0),
+        Check("lightning gem is used", |g| !has_lightning(g)),
+        button(2.0),
+        Wait(0.5),
+        Check("five in a line is prepared", |g| g.hint.is_some()),
+        Shot("13c-debug-five"),
+        DragHint,
+        Wait(0.35),
+        Shot("13d-debug-five-matched"),
+        Wait(2.0),
+        Do(Action::ToggleDebug),
+        Wait(0.2),
+        Check("debug mode is off", |g| !g.debug),
+    ]
+}
+
+fn has_lightning(game: &Game) -> bool {
+    game.visible_sim().gems().any(|(_, gem)| gem.is_lightning())
 }
 
 fn has_flame(game: &Game) -> bool {
@@ -250,8 +351,9 @@ fn run(
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
         Step::Click(p) => demo.click(p),
-        Step::ClickFlame => {
-            if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.is_flame()) {
+        Step::NewGame(seed) => commands.insert_resource(Game::new(seed)),
+        Step::ClickSpecial => {
+            if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
                 demo.click(center(p));
             }
         }
@@ -262,6 +364,13 @@ fn run(
             }
             None => demo.steps.push_front(step),
         },
+        Step::DragHint => match &game.hint {
+            Some(hint) => demo.drag(hint.swap),
+            None => demo.steps.push_front(step),
+        },
+        Step::Do(action) => {
+            commands.write_message(action);
+        }
         Step::DragSwap => match any_swap(sim) {
             Some(swap) => demo.drag(swap),
             None => demo.steps.push_front(step),

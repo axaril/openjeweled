@@ -4,8 +4,8 @@ use crate::{
     Frame,
     game::{Action, Game},
     input::Pointer,
-    layout::{BOARD, BOARD_SIZE, DESIGN, VIEW_CENTER, at, z},
-    sim::level_for,
+    layout::{BOARD, BOARD_SIZE, DESIGN, VIEW_CENTER, at, to_design, z},
+    sim::{Setup, level_for},
 };
 use bevy::prelude::*;
 
@@ -17,6 +17,9 @@ pub const MENU: Vec2 = Vec2::new(411.0, 1025.0);
 /// Just below the board, so that it covers no gems.
 pub const REPLAY: Vec2 = Vec2::new(BOARD_MIDDLE, 1106.0);
 pub const RESUME: Vec2 = Vec2::new(VIEW_CENTER.x, VIEW_CENTER.y - 60.0);
+/// The first of the buttons of debug mode, to the right of the board. The others are below.
+pub const DEBUG: Vec2 = Vec2::new(1815.0, 420.0);
+pub const DEBUG_SPACING: f32 = 80.0;
 /// The sign shown during a replay.
 const BADGE_Y: f32 = 100.0;
 /// Width and height of the hint button.
@@ -51,6 +54,8 @@ enum Shown {
     ReplayOffered,
     Replaying,
     Menu,
+    /// In debug mode, but only usable while playing.
+    Debug,
 }
 
 impl Shown {
@@ -60,11 +65,13 @@ impl Shown {
             Shown::ReplayOffered => game.replay_offered(),
             Shown::Replaying => game.is_replaying(),
             Shown::Menu => game.is_paused(),
+            Shown::Debug => game.debug,
         }
     }
 
     fn usable(self, game: &Game) -> bool {
-        self.now(game) && (self != Shown::InGame || game.is_playing())
+        let needs_play = matches!(self, Shown::InGame | Shown::Debug);
+        self.now(game) && (!needs_play || game.is_playing())
     }
 }
 
@@ -93,14 +100,17 @@ struct HintFill;
 struct ReplayBadge;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, (spawn_hud, spawn_replay_controls, spawn_menu))
-        .add_systems(Update, press_buttons.in_set(Frame::Buttons))
-        .add_systems(
-            Update,
-            (show_and_hide, update_score, update_hint_fill, blink_badge)
-                .chain()
-                .in_set(Frame::Draw),
-        );
+    app.add_systems(
+        Startup,
+        (spawn_hud, spawn_replay_controls, spawn_menu, spawn_debug),
+    )
+    .add_systems(Update, press_buttons.in_set(Frame::Buttons))
+    .add_systems(
+        Update,
+        (show_and_hide, update_score, update_hint_fill, blink_badge)
+            .chain()
+            .in_set(Frame::Draw),
+    );
 }
 
 fn text(content: &str, size: f32) -> impl Bundle {
@@ -248,29 +258,79 @@ fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
     ];
     for (i, (label, action)) in items.into_iter().enumerate() {
         let center = RESUME + Vec2::Y * 90.0 * i as f32;
+        let place = at(center.x, center.y, z::DIALOG + 2.0);
         let size = Vec2::new(250.0, 81.0);
-        let (hover, sprite) = picture(&assets, "dialog/button_frames", "00", "02");
-        commands.spawn((
+        spawn_labelled(
+            &mut commands,
+            &assets,
             Shown::Menu,
-            Button {
-                action,
-                center,
-                half_size: size / 2.0,
-                round: false,
-            },
-            hover,
-            Sprite {
-                custom_size: Some(size),
-                ..sprite
-            },
-            at(center.x, center.y, z::DIALOG + 2.0),
-        ));
-        commands.spawn((
-            Shown::Menu,
-            text(label, 32.0),
-            at(center.x, center.y, z::DIALOG + 3.0),
-        ));
+            action,
+            label,
+            place,
+            size,
+        );
     }
+}
+
+/// What debug mode can prepare.
+fn spawn_debug(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.spawn((
+        Shown::Debug,
+        text("Debug", 30.0),
+        at(DEBUG.x, DEBUG.y - 65.0, z::HUD),
+    ));
+    let items = [
+        ("1 Flame", Setup::Flame),
+        ("2 Lightning", Setup::Lightning),
+        ("3 Five", Setup::Five),
+    ];
+    for (i, (label, setup)) in items.into_iter().enumerate() {
+        let place = at(DEBUG.x, DEBUG.y + DEBUG_SPACING * i as f32, z::HUD);
+        let size = Vec2::new(200.0, 56.0);
+        let action = Action::Prepare(setup);
+        spawn_labelled(
+            &mut commands,
+            &assets,
+            Shown::Debug,
+            action,
+            label,
+            place,
+            size,
+        );
+    }
+}
+
+/// A button with a label, which grows with the button.
+fn spawn_labelled(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    shown: Shown,
+    action: Action,
+    label: &str,
+    place: Transform,
+    size: Vec2,
+) {
+    let (hover, sprite) = picture(assets, "dialog/button_frames", "00", "02");
+    commands.spawn((
+        shown,
+        Button {
+            action,
+            center: to_design(place.translation.xy()),
+            half_size: size / 2.0,
+            round: false,
+        },
+        hover,
+        Sprite {
+            custom_size: Some(size),
+            ..sprite
+        },
+        place,
+    ));
+    commands.spawn((
+        shown,
+        text(label, size.y * 0.4),
+        place.with_translation(place.translation + Vec3::Z),
+    ));
 }
 
 /// Finds the button under the pointer, and claims the press if there is one.

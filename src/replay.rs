@@ -1,10 +1,10 @@
 //! Instant replays.
 //!
 //! The simulation is deterministic, so nothing is filmed: [`Session`] keeps a snapshot
-//! for each recent second and a log of swaps, and a [`Replay`] re-runs the simulation
+//! for each recent second and a log of inputs, and a [`Replay`] re-runs the simulation
 //! from a snapshot taken shortly before the move.
 
-use crate::sim::{Event, MoveId, Sim, Swap, TICK_HZ};
+use crate::sim::{Event, MoveId, Setup, Sim, Swap, TICK_HZ};
 use std::collections::VecDeque;
 
 /// Points a single move, including its cascades, must score to earn a replay.
@@ -18,13 +18,21 @@ const HISTORY: u64 = 120 * SECOND;
 const LEAD_IN: u64 = SECOND / 2;
 const LEAD_OUT: u64 = SECOND / 2;
 
+/// Anything done to the simulation from outside.
+#[derive(Clone, Copy)]
+enum Input {
+    Swap(Swap),
+    /// In debug mode.
+    Prepare(Setup),
+}
+
 /// A game in progress, along with enough history to replay its latest moves.
 pub struct Session {
     sim: Sim,
     /// One for each second, oldest first. Never empty.
     snapshots: VecDeque<Sim>,
-    /// Accepted swaps, each with the tick it follows.
-    swaps: VecDeque<(u64, Swap)>,
+    /// Accepted inputs, each with the tick it follows.
+    inputs: VecDeque<(u64, Input)>,
     /// The tick at which each move was made.
     move_starts: VecDeque<(u64, MoveId)>,
 }
@@ -35,7 +43,7 @@ impl Session {
         Self {
             snapshots: VecDeque::from([sim.clone()]),
             sim,
-            swaps: VecDeque::new(),
+            inputs: VecDeque::new(),
             move_starts: VecDeque::new(),
         }
     }
@@ -48,16 +56,24 @@ impl Session {
         let id = self.sim.next_move_id();
         let accepted = self.sim.swap(swap);
         if accepted {
-            self.swaps.push_back((self.sim.tick, swap));
+            self.inputs.push_back((self.sim.tick, Input::Swap(swap)));
             self.move_starts.push_back((self.sim.tick, id));
         }
         accepted
     }
 
+    /// See [`Sim::prepare`].
+    pub fn prepare(&mut self, setup: Setup) -> Option<Swap> {
+        let swap = self.sim.prepare(setup)?;
+        self.inputs
+            .push_back((self.sim.tick, Input::Prepare(setup)));
+        Some(swap)
+    }
+
     pub fn step(&mut self) -> Vec<Event> {
         let events = self.sim.step();
-        // Swaps are logged against the tick they follow, so snapshots are taken here,
-        // before any swap can be made on this tick.
+        // Inputs are logged against the tick they follow, so snapshots are taken here,
+        // before there can be any on this tick.
         if self.sim.tick.is_multiple_of(SECOND) {
             self.snapshots.push_back(self.sim.clone());
             self.forget_old();
@@ -65,15 +81,15 @@ impl Session {
         events
     }
 
-    /// Drop what is too old for any replay. The oldest snapshot decides which swaps are kept.
+    /// Drop what is too old for any replay. The oldest snapshot decides which inputs are kept.
     fn forget_old(&mut self) {
         let oldest = self.sim.tick.saturating_sub(HISTORY);
         while self.snapshots.len() > 1 && self.snapshots[0].tick < oldest {
             self.snapshots.pop_front();
         }
         let oldest = self.snapshots[0].tick;
-        while self.swaps.front().is_some_and(|s| s.0 < oldest) {
-            self.swaps.pop_front();
+        while self.inputs.front().is_some_and(|s| s.0 < oldest) {
+            self.inputs.pop_front();
         }
         while self.move_starts.front().is_some_and(|s| s.0 < oldest) {
             self.move_starts.pop_front();
@@ -95,8 +111,8 @@ impl Session {
             .unwrap_or(&self.snapshots[0]);
         let mut replay = Replay {
             sim: snapshot.clone(),
-            swaps: self
-                .swaps
+            inputs: self
+                .inputs
                 .iter()
                 .copied()
                 .filter(|(tick, _)| *tick >= snapshot.tick)
@@ -115,8 +131,8 @@ impl Session {
 #[derive(Clone)]
 pub struct Replay {
     sim: Sim,
-    /// Swaps still to be made, each with the tick it follows.
-    swaps: VecDeque<(u64, Swap)>,
+    /// Those still to come, each with the tick it follows.
+    inputs: VecDeque<(u64, Input)>,
     /// The tick at which to stop.
     end: u64,
 }
@@ -130,13 +146,20 @@ impl Replay {
         self.sim.tick >= self.end
     }
 
-    /// Make the swaps that are due, and advance by one tick.
+    /// Repeat the inputs that are due, and advance by one tick.
     pub fn step(&mut self) -> Vec<Event> {
-        while let Some(&(tick, swap)) = self.swaps.front()
+        while let Some(&(tick, input)) = self.inputs.front()
             && tick <= self.sim.tick
         {
-            self.sim.swap(swap);
-            self.swaps.pop_front();
+            match input {
+                Input::Swap(swap) => {
+                    self.sim.swap(swap);
+                }
+                Input::Prepare(setup) => {
+                    self.sim.prepare(setup);
+                }
+            }
+            self.inputs.pop_front();
         }
         self.sim.step()
     }
@@ -180,6 +203,27 @@ mod tests {
             });
         }
         assert!(checked > 100);
+    }
+
+    #[test]
+    fn replays_include_debug_setups() {
+        for setup in [Setup::Flame, Setup::Lightning, Setup::Five] {
+            let mut session = Session::new(3);
+            while !session.sim().is_settled() {
+                session.step();
+            }
+            let move_id = session.sim().next_move_id();
+            let swap = session.prepare(setup).unwrap();
+            assert!(session.swap(swap));
+            for _ in 0..200 {
+                session.step();
+            }
+            let mut replay = session.replay_of(move_id);
+            while replay.sim().tick < session.sim().tick {
+                replay.step();
+            }
+            assert_eq!(replay.sim(), session.sim());
+        }
     }
 
     /// Not a check of correctness: prints how often moves earn a replay, for tuning.

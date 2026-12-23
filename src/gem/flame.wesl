@@ -3,52 +3,17 @@
 //
 // Space: as in gem.wesl, 1 unit is half a cell.
 
-import bevy_sprite_render::mesh2d::{
-    functions as mesh_functions,
-    vertex_input::{Vertex, decompress_vertex},
-    view_bindings::globals,
-};
+import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
 import jewels::common::{flicker, noise, to_output};
-
-// Must match MAX_CORNERS in flame.rs.
-const MAX_CORNERS: u32 = 24u;
+import jewels::gem::aura::{Varyings, aura_vertex, edge, from_gem};
 
 /// How far the flames reach from the gem, at the sides and at the top.
 const REACH: f32 = 0.13;
 const REACH_UP: f32 = 0.34;
 
-struct Flame {
-    /// The gem's silhouette, anticlockwise.
-    corners: array<vec4<f32>, MAX_CORNERS>,
-    corner_count: u32,
-    /// World height above which nothing is drawn.
-    top: f32,
-    padding: vec2<f32>,
-}
-
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> flame: Flame;
-
-struct Varyings {
-    @builtin(position) position: vec4<f32>,
-    @location(0) local: vec2<f32>,
-    @location(1) @interpolate(flat) seed: f32,
-    @location(2) world_y: f32,
-}
-
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    let v = decompress_vertex(vertex, vertex.instance_index);
-    let world = mesh_functions::mesh2d_position_local_to_world(
-        mesh_functions::get_world_from_local(vertex.instance_index),
-        vec4<f32>(v.position, 1.0),
-    );
-    var out: Varyings;
-    out.position = mesh_functions::mesh2d_position_world_to_clip(world);
-    out.local = v.position.xy;
-    // Keeps neighbouring flames from moving in step. The same phase as `fire` in gem.rs.
-    out.seed = f32(mesh_functions::get_tag(vertex.instance_index)) * 7.31;
-    out.world_y = world.y;
-    return out;
+    return aura_vertex(vertex);
 }
 
 /// Noise that rises, the finer parts faster.
@@ -56,25 +21,6 @@ fn turbulence(p: vec2<f32>, time: f32) -> f32 {
     return 0.55 * noise(p * vec2<f32>(3.2, 1.9) - vec2<f32>(0.0, 3.4 * time))
         + 0.30 * noise(p * vec2<f32>(6.5, 3.8) - vec2<f32>(3.0, 7.5 * time))
         + 0.15 * noise(p * vec2<f32>(13.0, 8.0) - vec2<f32>(7.0, 14.0 * time));
-}
-
-/// The way from the nearest point of the gem to `p`. Zero inside the gem.
-fn from_gem(p: vec2<f32>) -> vec2<f32> {
-    var nearest = vec2<f32>(100.0);
-    var inside = true;
-    for (var i = 0u; i < flame.corner_count; i++) {
-        let a = flame.corners[i].xy;
-        let side = flame.corners[(i + 1u) % flame.corner_count].xy - a;
-        let to = p - a;
-        if side.x * to.y - side.y * to.x < 0.0 {
-            inside = false;
-        }
-        let away = to - side * saturate(dot(to, side) / dot(side, side));
-        if dot(away, away) < dot(nearest, nearest) {
-            nearest = away;
-        }
-    }
-    return select(nearest, vec2<f32>(0.0), inside);
 }
 
 /// The colour of the flames, from the tips to the hottest part.
@@ -85,23 +31,25 @@ fn fire(heat: f32) -> vec3<f32> {
 
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
-    if in.world_y > flame.top {
+    if in.world_y > edge.top {
         discard;
     }
     let p = in.local;
     let time = globals.time;
+    // Keeps neighbouring flames from moving in step. The same phase as `light` in gem.rs.
+    let seed = f32(in.gem) * 7.31;
     let away = from_gem(p);
     let distance = length(away);
     let up = max(away.y / max(distance, 0.001), 0.0);
 
-    let rough = turbulence(p * 1.3 + vec2<f32>(in.seed % 97.0, 0.0), time * 0.7);
+    let rough = turbulence(p * 1.3 + vec2<f32>(seed % 97.0, 0.0), time * 0.7);
     let reach = mix(REACH, REACH_UP, up * up);
     // 1 at the gem, 0 where the longest flames end.
     let left = 1.0 - distance / reach;
     let heat = left + (rough - 0.64) * 1.3;
     let body = smoothstep(0.0, 0.35, heat) * smoothstep(0.0, 0.25, left);
 
-    let glow = 0.40 * flicker(time, in.seed) * exp(-distance * 9.0) * (1.0 - smoothstep(0.25, 0.42, distance));
+    let glow = 0.40 * flicker(time, seed) * exp(-distance * 9.0) * (1.0 - smoothstep(0.25, 0.42, distance));
 
     // Premultiplied: the glow adds light, and the flames mostly cover what is behind them.
     var color = vec4<f32>(

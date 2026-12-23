@@ -5,19 +5,21 @@
 //! two gems to be at rest.
 //!
 //! Everything that affects the outcome (including the RNG) lives in [`Sim`], so a clone
-//! of it plus the swaps that followed reproduces the same game. Replays rely on this.
+//! of it plus the swaps (and debug setups) that followed reproduces the same game. Replays rely on this.
 
 mod event;
 mod grid;
 mod matching;
 mod rng;
+mod setup;
 #[cfg(test)]
 mod tests;
 
 pub use event::*;
 pub use grid::*;
+pub use setup::Setup;
 
-use matching::{Colors, classify, makes_match, match_groups, moves_in};
+use matching::{Colors, classify, crossing, makes_match, match_groups, moves_in};
 use rng::Rng;
 
 /// Rows and columns of the board.
@@ -31,9 +33,9 @@ const DT: f32 = 1.0 / TICK_HZ as f32;
 const SWAP_TICKS: u32 = 24;
 /// How long a gem takes to vanish. Until then it holds up the gems above it.
 const CLEAR_TICKS: u32 = 30;
-/// How long a flame gem caught in an explosion waits before it goes off too.
+/// How long a special gem caught in an explosion waits before it goes off too.
 const FUSE_TICKS: u32 = 14;
-/// How far an explosion reaches from its centre, in cells: 3 x 3.
+/// How far the explosion of a flame gem reaches from its centre, in cells: 3 x 3.
 const BLAST_REACH: f32 = 1.5;
 /// Points for each gem an explosion destroys, multiplied by the position in the chain.
 const BLAST_POINTS: u32 = 20;
@@ -69,7 +71,7 @@ pub struct Gem {
     /// Falling speed in rows per second.
     vy: f32,
     pub state: GemState,
-    /// Only [`SpecialKind::Flame`] is ever created so far.
+    /// Never a [`SpecialKind::Hypercube`] so far.
     pub special: Option<SpecialKind>,
     /// Burns down while the gem is free, so a gem hit in mid-swap finishes the swap first.
     fuse: Option<Fuse>,
@@ -84,6 +86,10 @@ impl Gem {
 
     pub fn is_flame(&self) -> bool {
         self.special == Some(SpecialKind::Flame)
+    }
+
+    pub fn is_lightning(&self) -> bool {
+        self.special == Some(SpecialKind::Lightning)
     }
 
     /// Whether the gem is being destroyed, or is about to be.
@@ -105,6 +111,14 @@ impl Gem {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Fuse {
     ticks: u32,
+    cause: Cause,
+}
+
+/// A special gem that is to go off on this tick. The gem itself may already have been made
+/// anew as another kind.
+struct Detonation {
+    at: Pos,
+    kind: SpecialKind,
     cause: Cause,
 }
 
@@ -496,11 +510,11 @@ impl Sim {
         }
     }
 
-    /// Clear the matches among the gems at rest, and set off the flame gems that were hit.
+    /// Clear the matches among the gems at rest, and set off the special gems that were hit.
     /// `swapped` are the cells whose swap completed on this tick.
     fn find_matches(&mut self, swapped: &[Pos], events: &mut Vec<Event>) {
         let mut going_off = self.burn_fuses();
-        // Flame gems created on this tick, which are safe from its explosions.
+        // Special gems created on this tick, which are safe from its explosions.
         let mut created = Vec::new();
         for (color, cells) in match_groups(&self.colors_at_rest()) {
             // Matches only form when a gem comes to rest, and those always carry a cause,
@@ -508,18 +522,18 @@ impl Sim {
             let Some(cause) = self.strongest_cause(&cells) else {
                 continue;
             };
-            let flames = cells
-                .iter()
-                .filter(|&&p| self.gem(p).is_some_and(Gem::is_flame));
-            going_off.extend(flames.map(|&p| (p, cause)));
+            going_off.extend(cells.iter().filter_map(|&at| {
+                let kind = self.gem(at)?.special?;
+                Some(Detonation { at, kind, cause })
+            }));
             let matched = self.clear_match(color, cells, cause, swapped);
-            if matched.special == Some(SpecialKind::Flame) {
+            if matched.special.is_some_and(SpecialKind::is_created) {
                 created.push(matched.origin);
             }
             events.push(Event::Matched(matched));
         }
-        for (p, cause) in going_off {
-            let explosion = self.explode(p, cause, &created);
+        for detonation in going_off {
+            let explosion = self.explode(detonation, &created);
             events.push(Event::Exploded(explosion));
         }
         self.release_resting_gems();
@@ -532,7 +546,7 @@ impl Sim {
             .fold(None, |best, cause| Cause::strongest(best, Some(cause)))
     }
 
-    /// Score a match and start clearing its gems, except one that becomes a flame gem.
+    /// Score a match and start clearing its gems, except one that becomes a special gem.
     fn clear_match(
         &mut self,
         color: usize,
@@ -546,11 +560,12 @@ impl Sim {
             .iter()
             .copied()
             .find(|p| swapped.contains(p))
+            .or_else(|| crossing(&cells))
             .unwrap_or(cells[cells.len() / 2]);
         for &p in &cells {
             let Some(gem) = self.gem_mut(p) else { continue };
-            if p == origin && special == Some(SpecialKind::Flame) {
-                // If it was a flame gem already, it goes off and is made anew.
+            if p == origin && special.is_some_and(SpecialKind::is_created) {
+                // If it was a special gem already, it goes off and is made anew.
                 gem.special = special;
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
@@ -586,8 +601,8 @@ impl Sim {
         }
     }
 
-    /// Clear the gems whose fuse has run out. Returns the flame gems among them.
-    fn burn_fuses(&mut self) -> Vec<(Pos, Cause)> {
+    /// Clear the gems whose fuse has run out. Returns the special gems among them.
+    fn burn_fuses(&mut self) -> Vec<Detonation> {
         let mut going_off = Vec::new();
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
@@ -601,37 +616,47 @@ impl Sim {
                 let cause = fuse.cause;
                 gem.fuse = None;
                 gem.state = GemState::Clearing { ticks: 0, cause };
-                if gem.is_flame() {
-                    going_off.push((p, cause));
+                if let Some(kind) = gem.special {
+                    going_off.push(Detonation { at: p, kind, cause });
                 }
             }
         }
         going_off
     }
 
-    /// Destroy the gems around `center`, except those in `spared`. They are hit where they
-    /// are drawn, so a gem falling past is caught, and one that has yet to arrive is not.
-    fn explode(&mut self, center: Pos, cause: Cause, spared: &[Pos]) -> Explosion {
+    /// Destroy the gems within reach of a special gem, except those in `spared`. They are hit
+    /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
+    /// is not.
+    fn explode(&mut self, detonation: Detonation, spared: &[Pos]) -> Explosion {
+        let Detonation {
+            at: center,
+            kind,
+            cause,
+        } = detonation;
         let y = self.gem(center).map_or(center.row as f32, |gem| gem.y);
         let mut gems = Vec::new();
         let mut hits = 0;
         for p in positions() {
-            if p == center || p.col.abs_diff(center.col) > 1 || spared.contains(&p) {
+            if p == center || spared.contains(&p) {
                 continue;
             }
             let Some(gem) = self.gem_mut(p) else { continue };
             // Gems above the top edge are out of sight, and out of reach.
-            if gem.is_doomed() || gem.y < -0.5 || (gem.y - y).abs() >= BLAST_REACH {
+            if gem.is_doomed()
+                || gem.y < -0.5
+                || !kind.reaches(gem.y - y, p.col.abs_diff(center.col))
+            {
                 continue;
             }
             hits += 1;
-            if gem.is_flame() || gem.state != GemState::Free {
-                let ticks = if gem.is_flame() { FUSE_TICKS } else { 0 };
+            let is_special = gem.special.is_some();
+            if is_special || gem.state != GemState::Free {
+                let ticks = if is_special { FUSE_TICKS } else { 0 };
                 gem.fuse = Some(Fuse { ticks, cause });
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
-            if !gem.is_flame() {
+            if !is_special {
                 gems.push(Blasted {
                     y: gem.y,
                     col: p.col,
@@ -642,6 +667,7 @@ impl Sim {
         let points = BLAST_POINTS * hits * (cause.depth + 1);
         self.award(points, cause);
         Explosion {
+            kind,
             y,
             col: center.col,
             gems,
@@ -686,6 +712,24 @@ impl Sim {
             }
         }
         events.push(Event::Shuffled);
+    }
+}
+
+impl SpecialKind {
+    /// Whether a match that earns this gem leaves one behind.
+    fn is_created(self) -> bool {
+        self != Self::Hypercube
+    }
+
+    /// Whether this gem, going off, destroys one that is `down` rows below it (above if
+    /// negative) and `across` columns to the side.
+    fn reaches(self, down: f32, across: usize) -> bool {
+        match self {
+            Self::Flame => across <= 1 && down.abs() < BLAST_REACH,
+            // Of a column of gems falling past, exactly one is level with it.
+            Self::Lightning => across == 0 || (-0.5..0.5).contains(&down),
+            Self::Hypercube => false,
+        }
     }
 }
 

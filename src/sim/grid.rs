@@ -26,7 +26,8 @@ impl Pos {
     }
 }
 
-/// A swap of two adjacent gems. The only input the simulation takes.
+/// A swap of two adjacent gems. The only input the simulation takes, but for
+/// [`Setup`](super::Setup) in debug mode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Swap {
     /// The gem the player picked up.

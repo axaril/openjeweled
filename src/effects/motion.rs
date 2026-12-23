@@ -69,7 +69,7 @@ pub struct Tumbling {
     pub phase: f32,
 }
 
-/// Played once over its life by a shader, `blast.wesl` or `ignite.wesl`.
+/// Played once over its life by a shader. See `burst`.
 #[derive(Component)]
 pub struct Bursting {
     pub seed: u16,

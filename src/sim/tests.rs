@@ -1,5 +1,5 @@
 use super::{
-    matching::{Colors, classify, match_groups},
+    matching::{Colors, classify, crossing, match_groups},
     *,
 };
 
@@ -121,7 +121,11 @@ fn explosions(events: &[Event]) -> Vec<&Explosion> {
 }
 
 fn make_flame(sim: &mut Sim, row: usize, col: usize) {
-    sim.gem_mut(Pos::new(row, col)).unwrap().special = Some(SpecialKind::Flame);
+    make_special(sim, row, col, SpecialKind::Flame);
+}
+
+fn make_special(sim: &mut Sim, row: usize, col: usize, kind: SpecialKind) {
+    sim.gem_mut(Pos::new(row, col)).unwrap().special = Some(kind);
 }
 
 /// Step until something explodes.
@@ -207,6 +211,130 @@ fn a_flame_gem_in_a_match_of_four_explodes_and_leaves_a_new_one() {
     }
 }
 
+/// Swapping (4,2) with (5,2) makes a T of 0s: three across, and two more below the middle.
+const TEE: [&str; SIZE] = [
+    "12345612", "34561234", "56123456", "12345612", "34061234", "50103456", "12045612", "34061234",
+];
+
+#[test]
+fn a_t_leaves_a_lightning_gem_where_the_lines_cross() {
+    let mut sim = board(TEE);
+    let id = sim.gem(Pos::new(4, 2)).unwrap().id;
+    assert!(sim.swap(swap((4, 2), (5, 2))));
+    for _ in 0..SWAP_TICKS + CLEAR_TICKS / 2 {
+        sim.step();
+    }
+    let gem = sim.gem(Pos::new(5, 2)).unwrap();
+    assert_eq!((gem.id, gem.color), (id, 0));
+    assert!(gem.is_lightning() && gem.state == GemState::Free);
+    assert!(
+        [(5, 1), (5, 3), (6, 2), (7, 2)]
+            .iter()
+            .all(|&(row, col)| is_clearing(&sim, row, col))
+    );
+    assert_eq!(sim.score, 250);
+    settle(&mut sim);
+}
+
+#[test]
+fn a_matched_lightning_gem_destroys_its_row_and_column() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 6, 2, SpecialKind::Lightning);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    let events = step_to_explosion(&mut sim);
+    let strike = explosions(&events)[0];
+    assert_eq!(
+        (strike.kind, strike.y, strike.col),
+        (SpecialKind::Lightning, 7.0, 2)
+    );
+    for p in positions() {
+        let hit = p.row == 7 || p.col == 2;
+        assert_eq!(is_clearing(&sim, p.row, p.col), hit, "{p:?}");
+    }
+    // The match took three of the fifteen.
+    assert_eq!((strike.gems.len(), strike.points), (12, 240));
+    assert_eq!(sim.score, 50 + 240);
+    settle(&mut sim);
+    assert_eq!(sim.gems().count(), SIZE * SIZE);
+}
+
+#[test]
+fn special_gems_of_different_kinds_set_each_other_off() {
+    use SpecialKind::{Flame, Lightning};
+    // The second is within reach of the first either way.
+    for (first, second) in [(Lightning, Flame), (Flame, Lightning)] {
+        let mut sim = board(PLAIN);
+        make_special(&mut sim, 6, 2, first);
+        make_special(&mut sim, 7, 3, second);
+        assert!(sim.swap(swap((6, 2), (7, 2))));
+        let events = step_to_explosion(&mut sim);
+        assert_eq!(explosions(&events)[0].kind, first);
+        assert!(!is_clearing(&sim, 7, 3));
+        let events = step_to_explosion(&mut sim);
+        assert_eq!(explosions(&events)[0].kind, second);
+        assert_eq!(explosions(&events)[0].col, 3);
+        assert!(is_clearing(&sim, 7, 3));
+        settle(&mut sim);
+    }
+}
+
+#[test]
+fn a_lightning_gem_in_a_match_of_four_goes_off_as_itself_and_becomes_a_flame_gem() {
+    let mut sim = board(FOUR);
+    make_special(&mut sim, 5, 2, SpecialKind::Lightning);
+    assert!(sim.swap(swap((5, 2), (6, 2))));
+    let events = step_to_explosion(&mut sim);
+    assert_eq!(explosions(&events)[0].kind, SpecialKind::Lightning);
+    assert!(sim.gem(Pos::new(6, 2)).unwrap().is_flame());
+    assert!(is_clearing(&sim, 6, 7) && is_clearing(&sim, 0, 2));
+}
+
+#[test]
+fn prepared_setups_take_one_swap_to_use() {
+    for seed in 0..30 {
+        let mut sim = Sim::new(seed);
+        assert_eq!(sim.prepare(Setup::Flame), None, "still falling");
+        settle(&mut sim);
+        let setups = [Setup::Flame, Setup::Lightning, Setup::Five];
+        let swaps = setups.map(|setup| sim.prepare(setup).unwrap());
+        assert!(sim.is_settled());
+        assert!(match_groups(&sim.colors_at_rest()).is_empty());
+        // None has spoilt another.
+        for (setup, swap) in setups.into_iter().zip(swaps) {
+            let mut sim = sim.clone();
+            assert!(sim.swap(swap));
+            let mut events = Vec::new();
+            for _ in 0..SWAP_TICKS {
+                events.extend(sim.step());
+            }
+            let matched = matches(&events)[0];
+            let kinds: Vec<_> = explosions(&events).iter().map(|e| e.kind).collect();
+            match setup {
+                Setup::Flame => assert_eq!(kinds, [SpecialKind::Flame]),
+                Setup::Lightning => assert_eq!(kinds, [SpecialKind::Lightning]),
+                Setup::Five => assert_eq!(matched.special, Some(SpecialKind::Hypercube)),
+            }
+            settle(&mut sim);
+        }
+    }
+}
+
+#[test]
+fn finds_where_the_lines_of_a_match_cross() {
+    let at = |list: &[(usize, usize)]| {
+        let list: Vec<Pos> = list.iter().map(|&(r, c)| Pos::new(r, c)).collect();
+        crossing(&list).map(|p| (p.row, p.col))
+    };
+    // An L, a T and a +.
+    let l = [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2)];
+    let t = [(0, 0), (0, 1), (0, 2), (1, 1), (2, 1)];
+    let plus = [(0, 1), (1, 0), (1, 1), (1, 2), (2, 1)];
+    assert_eq!(at(&l), Some((2, 0)));
+    assert_eq!(at(&t), Some((0, 1)));
+    assert_eq!(at(&plus), Some((1, 1)));
+    assert_eq!(at(&[(0, 0), (0, 1), (0, 2)]), None);
+}
+
 #[test]
 fn a_gem_hit_in_mid_swap_is_destroyed_when_the_swap_ends() {
     let mut sim = board(PLAIN);
@@ -241,7 +369,7 @@ fn classifies_special_matches() {
     );
     assert_eq!(
         cells(&[(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)]),
-        Some(SpecialKind::Star)
+        Some(SpecialKind::Lightning)
     );
     assert_eq!(
         cells(&[(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]),
@@ -272,6 +400,7 @@ fn levels() {
 /// Swap constantly, including mid-cascade, and check the board stays coherent.
 #[test]
 fn frantic_play_keeps_the_board_intact() {
+    let mut struck = 0;
     for seed in 0..10 {
         let mut sim = Sim::new(seed);
         let mut rng = Rng::new(seed);
@@ -289,7 +418,10 @@ fn frantic_play_keeps_the_board_intact() {
                 }
             }
             for event in sim.step() {
-                exploded += u32::from(matches!(event, Event::Exploded(_)));
+                if let Event::Exploded(e) = &event {
+                    exploded += u32::from(e.kind == SpecialKind::Flame);
+                    struck += u32::from(e.kind == SpecialKind::Lightning);
+                }
                 if let Event::MoveFinished { points: p, .. } = event {
                     finished += 1;
                     points += p;
@@ -316,4 +448,5 @@ fn frantic_play_keeps_the_board_intact() {
         assert!(finished == started && sim.active.is_empty());
         assert_eq!(points, sim.score, "every point belongs to a move");
     }
+    assert!(struck > 10);
 }

@@ -1,4 +1,5 @@
-//! What the materials and their shaders have in common. `common.wesl` is the shader side.
+//! What the materials and their shaders have in common. `common.wesl` is the shader side,
+//! and `bolt.wesl` draws lightning for several of them.
 
 use bevy::{
     prelude::*,
@@ -8,6 +9,7 @@ use bevy::{
 
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "common.wesl");
+    load_shader_library!(app, "bolt.wesl");
 }
 
 /// Blend colours that are premultiplied by their alpha, which lets one quad both cover what
