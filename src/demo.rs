@@ -13,6 +13,7 @@ use crate::{
     layout::cell_center,
     replay::AWESOME_POINTS,
     sim::{Event, Pos, Sim, SpecialKind, Swap},
+    sound::Muted,
     ui::{DEBUG, DEBUG_SPACING, HINT, MENU, REPLAY, RESUME},
 };
 use bevy::{
@@ -117,6 +118,8 @@ pub fn plugin(app: &mut App) {
     .collect();
     assert!(steps.len() > 1, "no such part of the demo: {part:?}");
     app.insert_resource(Game::new(7))
+        // Sounds still play, but nobody has to hear them.
+        .insert_resource(Muted(true))
         .insert_resource(Demo {
             folder: folder.into(),
             steps,

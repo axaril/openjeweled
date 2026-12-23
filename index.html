@@ -5,6 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
     <title>Begilded</title>
     <link data-trunk rel="rust" data-cargo-profile-release="wasm-release" data-wasm-opt="0" />
+    <script>
+      // Browsers keep audio suspended until the first click, touch or key, so resume it then.
+      (() => {
+        const Original = window.AudioContext;
+        if (!Original) return;
+        const contexts = [];
+        window.AudioContext = class extends Original {
+          constructor(...args) {
+            super(...args);
+            contexts.push(this);
+          }
+        };
+        const resume = () => {
+          for (const context of contexts) {
+            if (context.state !== "running") context.resume();
+          }
+        };
+        for (const event of ["pointerdown", "pointerup", "touchend", "keydown"]) {
+          window.addEventListener(event, resume, { capture: true });
+        }
+      })();
+    </script>
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       canvas { display: block; touch-action: none; outline: none; }

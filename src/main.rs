@@ -17,6 +17,7 @@ mod marker;
 mod material;
 mod replay;
 mod sim;
+mod sound;
 mod ui;
 
 use bevy::{asset::AssetMetaCheck, prelude::*};
@@ -68,6 +69,7 @@ fn main() {
         marker::plugin,
         frame::plugin,
         effects::plugin,
+        sound::plugin,
         ui::plugin,
     ));
     #[cfg(not(target_arch = "wasm32"))]
