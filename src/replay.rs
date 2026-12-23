@@ -207,7 +207,13 @@ mod tests {
 
     #[test]
     fn replays_include_debug_setups() {
-        for setup in [Setup::Flame, Setup::Lightning, Setup::Five] {
+        for setup in [
+            Setup::Flame,
+            Setup::Lightning,
+            Setup::Five,
+            Setup::Waiting,
+            Setup::Multi,
+        ] {
             let mut session = Session::new(3);
             while !session.sim().is_settled() {
                 session.step();

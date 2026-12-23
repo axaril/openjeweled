@@ -169,7 +169,12 @@ impl Game {
             && let Some(swap) = self.session.prepare(setup)
         {
             self.drop_gestures();
-            self.point_out(swap);
+            if setup == Setup::Waiting {
+                // There is no time to do it by hand.
+                self.session.swap(swap);
+            } else {
+                self.point_out(swap);
+            }
         }
     }
 
@@ -332,6 +337,8 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
         (KeyCode::Digit1, Setup::Flame),
         (KeyCode::Digit2, Setup::Lightning),
         (KeyCode::Digit3, Setup::Five),
+        (KeyCode::Digit4, Setup::Waiting),
+        (KeyCode::Digit5, Setup::Multi),
     ] {
         if keys.just_pressed(key) {
             actions.write(Action::Prepare(setup));

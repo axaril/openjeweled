@@ -17,6 +17,7 @@ mod rng;
 mod setup;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 pub use event::*;
 pub use explosions::{STRIKE_DELAY, STRIKE_SPREAD, strike_reach};
@@ -52,6 +53,10 @@ pub struct Sim {
     active: Vec<ActiveMove>,
     /// Ticks until gems may start to fall again, after a lightning gem has gone off.
     hold: u32,
+    /// The cells whose swap completed on this tick, or whose match has been waiting since.
+    swapped: Vec<Pos>,
+    /// The cells of the matches that wait for more gems to land. See `waiting.rs`.
+    waiting: Vec<Pos>,
     pub tick: u64,
     pub score: u32,
 }
@@ -65,6 +70,8 @@ impl Sim {
             next_move: 0,
             active: Vec::new(),
             hold: 0,
+            swapped: Vec::new(),
+            waiting: Vec::new(),
             tick: 0,
             score: 0,
         };
@@ -140,7 +147,10 @@ impl Sim {
     }
 
     pub fn can_swap(&self, swap: Swap) -> bool {
-        swap.from.adjacent(swap.to) && self.is_at_rest(swap.from) && self.is_at_rest(swap.to)
+        swap.from.adjacent(swap.to)
+            && [swap.from, swap.to]
+                .iter()
+                .all(|&p| self.is_at_rest(p) && !self.waiting.contains(&p))
     }
 
     /// Whether every cell holds a gem at rest.
@@ -150,7 +160,7 @@ impl Sim {
 
     /// Swaps that would match right now, using only gems at rest.
     pub fn available_moves(&self) -> Vec<Swap> {
-        moves_in(&self.colors_at_rest())
+        moves_in(&self.colors_where(|p| self.is_at_rest(p) && !self.waiting.contains(&p)))
     }
 
     /// One of them, which differs from moment to moment.
@@ -179,7 +189,8 @@ impl Sim {
         colors
     }
 
-    /// Start a swap. Returns false, changing nothing, unless both gems are at rest.
+    /// Start a swap. Returns false, changing nothing, unless both gems are at rest
+    /// and not in a match already.
     pub fn swap(&mut self, swap: Swap) -> bool {
         if !self.can_swap(swap) {
             return false;
@@ -216,6 +227,7 @@ impl Sim {
         self.tick += 1;
         self.advance_clears();
         let swapped = self.advance_swaps(&mut events);
+        self.swapped.extend(swapped);
         if self.hold > 0 {
             // Only gems that are falling already go on, to the cells they own.
             self.hold -= 1;
@@ -224,7 +236,7 @@ impl Sim {
             self.spawn_gems();
         }
         self.move_falling_gems(&mut events);
-        self.find_matches(&swapped, &mut events);
+        self.find_matches(&mut events);
         self.finish_moves(&mut events);
         self.shuffle_if_stuck(&mut events);
         events
@@ -310,13 +322,15 @@ impl Sim {
     }
 
     /// Clear the matches among the gems at rest, and set off the special gems that were hit.
-    /// `swapped` are the cells whose swap completed on this tick.
-    fn find_matches(&mut self, swapped: &[Pos], events: &mut Vec<Event>) {
+    /// A match made by a swap may be left for later, see `waiting.rs`.
+    fn find_matches(&mut self, events: &mut Vec<Event>) {
         let mut going_off = self.burn_fuses(events);
         // Special gems created on this tick, which are safe from its explosions.
         let mut created = Vec::new();
         let mut matched_cells = Vec::new();
-        for (color, cells) in match_groups(&self.colors_at_rest()) {
+        let mut groups = match_groups(&self.colors_at_rest());
+        self.postpone_matches(&mut groups);
+        for (color, cells) in groups {
             // Matches only form when a gem comes to rest, and those always carry a cause,
             // except for the opening drop, which is dealt without matches.
             let Some(cause) = self.strongest_cause(&cells) else {
@@ -331,7 +345,7 @@ impl Sim {
                     cause,
                 })
             }));
-            let matched = self.clear_match(color, cells, cause, swapped);
+            let matched = self.clear_match(color, cells, cause);
             created.extend(matched.created().map(|earned| earned.at));
             matched_cells.extend_from_slice(&matched.cells);
             events.push(Event::Matched(matched));
@@ -347,6 +361,7 @@ impl Sim {
             let explosion = self.explode(detonation, &created);
             events.push(Event::Exploded(explosion));
         }
+        self.swapped.retain(|p| self.waiting.contains(p));
         self.release_resting_gems();
     }
 
@@ -358,18 +373,12 @@ impl Sim {
     }
 
     /// Score a match and start clearing its gems, except those that become special gems.
-    fn clear_match(
-        &mut self,
-        color: usize,
-        cells: Vec<Pos>,
-        cause: Cause,
-        swapped: &[Pos],
-    ) -> Match {
+    fn clear_match(&mut self, color: usize, cells: Vec<Pos>, cause: Cause) -> Match {
         let points = points_for(cells.len(), cause.depth);
         let origin = cells
             .iter()
             .copied()
-            .find(|p| swapped.contains(p))
+            .find(|p| self.swapped.contains(p))
             .or_else(|| crossing(&cells))
             .unwrap_or(cells[cells.len() / 2]);
         let matched = Match {
@@ -397,6 +406,7 @@ impl Sim {
     fn release_resting_gems(&mut self) {
         for p in positions() {
             if self.is_at_rest(p)
+                && !self.waiting.contains(&p)
                 && let Some(gem) = self.gem_mut(p)
             {
                 gem.cause = None;

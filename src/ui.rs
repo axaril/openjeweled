@@ -219,6 +219,8 @@ fn spawn_debug(mut commands: Commands) {
         ("FLAME", "1", Action::Prepare(Setup::Flame)),
         ("LIGHTNING", "2", Action::Prepare(Setup::Lightning)),
         ("FIVE", "3", Action::Prepare(Setup::Five)),
+        ("WAITING", "4", Action::Prepare(Setup::Waiting)),
+        ("MULTI", "5", Action::Prepare(Setup::Multi)),
     ];
     let size = Vec2::new(WIDTH, DEBUG_SPACING);
     spawn_rows(&mut commands, Shown::Debug, &rows, DEBUG, size, z::HUD);

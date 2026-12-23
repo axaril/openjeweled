@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning` or `debug` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug` or `multi` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 
 use crate::{
@@ -136,6 +136,7 @@ pub fn plugin(app: &mut App) {
         ("flames", flames()),
         ("lightning", lightning()),
         ("debug", debug()),
+        ("multi", multi()),
     ]
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
@@ -355,10 +356,41 @@ fn debug() -> Vec<Step> {
         DragHint,
         Wait(0.35),
         Shot("13d-debug-five-matched"),
+        Wait(4.0),
+        Check("no flame gem yet", |g| !has_flame(g)),
+        // Swaps by itself, and the match waits for a fourth gem.
+        button(3.0),
+        Wait(0.3),
+        Shot("13e-debug-waiting"),
+        Wait(0.6),
+        Shot("13f-debug-waited"),
+        Check("the match waited for a fourth gem", has_flame),
         Wait(2.0),
         Do(Action::ToggleDebug),
         Wait(0.2),
         Check("debug mode is off", |g| !g.debug),
+    ]
+}
+
+/// A match that leaves two special gems, prepared in debug mode.
+fn multi() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(7),
+        Wait(0.5),
+        Do(Action::ToggleDebug),
+        Click(DEBUG + Vec2::Y * DEBUG_SPACING * 4.0),
+        Wait(2.5),
+        Check("a multimatch is prepared", |g| g.hint.is_some()),
+        Shot("14-multi"),
+        DragHint,
+        Wait(0.6),
+        Shot("14b-multi-matched"),
+        Check("it leaves both special gems", |g| {
+            has_flame(g) && has_lightning(g)
+        }),
+        Do(Action::ToggleDebug),
+        Wait(0.2),
     ]
 }
 

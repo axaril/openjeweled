@@ -383,7 +383,7 @@ fn prepared_setups_take_one_swap_to_use() {
         let mut sim = Sim::new(seed);
         assert_eq!(sim.prepare(Setup::Flame), None, "still falling");
         settle(&mut sim);
-        let setups = [Setup::Flame, Setup::Lightning, Setup::Five];
+        let setups = [Setup::Flame, Setup::Lightning, Setup::Five, Setup::Multi];
         let swaps = setups.map(|setup| sim.prepare(setup).unwrap());
         assert!(sim.is_settled());
         assert!(match_groups(&sim.colors_at_rest()).is_empty());
@@ -395,15 +395,127 @@ fn prepared_setups_take_one_swap_to_use() {
             for _ in 0..SWAP_TICKS {
                 events.extend(sim.step());
             }
-            let matched = matches(&events)[0];
+            // The gem that went the other way may have made a match too.
+            let matched = matches(&events)
+                .into_iter()
+                .find(|m| m.cells.contains(&swap.to))
+                .unwrap();
             let kinds: Vec<_> = explosions(&events).iter().map(|e| e.kind).collect();
             match setup {
                 Setup::Flame => assert_eq!(kinds, [SpecialKind::Flame]),
                 Setup::Lightning => assert_eq!(kinds, [SpecialKind::Lightning]),
                 Setup::Five => assert!(matched.earns(SpecialKind::Hypercube)),
+                Setup::Multi => {
+                    let kinds: Vec<_> = matched.specials.iter().map(|e| e.kind).collect();
+                    assert_eq!(kinds, [SpecialKind::Lightning, SpecialKind::Flame]);
+                }
+                Setup::Waiting => unreachable!("has its own test"),
             }
             settle(&mut sim);
         }
+    }
+}
+
+/// Swapping (6,2) with (7,2) makes 0 0 0 along the bottom, and (7,3) will be a fourth 0.
+fn fourth_falling(y: f32) -> Sim {
+    let mut sim = board(PLAIN);
+    // The whole column is on its way down.
+    for row in 0..SIZE {
+        let gem = sim.gem_mut(Pos::new(row, 3)).unwrap();
+        gem.y = y - (7 - row) as f32;
+    }
+    sim.gem_mut(Pos::new(7, 3)).unwrap().color = 0;
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    sim
+}
+
+/// Step until the first match.
+fn step_to_match(sim: &mut Sim) -> Match {
+    for _ in 0..400 {
+        if let Some(&m) = matches(&sim.step()).first() {
+            return m.clone();
+        }
+    }
+    panic!("nothing matched");
+}
+
+#[test]
+fn a_swapped_match_waits_for_a_falling_gem_that_makes_it_better() {
+    let mut sim = fourth_falling(0.0);
+    for _ in 0..SWAP_TICKS {
+        assert!(matches(&sim.step()).is_empty());
+    }
+    // It has matched, so it can no longer be swapped away.
+    assert!(sim.is_at_rest(Pos::new(7, 1)) && !sim.can_swap(swap((7, 1), (6, 1))));
+    let m = step_to_match(&mut sim);
+    assert_eq!(m.cells.len(), 4);
+    assert_eq!((m.origin, m.cause.move_id), (Pos::new(7, 2), 0));
+    assert!(sim.gem(Pos::new(7, 2)).unwrap().is_flame());
+    let events = settle(&mut sim);
+    let finished = |e: &&Event| matches!(e, Event::MoveFinished { points, .. } if *points >= 100);
+    assert_eq!(events.iter().filter(finished).count(), 1);
+}
+
+#[test]
+fn a_swapped_match_does_not_wait_in_vain() {
+    let at_once = |sim: &mut Sim| {
+        for _ in 0..SWAP_TICKS - 1 {
+            assert!(matches(&sim.step()).is_empty());
+        }
+        assert_eq!(matches(&sim.step())[0].cells.len(), 3);
+    };
+    // Another colour is falling.
+    let mut sim = fourth_falling(0.0);
+    sim.gem_mut(Pos::new(7, 3)).unwrap().color = 5;
+    at_once(&mut sim);
+    // The gem is still out of sight.
+    at_once(&mut fourth_falling(-12.0));
+    // While it waits, the falling gem is destroyed.
+    let mut sim = fourth_falling(0.0);
+    for _ in 0..SWAP_TICKS {
+        sim.step();
+    }
+    let cause = Cause {
+        move_id: 0,
+        depth: 0,
+    };
+    sim.gem_mut(Pos::new(7, 3)).unwrap().state = GemState::Clearing { ticks: 0, cause };
+    assert_eq!(matches(&sim.step())[0].cells.len(), 3);
+}
+
+#[test]
+fn a_match_of_four_does_not_wait_for_a_fifth_that_leaves_no_gem() {
+    let mut sim = board(FOUR);
+    let gem = sim.gem_mut(Pos::new(6, 4)).unwrap();
+    gem.color = 0;
+    for row in 0..=6 {
+        sim.gem_mut(Pos::new(row, 4)).unwrap().y -= 6.0;
+    }
+    assert!(sim.swap(swap((5, 2), (6, 2))));
+    assert_eq!(step_to_match(&mut sim).cells.len(), 4);
+}
+
+#[test]
+fn the_waiting_setup_makes_a_match_wait() {
+    for seed in 0..100 {
+        let mut sim = Sim::new(seed);
+        settle(&mut sim);
+        let swap = sim.prepare(Setup::Waiting).unwrap();
+        assert!(sim.swap(swap));
+        let mut waited = 0;
+        let matched = loop {
+            let events = sim.step();
+            if let Some(&m) = matches(&events).first() {
+                break m.clone();
+            }
+            waited += u32::from(!sim.waiting.is_empty());
+            assert!(waited < 200);
+        };
+        // Long enough to see.
+        assert!(waited > 24, "waited {waited}");
+        assert_eq!((matched.cells.len(), matched.origin), (4, swap.to));
+        assert!(matched.earns(SpecialKind::Flame));
+        settle(&mut sim);
     }
 }
 
