@@ -1,5 +1,5 @@
 use super::{
-    matching::{Colors, classify, crossing, match_groups},
+    matching::{Colors, crossing, earned_specials, match_groups},
     *,
 };
 
@@ -70,7 +70,7 @@ fn matching_swap_clears_and_refills() {
         [(7, 0), (7, 1), (7, 2)].map(|(r, c)| Pos::new(r, c))
     );
     assert_eq!(first.origin, Pos::new(7, 2));
-    assert_eq!((first.points, first.special), (50, None));
+    assert_eq!((first.points, first.specials.len()), (50, 0));
     assert_eq!(sim.gems().count(), SIZE * SIZE);
 }
 
@@ -400,7 +400,7 @@ fn prepared_setups_take_one_swap_to_use() {
             match setup {
                 Setup::Flame => assert_eq!(kinds, [SpecialKind::Flame]),
                 Setup::Lightning => assert_eq!(kinds, [SpecialKind::Lightning]),
-                Setup::Five => assert_eq!(matched.special, Some(SpecialKind::Hypercube)),
+                Setup::Five => assert!(matched.earns(SpecialKind::Hypercube)),
             }
             settle(&mut sim);
         }
@@ -445,24 +445,58 @@ fn a_gem_hit_in_mid_swap_is_destroyed_when_the_swap_ends() {
 }
 
 #[test]
-fn classifies_special_matches() {
-    let cells = |list: &[(usize, usize)]| {
+fn matches_earn_special_gems_by_their_shape() {
+    use SpecialKind::{Flame, Hypercube, Lightning};
+    let earned = |origin: (usize, usize), list: &[(usize, usize)]| -> Vec<_> {
         let list: Vec<Pos> = list.iter().map(|&(r, c)| Pos::new(r, c)).collect();
-        classify(&list)
+        earned_specials(&list, Pos::new(origin.0, origin.1))
+            .iter()
+            .map(|e| (e.kind, (e.at.row, e.at.col)))
+            .collect()
     };
-    assert_eq!(cells(&[(0, 0), (0, 1), (0, 2)]), None);
+    let row = |len| (0..len).map(|col| (0, col)).collect::<Vec<_>>();
+    // A row, and a column down from its first gem.
+    let ell = |across, down| [row(across), (1..down).map(|r| (r, 0)).collect()].concat();
+    assert_eq!(earned((0, 1), &row(3)), []);
+    assert_eq!(earned((0, 1), &row(4)), [(Flame, (0, 1))]);
+    assert_eq!(earned((0, 1), &row(5)), [(Hypercube, (0, 1))]);
+    let origin = (0, 0);
+    let lightning = (Lightning, origin);
+    assert_eq!(earned(origin, &ell(3, 3)), [lightning]);
+    assert_eq!(earned(origin, &ell(4, 3)), [lightning, (Flame, (0, 2))]);
+    assert_eq!(earned(origin, &ell(3, 4)), [lightning, (Flame, (2, 0))]);
     assert_eq!(
-        cells(&[(0, 0), (0, 1), (0, 2), (0, 3)]),
-        Some(SpecialKind::Flame)
+        earned(origin, &ell(4, 4)),
+        [lightning, (Flame, (0, 2)), (Flame, (2, 0))]
     );
-    assert_eq!(
-        cells(&[(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)]),
-        Some(SpecialKind::Lightning)
-    );
-    assert_eq!(
-        cells(&[(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]),
-        Some(SpecialKind::Hypercube)
-    );
+    assert_eq!(earned(origin, &ell(5, 3)), [lightning, (Hypercube, (0, 2))]);
+    // A T whose lines cross at the middle of the longer one.
+    let tee = [row(4), vec![(1, 2), (2, 2)]].concat();
+    assert_eq!(earned((0, 2), &tee), [(Lightning, (0, 2)), (Flame, (0, 1))]);
+}
+
+#[test]
+fn a_t_with_a_line_of_four_leaves_a_flame_gem_too() {
+    // Whether or not the gem that becomes the flame gem was special before.
+    for before in [None, Some(SpecialKind::Flame), Some(SpecialKind::Lightning)] {
+        let mut sim = board(TEE);
+        // Makes the row of 0s four long.
+        sim.gem_mut(Pos::new(5, 4)).unwrap().color = 0;
+        sim.gem_mut(Pos::new(5, 3)).unwrap().special = before;
+        assert!(sim.swap(swap((4, 2), (5, 2))));
+        let mut events = Vec::new();
+        for _ in 0..SWAP_TICKS {
+            events.extend(sim.step());
+        }
+        assert_eq!(matches(&events)[0].cells.len(), 6);
+        let went_off: Vec<_> = explosions(&events).iter().map(|e| e.kind).collect();
+        assert_eq!(went_off, Vec::from_iter(before));
+        let (lightning, flame) = (Pos::new(5, 2), Pos::new(5, 3));
+        assert!(sim.gem(lightning).unwrap().is_lightning() && sim.is_at_rest(lightning));
+        assert!(sim.gem(flame).unwrap().is_flame() && sim.is_at_rest(flame));
+        assert_eq!(sim.gems().filter(|(_, g)| g.special.is_some()).count(), 2);
+        settle(&mut sim);
+    }
 }
 
 #[test]

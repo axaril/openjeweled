@@ -1,6 +1,6 @@
 //! Finds matches and possible moves on a board of colours. Knows nothing of gems in motion.
 
-use super::{Pos, SIZE, SpecialKind, Swap, positions};
+use super::{Earned, Pos, SIZE, SpecialKind, Swap, positions};
 
 /// The colours that can take part in a match. `None` where there is no such gem.
 pub type Colors = [[Option<usize>; SIZE]; SIZE];
@@ -114,24 +114,54 @@ fn mask(cells: &[Pos]) -> Colors {
     mask
 }
 
-/// The special gem that a match of this shape earns.
-pub fn classify(cells: &[Pos]) -> Option<SpecialKind> {
-    let mask = mask(cells);
-    let longest = |row, col| {
-        cells
-            .iter()
-            .map(|&p| 1 + reach(&mask, p, row, col))
-            .max()
-            .unwrap_or(0)
-    };
-    let (across, down) = (longest(0, 1), longest(1, 0));
-    if across.max(down) >= 5 {
-        Some(SpecialKind::Hypercube)
-    } else if across.min(down) >= 3 {
-        Some(SpecialKind::Lightning)
-    } else if across.max(down) == 4 {
-        Some(SpecialKind::Flame)
-    } else {
-        None
+/// The special gems that a match of this shape earns. The first is at `origin`: for an L, T or +
+/// it is a lightning gem, and each of its lines of four or more earns another, on that line.
+pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
+    let lines = lines(cells);
+    let mut earned = Vec::new();
+    if lines.len() > 1 {
+        earned.push(Earned {
+            kind: SpecialKind::Lightning,
+            at: origin,
+        });
     }
+    for line in lines {
+        let kind = match line.len() {
+            0..=3 => continue,
+            4 => SpecialKind::Flame,
+            _ => SpecialKind::Hypercube,
+        };
+        let is_free = |p: &Pos| earned.iter().all(|e| e.at != *p);
+        let at = if is_free(&origin) {
+            Some(origin)
+        } else {
+            // As near to the middle of the line as possible.
+            let middle = line.len() / 2;
+            (0..line.len())
+                .filter(|&i| is_free(&line[i]))
+                .min_by_key(|i| i.abs_diff(middle))
+                .map(|i| line[i])
+        };
+        earned.extend(at.map(|at| Earned { kind, at }));
+    }
+    earned
+}
+
+/// The rows, then the columns, of three or more that a match is made of.
+fn lines(cells: &[Pos]) -> Vec<Vec<Pos>> {
+    let mask = mask(cells);
+    let mut lines = Vec::new();
+    for (row, col) in [(0, 1), (1, 0)] {
+        for &start in cells {
+            let len = 1 + reach(&mask, start, row, col);
+            if len >= 3 && reach(&mask, start, -row, -col) == 0 {
+                lines.push(
+                    (0..len as i32)
+                        .filter_map(|i| start.offset(row * i, col * i))
+                        .collect(),
+                );
+            }
+        }
+    }
+    lines
 }

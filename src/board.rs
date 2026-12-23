@@ -366,14 +366,18 @@ impl<M: Aura> Auras<'_, '_, M> {
 }
 
 /// Hypercubes do not exist yet. Matches that earn one are logged; when they are added,
-/// `origin` is where the gem should appear.
+/// `Earned::at` is where the gem should appear.
 fn log_specials(mut events: MessageReader<SimEvent>) {
     for SimEvent(event) in events.read() {
-        if let Event::Matched(m) = event
-            && let Some(kind) = m.special
-            && kind == SpecialKind::Hypercube
-        {
-            debug!("{kind:?} earned at {:?} (gem colour {})", m.origin, m.color);
+        if let Event::Matched(m) = event {
+            for earned in &m.specials {
+                if earned.kind == SpecialKind::Hypercube {
+                    debug!(
+                        "Hypercube earned at {:?} (gem colour {})",
+                        earned.at, m.color
+                    );
+                }
+            }
         }
     }
 }

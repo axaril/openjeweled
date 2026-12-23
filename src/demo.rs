@@ -228,7 +228,7 @@ fn basics() -> Vec<Step> {
 fn flames() -> Vec<Step> {
     use Step::*;
     vec![
-        PlayFor(|e| matches!(e, Event::Matched(m) if m.special == Some(SpecialKind::Flame))),
+        PlayFor(|e| matches!(e, Event::Matched(m) if m.earns(SpecialKind::Flame))),
         Wait(0.25),
         Shot("9-flame-created"),
         Wait(0.1),
@@ -275,7 +275,7 @@ fn lightning() -> Vec<Step> {
     vec![
         NewGame(LIGHTNING_SEED),
         Wait(0.5),
-        PlayFor(|e| matches!(e, Event::Matched(m) if m.special == Some(SpecialKind::Lightning))),
+        PlayFor(|e| matches!(e, Event::Matched(m) if m.earns(SpecialKind::Lightning))),
         Wait(0.25),
         Shot("11-lightning-created"),
         Wait(0.1),

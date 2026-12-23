@@ -26,7 +26,7 @@ pub use setup::Setup;
 
 use explosions::{Detonation, STRIKE_TICKS};
 use gem::{CLEAR_TICKS, Cell, SWAP_TICKS};
-use matching::{Colors, classify, crossing, has_move, makes_match, match_groups, moves_in};
+use matching::{Colors, crossing, earned_specials, has_move, makes_match, match_groups, moves_in};
 use rng::Rng;
 
 /// Rows and columns of the board.
@@ -332,9 +332,7 @@ impl Sim {
                 })
             }));
             let matched = self.clear_match(color, cells, cause, swapped);
-            if matched.special.is_some_and(SpecialKind::is_created) {
-                created.push(matched.origin);
-            }
+            created.extend(matched.created().map(|earned| earned.at));
             matched_cells.extend_from_slice(&matched.cells);
             events.push(Event::Matched(matched));
         }
@@ -359,7 +357,7 @@ impl Sim {
             .fold(None, |best, cause| Cause::strongest(best, Some(cause)))
     }
 
-    /// Score a match and start clearing its gems, except one that becomes a special gem.
+    /// Score a match and start clearing its gems, except those that become special gems.
     fn clear_match(
         &mut self,
         color: usize,
@@ -367,7 +365,6 @@ impl Sim {
         cause: Cause,
         swapped: &[Pos],
     ) -> Match {
-        let special = classify(&cells);
         let points = points_for(cells.len(), cause.depth);
         let origin = cells
             .iter()
@@ -375,24 +372,25 @@ impl Sim {
             .find(|p| swapped.contains(p))
             .or_else(|| crossing(&cells))
             .unwrap_or(cells[cells.len() / 2]);
-        for &p in &cells {
+        let matched = Match {
+            specials: earned_specials(&cells, origin),
+            cells,
+            color,
+            origin,
+            cause,
+            points,
+        };
+        for &p in &matched.cells {
             let Some(gem) = self.gem_mut(p) else { continue };
-            if p == origin && special.is_some_and(SpecialKind::is_created) {
+            if let Some(earned) = matched.created().find(|earned| earned.at == p) {
                 // If it was a special gem already, it goes off and is made anew.
-                gem.special = special;
+                gem.special = Some(earned.kind);
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
         }
         self.award(points, cause);
-        Match {
-            cells,
-            color,
-            origin,
-            special,
-            cause,
-            points,
-        }
+        matched
     }
 
     /// Gems that came to rest without matching have left their chain.

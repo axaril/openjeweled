@@ -19,7 +19,7 @@ impl Cause {
     }
 }
 
-/// The special gem a match has earned.
+/// A kind of special gem.
 ///
 /// Every match is classified and reported in [`Event::Matched`], but hypercubes are not
 /// created yet: all the gems of such a match clear as usual.
@@ -33,16 +33,36 @@ pub enum SpecialKind {
     Hypercube,
 }
 
+/// A special gem that a match has earned, and the cell where it appears.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Earned {
+    pub kind: SpecialKind,
+    pub at: Pos,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Match {
     pub cells: Vec<Pos>,
     pub color: usize,
     /// The swapped gem if there is one, otherwise where its lines cross, or its middle.
-    /// This is where a special gem appears.
+    /// This is where the first special gem appears.
     pub origin: Pos,
-    pub special: Option<SpecialKind>,
+    /// More than one if an L, T or + has a line of four or more: the lightning gem comes first,
+    /// then one for each such line.
+    pub specials: Vec<Earned>,
     pub cause: Cause,
     pub points: u32,
+}
+
+impl Match {
+    pub fn earns(&self, kind: SpecialKind) -> bool {
+        self.specials.iter().any(|earned| earned.kind == kind)
+    }
+
+    /// The special gems that it leaves behind.
+    pub(super) fn created(&self) -> impl Iterator<Item = &Earned> {
+        self.specials.iter().filter(|e| e.kind.is_created())
+    }
 }
 
 /// A gem destroyed by an explosion, where it was drawn at the time.

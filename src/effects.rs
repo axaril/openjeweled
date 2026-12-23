@@ -175,10 +175,12 @@ impl Stage<'_, '_> {
     /// Matched gems only shrink away, in `draw_gems`. Shards are for explosions.
     fn show_match(&mut self, m: &Match) {
         let center = |p: &Pos| pos_center(*p);
-        match m.special {
-            Some(SpecialKind::Flame) => self.ignite(center(&m.origin)),
-            Some(SpecialKind::Lightning) => self.charge(center(&m.origin)),
-            Some(SpecialKind::Hypercube) | None => {}
+        for earned in &m.specials {
+            match earned.kind {
+                SpecialKind::Flame => self.ignite(center(&earned.at)),
+                SpecialKind::Lightning => self.charge(center(&earned.at)),
+                SpecialKind::Hypercube => {}
+            }
         }
         let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
         self.show_points(m.points, m.cause.depth, middle, GEM_COLORS[m.color]);

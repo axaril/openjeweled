@@ -235,7 +235,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
         match event {
             Event::Matched(m) => {
                 deepest = deepest.max(Some(m.cause.depth));
-                sounds.extend(m.special.map(|kind| match kind {
+                sounds.extend(m.specials.iter().map(|earned| match earned.kind {
                     SpecialKind::Flame => Sound::MakeFlame,
                     SpecialKind::Lightning => Sound::MakeLightning,
                     SpecialKind::Hypercube => Sound::Five,
