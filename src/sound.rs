@@ -1,6 +1,8 @@
 //! Plays sounds in answer to [`SimEvent`]s and to what the player does. Like drawing, it only
-//! reads the simulation. `synth` makes the sounds.
+//! reads the simulation. `recipes` says how each sound is made, and `synth`
+//! makes it.
 
+mod recipes;
 mod synth;
 
 use crate::{
@@ -130,7 +132,7 @@ fn load(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
 
 fn source(sound: Sound, loudness: f32) -> AudioSource {
     AudioSource {
-        bytes: synth::wav(&synth::samples(sound, loudness)).into(),
+        bytes: synth::wav(&recipes::samples(sound, loudness)).into(),
     }
 }
 

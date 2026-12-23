@@ -10,7 +10,7 @@ use crate::{
     Frame,
     game::{Action, Game},
     input::{Pointer, read_pointer},
-    layout::cell_center,
+    layout::pos_center,
     replay::AWESOME_POINTS,
     sim::{Event, Pos, Sim, SpecialKind, Swap},
     sound::Muted,
@@ -18,9 +18,20 @@ use crate::{
 };
 use bevy::{
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::{
+        Render, RenderApp, RenderSystems,
+        render_resource::{CachedPipelineState, PipelineCache},
+        view::screenshot::{Screenshot, save_to_disk},
+    },
 };
-use std::{collections::VecDeque, path::PathBuf};
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 enum Step {
     /// In seconds.
@@ -47,6 +58,8 @@ enum Step {
     PlayFor(fn(&Event) -> bool),
     /// Fail unless this holds.
     Check(&'static str, fn(&Game) -> bool),
+    /// Fail if a shader is missing or broken.
+    CheckShaders,
     Exit,
 }
 
@@ -61,6 +74,19 @@ struct Demo {
     rest: Option<Vec2>,
     /// Seconds until the next step.
     wait: f32,
+}
+
+/// How many pipelines do not work, as when their shader cannot be found or compiled. Bevy only
+/// logs it, and draws nothing. Shared with the render world, which counts them.
+#[derive(Resource, Clone, Default)]
+struct BrokenPipelines(Arc<AtomicUsize>);
+
+fn count_broken(cache: Res<PipelineCache>, broken: Res<BrokenPipelines>) {
+    let count = cache
+        .pipelines()
+        .filter(|pipeline| matches!(pipeline.state, CachedPipelineState::Err(_)))
+        .count();
+    broken.0.store(count, Ordering::Relaxed);
 }
 
 impl Demo {
@@ -81,7 +107,7 @@ impl Demo {
     }
 
     fn drag(&mut self, swap: Swap) {
-        let (from, to) = (center(swap.from), center(swap.to));
+        let (from, to) = (pos_center(swap.from), pos_center(swap.to));
         self.pointer.extend([
             (from, true),
             (from.lerp(to, 0.3), true),
@@ -92,7 +118,7 @@ impl Demo {
 
     /// Make some swap, if there is one, and come back to `step` after a moment.
     fn play_on(&mut self, sim: &Sim, step: Step) {
-        if let Some(swap) = any_swap(sim) {
+        if let Some(swap) = sim.suggest_move() {
             self.drag(swap);
         }
         self.wait = 0.5;
@@ -114,10 +140,15 @@ pub fn plugin(app: &mut App) {
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
     .flat_map(|(_, steps)| steps)
-    .chain([Step::Exit])
+    .chain([Step::CheckShaders, Step::Exit])
     .collect();
-    assert!(steps.len() > 1, "no such part of the demo: {part:?}");
-    app.insert_resource(Game::new(7))
+    assert!(steps.len() > 2, "no such part of the demo: {part:?}");
+    let broken = BrokenPipelines::default();
+    app.sub_app_mut(RenderApp)
+        .insert_resource(broken.clone())
+        .add_systems(Render, count_broken.in_set(RenderSystems::Cleanup));
+    app.insert_resource(broken)
+        .insert_resource(Game::new(7))
         // Sounds still play, but nobody has to hear them.
         .insert_resource(Muted(true))
         .insert_resource(Demo {
@@ -138,11 +169,11 @@ fn basics() -> Vec<Step> {
         Shot("1-dropping"),
         Wait(2.0),
         Check("board is settled", |g| g.visible_sim().is_settled()),
-        Click(center(Pos::new(3, 3))),
+        Click(pos_center(Pos::new(3, 3))),
         Wait(0.4),
         Check("gem is selected", |g| g.selected == Some(Pos::new(3, 3))),
         Shot("1b-spinning"),
-        Click(center(Pos::new(3, 3))),
+        Click(pos_center(Pos::new(3, 3))),
         Wait(1.0),
         Check("gem is put down", |g| g.selected.is_none()),
         Click(HINT),
@@ -339,22 +370,12 @@ fn has_flame(game: &Game) -> bool {
     game.visible_sim().gems().any(|(_, gem)| gem.is_flame())
 }
 
-/// One of the swaps that would match right now.
-fn any_swap(sim: &Sim) -> Option<Swap> {
-    let moves = sim.available_moves();
-    moves.get(sim.tick as usize % moves.len().max(1)).copied()
-}
-
 /// A swap that causes such an event at once, found by trying them all on a copy.
 fn swap_for(sim: &Sim, wanted: fn(&Event) -> bool) -> Option<Swap> {
     sim.available_moves().into_iter().find(|&swap| {
         let mut sim = sim.clone();
         sim.swap(swap) && (0..30).any(|_| sim.step().iter().any(wanted))
     })
-}
-
-fn center(p: Pos) -> Vec2 {
-    cell_center(p.row as f32, p.col as f32)
 }
 
 /// Play the gesture under way, or else take the next step.
@@ -364,6 +385,7 @@ fn run(
     mut pointer: ResMut<Pointer>,
     game: Res<Game>,
     time: Res<Time>,
+    broken: Res<BrokenPipelines>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let demo = &mut *demo;
@@ -390,13 +412,13 @@ fn run(
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
-                demo.click(center(p));
+                demo.click(pos_center(p));
             }
         }
-        Step::ClickSwap => match any_swap(sim) {
+        Step::ClickSwap => match sim.suggest_move() {
             Some(swap) => {
-                demo.click(center(swap.from));
-                demo.click(center(swap.to));
+                demo.click(pos_center(swap.from));
+                demo.click(pos_center(swap.to));
             }
             None => demo.steps.push_front(step),
         },
@@ -407,7 +429,7 @@ fn run(
         Step::Do(action) => {
             commands.write_message(action);
         }
-        Step::DragSwap => match any_swap(sim) {
+        Step::DragSwap => match sim.suggest_move() {
             Some(swap) => demo.drag(swap),
             None => demo.steps.push_front(step),
         },
@@ -433,16 +455,25 @@ fn run(
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk(demo.folder.join(format!("{name}.png"))));
         }
-        Step::Check(what, holds) => {
-            if holds(&game) {
-                info!("demo: ok: {what}");
-            } else {
-                error!("demo: FAILED: {what}");
-                exit.write(AppExit::error());
-            }
+        Step::Check(what, holds) => report(what, holds(&game), demo, &mut exit),
+        Step::CheckShaders => {
+            let is_fine = broken.0.load(Ordering::Relaxed) == 0;
+            report("all shaders work", is_fine, demo, &mut exit);
         }
         Step::Exit => {
             exit.write(AppExit::Success);
         }
+    }
+}
+
+/// Log the outcome of a check, and end the demo if it failed.
+fn report(what: &str, is_ok: bool, demo: &mut Demo, exit: &mut MessageWriter<AppExit>) {
+    if is_ok {
+        info!("demo: ok: {what}");
+    } else {
+        error!("demo: FAILED: {what}");
+        // Or the last step would still report success.
+        demo.steps.clear();
+        exit.write(AppExit::error());
     }
 }

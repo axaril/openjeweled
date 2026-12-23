@@ -9,10 +9,15 @@ use crate::{
         flame::FlameMaterial,
         lightning::LightningMaterial,
     },
-    layout::{BOARD, CELL, at, cell_center, z},
-    sim::{Event, Gem, GemState, Pos, SpecialKind, positions},
+    layout::{BOARD, CELL, at, cell_center, pos_center, z},
+    sim::{COLORS, Event, Gem, GemState, Pos, SpecialKind, positions},
 };
-use bevy::{mesh::MeshTag, platform::collections::HashMap, prelude::*};
+use bevy::{
+    ecs::{query::QueryData, system::SystemParam},
+    mesh::MeshTag,
+    platform::collections::HashMap,
+    prelude::*,
+};
 use std::f32::consts::{PI, TAU};
 
 /// How fast the selected gem turns, in radians per second.
@@ -22,9 +27,9 @@ const SPIN: f32 = TAU / 2.0;
 #[derive(Resource)]
 struct GemArt {
     /// By colour.
-    looks: [(Handle<Mesh>, Handle<GemMaterial>); crate::sim::COLORS],
+    looks: [(Handle<Mesh>, Handle<GemMaterial>); COLORS],
     /// By colour. See [`gem::corners`].
-    corners: [Vec<Vec3>; crate::sim::COLORS],
+    corners: [Vec<Vec3>; COLORS],
     aura_quad: Handle<Mesh>,
     /// The special gems, as last given to the gems' materials.
     lights: Lights,
@@ -57,6 +62,16 @@ struct AuraView<M: Aura> {
 }
 
 impl GemView {
+    /// Turn, glow and shine a little further. `gem` is what it shows.
+    fn advance(&mut self, gem: &Gem, selected: bool, dt: f32) {
+        self.animate(selected, gem::NEUTRAL_TURNS[gem.color], dt);
+        self.shine = if gem.special.is_some() {
+            (self.shine + dt * 3.0).min(1.0)
+        } else {
+            0.0
+        };
+    }
+
     /// `neutral` is the turn after which this gem looks the same again.
     fn animate(&mut self, selected: bool, neutral: f32, dt: f32) {
         let target = if selected { 1.0 } else { 0.0 };
@@ -128,21 +143,21 @@ impl Pose {
     fn transform(&self) -> Transform {
         let center = cell_center(self.row, self.col);
         let size = self.scale * CELL / 2.0;
-        at(center.x, center.y, self.depth).with_scale(Vec3::new(size, size, 1.0))
+        at(center, self.depth).with_scale(Vec3::new(size, size, 1.0))
     }
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup)
+    app.add_systems(Startup, (load, spawn_tiles))
         .add_systems(Update, (draw_gems, log_specials).in_set(Frame::Draw));
 }
 
-fn setup(
+fn load(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GemMaterial>>,
 ) {
-    let top = at(0.0, BOARD.y, 0.0).translation.y;
+    let top = at(BOARD, 0.0).translation.y;
     commands.insert_resource(GemArt {
         looks: gem::build(&mut meshes, &mut materials, top),
         corners: gem::corners(),
@@ -151,17 +166,31 @@ fn setup(
         top,
         entities: HashMap::default(),
     });
+}
+
+fn spawn_tiles(mut commands: Commands) {
     for p in positions() {
         // The panel behind the board is dark already, so only every other cell differs.
         if (p.row + p.col) % 2 == 1 {
             continue;
         }
-        let center = cell_center(p.row as f32, p.col as f32);
+        let center = pos_center(p);
         commands.spawn((
             Sprite::from_color(Color::srgba(1.0, 1.0, 1.0, 0.008), Vec2::splat(CELL)),
-            at(center.x, center.y, z::TILES),
+            at(center, z::TILES),
         ));
     }
+}
+
+/// The components that make up a gem on screen.
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct GemParts {
+    view: &'static mut GemView,
+    transform: &'static mut Transform,
+    tag: &'static mut MeshTag,
+    mesh: &'static mut Mesh2d,
+    material: &'static mut MeshMaterial2d<GemMaterial>,
 }
 
 /// Give every gem on the board an entity that looks like it, and despawn the others.
@@ -170,20 +199,11 @@ fn draw_gems(
     game: Res<Game>,
     time: Res<Time>,
     mut art: ResMut<GemArt>,
-    mut views: Query<(
-        &mut GemView,
-        &mut Transform,
-        &mut MeshTag,
-        &mut Mesh2d,
-        &mut MeshMaterial2d<GemMaterial>,
-    )>,
-    mut fires: Query<&mut MeshMaterial2d<FlameMaterial>>,
-    mut sparks: Query<&mut MeshMaterial2d<LightningMaterial>>,
-    mut fire_materials: ResMut<Assets<FlameMaterial>>,
-    mut spark_materials: ResMut<Assets<LightningMaterial>>,
+    mut views: Query<GemParts>,
+    mut fires: Auras<FlameMaterial>,
+    mut sparks: Auras<LightningMaterial>,
     mut gem_materials: ResMut<Assets<GemMaterial>>,
 ) {
-    let dt = time.delta_secs();
     let mut unused = std::mem::take(&mut art.entities);
     let mut lights = Lights::default();
     for (p, gem) in game.visible_sim().gems() {
@@ -193,75 +213,42 @@ fn draw_gems(
         {
             pose.scale += 0.07 * (time.elapsed_secs() * 9.0).sin();
         }
-        let transform = pose.transform();
-        let (mesh, material) = &art.looks[gem.color];
-
-        let Some(entity) = unused.remove(&gem.id) else {
-            let view = (
-                GemView::default(),
-                Mesh2d(mesh.clone()),
-                MeshMaterial2d(material.clone()),
-                gem::pack(0.0, pose.alpha, 0.0),
-                transform,
-            );
-            let entity = commands.spawn(view).id();
-            art.entities.insert(gem.id, entity);
+        let entity = match unused.remove(&gem.id) {
+            Some(entity) => entity,
+            None => spawn_gem(&mut commands, &art, gem, &pose),
+        };
+        art.entities.insert(gem.id, entity);
+        // One that has just been spawned is not there yet, and needs no update.
+        let Ok(mut parts) = views.get_mut(entity) else {
             continue;
         };
-        if let Ok((mut view, mut old_transform, mut tag, mut old_mesh, mut old_material)) =
-            views.get_mut(entity)
-        {
-            let is_selected = game.selected == Some(p);
-            view.animate(is_selected, gem::NEUTRAL_TURNS[gem.color], dt);
-            if gem.special.is_some() {
-                view.shine = (view.shine + dt * 3.0).min(1.0);
-            } else {
-                view.shine = 0.0;
-            }
-            let middle = transform.translation.xy();
-            let light = gem::light(gem.id, middle, view.shine * pose.alpha);
-            if gem.is_flame() {
-                lights.fires.push(light);
-            } else if gem.is_lightning() {
-                lights.storms.push(light);
-            }
-            // Not only when it is created: a replay shows the same gems earlier on.
-            let view = &mut *view;
-            let turned = Turned {
-                entity,
-                gem,
-                angle: view.angle,
-            };
-            turned.surround(
-                &mut commands,
-                &art,
-                &mut fire_materials,
-                &mut view.fire,
-                gem.is_flame(),
-            );
-            turned.surround(
-                &mut commands,
-                &art,
-                &mut spark_materials,
-                &mut view.sparks,
-                gem.is_lightning(),
-            );
-            tag.set_if_neq(gem::pack(view.angle, pose.alpha, view.glow));
-            if old_transform.translation.z != pose.depth {
-                // Bevy only looks at the depth of a 2D mesh when it is queued,
-                // which a change of material causes and a move does not.
-                old_material.set_changed();
-                requeue(&view.fire, &mut fires);
-                requeue(&view.sparks, &mut sparks);
-            }
-            old_transform.set_if_neq(transform);
-            // The colour changes when the board is shuffled.
-            if old_mesh.0 != *mesh {
-                old_mesh.0 = mesh.clone();
-                old_material.0 = material.clone();
-            }
+
+        let is_selected = game.selected == Some(p);
+        parts.view.advance(gem, is_selected, time.delta_secs());
+        // Not only when it is created: a replay shows the same gems earlier on.
+        let view = &mut *parts.view;
+        let turned = Turned {
+            entity,
+            gem,
+            angle: view.angle,
+        };
+        fires.surround(&mut commands, &art, &turned, &mut view.fire, gem.is_flame());
+        sparks.surround(
+            &mut commands,
+            &art,
+            &turned,
+            &mut view.sparks,
+            gem.is_lightning(),
+        );
+        if parts.transform.translation.z != pose.depth {
+            // Bevy only looks at the depth of a 2D mesh when it is queued,
+            // which a change of material causes and a move does not.
+            parts.material.set_changed();
+            fires.requeue(&parts.view.fire);
+            sparks.requeue(&parts.view.sparks);
         }
-        art.entities.insert(gem.id, entity);
+        parts.show(&art, gem, &pose);
+        add_light(&mut lights, gem, &pose, parts.view.shine);
     }
     for entity in unused.into_values() {
         commands.entity(entity).despawn();
@@ -277,13 +264,43 @@ fn draw_gems(
     }
 }
 
-/// Have Bevy look at the depth of an aura again.
-fn requeue<M: Aura>(aura: &Option<AuraView<M>>, materials: &mut Query<&mut MeshMaterial2d<M>>) {
-    if let Some(aura) = aura
-        && let Ok(mut material) = materials.get_mut(aura.entity)
-    {
-        material.set_changed();
+fn spawn_gem(commands: &mut Commands, art: &GemArt, gem: &Gem, pose: &Pose) -> Entity {
+    let (mesh, material) = &art.looks[gem.color];
+    commands
+        .spawn((
+            GemView::default(),
+            Mesh2d(mesh.clone()),
+            MeshMaterial2d(material.clone()),
+            gem::pack(0.0, pose.alpha, 0.0),
+            pose.transform(),
+        ))
+        .id()
+}
+
+impl GemPartsItem<'_, '_> {
+    /// Make it look like `gem`, touching only what has changed.
+    fn show(&mut self, art: &GemArt, gem: &Gem, pose: &Pose) {
+        self.tag
+            .set_if_neq(gem::pack(self.view.angle, pose.alpha, self.view.glow));
+        self.transform.set_if_neq(pose.transform());
+        // The colour changes when the board is shuffled.
+        let (mesh, material) = &art.looks[gem.color];
+        if self.mesh.0 != *mesh {
+            self.mesh.0 = mesh.clone();
+            self.material.0 = material.clone();
+        }
     }
+}
+
+/// Have a special gem shine on the others.
+fn add_light(lights: &mut Lights, gem: &Gem, pose: &Pose, shine: f32) {
+    let kind = match gem.special {
+        Some(SpecialKind::Flame) => &mut lights.fires,
+        Some(SpecialKind::Lightning) => &mut lights.storms,
+        Some(SpecialKind::Hypercube) | None => return,
+    };
+    let middle = pose.transform().translation.xy();
+    kind.push(gem::light(gem.id, middle, shine * pose.alpha));
 }
 
 /// A gem as it is turned, and the entity that draws it.
@@ -293,13 +310,20 @@ struct Turned<'a> {
     angle: f32,
 }
 
-impl Turned<'_> {
+/// What draws the auras of one kind.
+#[derive(SystemParam)]
+struct Auras<'w, 's, M: Aura> {
+    materials: ResMut<'w, Assets<M>>,
+    placed: Query<'w, 's, &'static mut MeshMaterial2d<M>>,
+}
+
+impl<M: Aura> Auras<'_, '_, M> {
     /// Give the gem an aura if it is to have one, fitted to its edge, or else take it away.
-    fn surround<M: Aura>(
-        &self,
+    fn surround(
+        &mut self,
         commands: &mut Commands,
         art: &GemArt,
-        materials: &mut Assets<M>,
+        turned: &Turned,
         aura: &mut Option<AuraView<M>>,
         wanted: bool,
     ) {
@@ -309,25 +333,34 @@ impl Turned<'_> {
             }
             return;
         }
-        let shape = (self.gem.color, self.angle);
+        let shape = (turned.gem.color, turned.angle);
         if aura.as_ref().is_some_and(|aura| aura.shape == shape) {
             return;
         }
-        let outline = gem::silhouette(&art.corners[self.gem.color], self.angle);
+        let outline = gem::silhouette(&art.corners[turned.gem.color], turned.angle);
         let look = M::around(Edge::new(&outline, art.top));
         if let Some(aura) = aura {
             aura.shape = shape;
-            if let Some(mut material) = materials.get_mut(&aura.material) {
+            if let Some(mut material) = self.materials.get_mut(&aura.material) {
                 *material = look;
             }
         } else {
-            let material = materials.add(look);
-            let bundle = aura::bundle(self.gem.id, &art.aura_quad, material.clone());
+            let material = self.materials.add(look);
+            let bundle = aura::bundle(turned.gem.id, &art.aura_quad, material.clone());
             *aura = Some(AuraView {
-                entity: commands.spawn((bundle, ChildOf(self.entity))).id(),
+                entity: commands.spawn((bundle, ChildOf(turned.entity))).id(),
                 material,
                 shape,
             });
+        }
+    }
+
+    /// Have Bevy look at the depth of an aura again.
+    fn requeue(&mut self, aura: &Option<AuraView<M>>) {
+        if let Some(aura) = aura
+            && let Ok(mut material) = self.placed.get_mut(aura.entity)
+        {
+            material.set_changed();
         }
     }
 }

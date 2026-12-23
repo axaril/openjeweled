@@ -3,7 +3,7 @@
 //! Positions are written as in an image editor: origin at the top left, y pointing down.
 //! [`at`] converts them to Bevy's world space.
 
-use crate::sim::SIZE;
+use crate::sim::{Pos, SIZE};
 use bevy::{camera::ScalingMode, prelude::*};
 
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
@@ -33,8 +33,8 @@ pub mod z {
 }
 
 /// A transform for a point in design space.
-pub fn at(x: f32, y: f32, z: f32) -> Transform {
-    Transform::from_xyz(x - DESIGN.x / 2.0, DESIGN.y / 2.0 - y, z)
+pub fn at(p: Vec2, z: f32) -> Transform {
+    Transform::from_xyz(p.x - DESIGN.x / 2.0, DESIGN.y / 2.0 - p.y, z)
 }
 
 /// Convert a world position to design space.
@@ -45,6 +45,11 @@ pub fn to_design(world: Vec2) -> Vec2 {
 /// Centre of a cell. Fractions are positions between cells.
 pub fn cell_center(row: f32, col: f32) -> Vec2 {
     BOARD + Vec2::new(col + 0.5, row + 0.5) * CELL
+}
+
+/// The same for a place on the board.
+pub fn pos_center(p: Pos) -> Vec2 {
+    cell_center(p.row as f32, p.col as f32)
 }
 
 pub fn plugin(app: &mut App) {
@@ -63,6 +68,6 @@ fn setup(mut commands: Commands) {
             },
             ..OrthographicProjection::default_2d()
         }),
-        at(VIEW_CENTER.x, VIEW_CENTER.y, 0.0),
+        at(VIEW_CENTER, 0.0),
     ));
 }

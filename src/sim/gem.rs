@@ -1,0 +1,126 @@
+//! A gem, and what the cells of the board hold.
+
+use super::{Blasted, Cause, Pos, SpecialKind, explosions::delay_until_struck, strike_reach};
+
+/// How long a swap takes.
+pub(super) const SWAP_TICKS: u32 = 24;
+/// How long a gem takes to vanish. Until then it holds up the gems above it.
+pub(super) const CLEAR_TICKS: u32 = 30;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum GemState {
+    /// At rest, or falling if `y` is still above its row.
+    Free,
+    /// Trading places with the gem at `with`.
+    Swapping {
+        with: Pos,
+        ticks: u32,
+        returning: bool,
+    },
+    Clearing {
+        ticks: u32,
+        cause: Cause,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Gem {
+    pub id: u32,
+    pub color: usize,
+    /// Vertical position in rows. A gem owns the cell it is falling to, so `y <= row`.
+    pub y: f32,
+    /// Falling speed in rows per second.
+    pub(super) vy: f32,
+    pub state: GemState,
+    /// Never a [`SpecialKind::Hypercube`] so far.
+    pub special: Option<SpecialKind>,
+    /// Burns down while the gem is free, so a gem hit in mid-swap finishes the swap first.
+    pub(super) fuse: Option<Fuse>,
+    /// Set while the gem is being moved by a player's move, directly or by cascade.
+    pub(super) cause: Option<Cause>,
+}
+
+impl Gem {
+    pub(super) fn at_rest(&self, row: usize) -> bool {
+        self.state == GemState::Free && self.fuse.is_none() && self.y == row as f32
+    }
+
+    pub fn is_flame(&self) -> bool {
+        self.special == Some(SpecialKind::Flame)
+    }
+
+    pub fn is_lightning(&self) -> bool {
+        self.special == Some(SpecialKind::Lightning)
+    }
+
+    /// Whether the gem waits to be destroyed by lightning. It stays where it is until then.
+    pub(super) fn is_held(&self) -> bool {
+        self.fuse.is_some_and(|fuse| fuse.struck)
+    }
+
+    /// Whether the gem is being destroyed, or is about to be.
+    pub(super) fn is_doomed(&self) -> bool {
+        self.fuse.is_some() || matches!(self.state, GemState::Clearing { .. })
+    }
+
+    /// Have lightning from a lightning gem at `y` and `from_col` destroy this gem in its turn.
+    pub(super) fn strike(&mut self, col: usize, y: f32, from_col: usize, cause: Cause) {
+        let away = (self.y - y).abs().max(col.abs_diff(from_col) as f32);
+        self.vy = 0.0;
+        self.fuse = Some(Fuse {
+            ticks: delay_until_struck(away, strike_reach(y, from_col)),
+            cause,
+            struck: true,
+            spent: false,
+        });
+    }
+
+    pub(super) fn blasted(&self, col: usize) -> Blasted {
+        Blasted {
+            y: self.y,
+            col,
+            color: self.color,
+        }
+    }
+
+    /// Progress of the current swap or clear, 0 to 1.
+    pub fn progress(&self) -> f32 {
+        match self.state {
+            GemState::Free => 0.0,
+            GemState::Swapping { ticks, .. } => ticks as f32 / SWAP_TICKS as f32,
+            GemState::Clearing { ticks, .. } => ticks as f32 / CLEAR_TICKS as f32,
+        }
+    }
+}
+
+/// A gem that an explosion has reached but not yet destroyed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Fuse {
+    pub(super) ticks: u32,
+    pub(super) cause: Cause,
+    /// Whether it was lit by lightning.
+    pub(super) struck: bool,
+    /// Whether the gem has gone off already, if it is a special gem.
+    pub(super) spent: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Cell {
+    /// A hole remembers what made it, so that gems falling into it join the chain.
+    Empty(Option<Cause>),
+    Gem(Gem),
+}
+
+impl Cell {
+    /// What the cell is part of: what is destroying its gem, or else what moved it.
+    pub(super) fn cause(&self) -> Option<Cause> {
+        match self {
+            Cell::Empty(cause) => *cause,
+            Cell::Gem(gem) => match (gem.fuse, gem.state) {
+                (Some(fuse), _) => Some(fuse.cause),
+                (None, GemState::Clearing { cause, .. }) => Some(cause),
+                (None, _) => gem.cause,
+            },
+        }
+    }
+}

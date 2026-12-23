@@ -298,7 +298,7 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
         .chain((0..SIZE).map(|col| (7.0, col)))
         .map(|(y, col): (f32, usize)| {
             let away = (7.0 - y) + col.abs_diff(2) as f32;
-            (strike_delay(away, 7) + 1, y, col)
+            (explosions::delay_until_struck(away, 7) + 1, y, col)
         })
         .collect();
     let order = |a: &(u32, f32, usize), b: &(u32, f32, usize)| a.partial_cmp(b).unwrap();

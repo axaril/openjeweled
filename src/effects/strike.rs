@@ -2,18 +2,12 @@
 
 use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at},
-    material::blend_premultiplied,
+    material::premultiplied_material,
     sim::{SIZE, STRIKE_DELAY, STRIKE_SPREAD, TICK_HZ},
 };
 use bevy::{
-    asset::embedded_asset,
-    mesh::MeshVertexBufferLayoutRef,
-    prelude::*,
-    render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-    },
-    shader::ShaderRef,
-    sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
+    asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
+    sprite_render::Material2dPlugin,
 };
 
 /// From the middle to the side of the strip it is drawn on, in cells. The shader stays inside
@@ -43,7 +37,7 @@ impl StrikeMaterial {
     /// how long it flashes at each gem, both in seconds.
     pub fn new(reach: usize, life: f32, flash: f32) -> Self {
         let progress = |ticks| ticks as f32 / TICK_HZ as f32 / life;
-        let corner = |x, y| at(BOARD.x + x, BOARD.y + y, 0.0).translation.xy() / CELL;
+        let corner = |x, y| at(BOARD + Vec2::new(x, y), 0.0).translation.xy() / CELL;
         let (low, high) = (corner(0.0, BOARD_SIZE), corner(BOARD_SIZE, 0.0));
         Self {
             board: Vec4::new(low.x, low.y, high.x, high.y),
@@ -57,29 +51,7 @@ impl StrikeMaterial {
     }
 }
 
-impl Material2d for StrikeMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://openjeweled/effects/strike.wesl".into()
-    }
-
-    fn fragment_shader() -> ShaderRef {
-        Self::vertex_shader()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode2d {
-        AlphaMode2d::Blend
-    }
-
-    fn specialize(
-        _: &Material2dPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: Material2dKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        blend_premultiplied(descriptor);
-        Ok(())
-    }
-}
+premultiplied_material!(StrikeMaterial, vertex + fragment "effects/strike.wesl");
 
 /// What it is drawn on, once for the row and once, turned, for the column. Long enough to
 /// cross the board from any cell. 1 unit is a cell; see [`SCALE`](super::burst::SCALE).

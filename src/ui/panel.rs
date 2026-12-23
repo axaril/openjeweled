@@ -3,17 +3,13 @@
 use super::Shown;
 use crate::{
     layout::{BOARD, BOARD_SIZE, SIDEBAR, VIEW_CENTER, at, z},
-    material::blend_premultiplied,
+    material::premultiplied_material,
 };
 use bevy::{
     asset::embedded_asset,
-    mesh::MeshVertexBufferLayoutRef,
     prelude::*,
-    render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
-    },
-    shader::ShaderRef,
-    sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
+    render::render_resource::{AsBindGroup, ShaderType},
+    sprite_render::Material2dPlugin,
 };
 
 /// Room around a panel for its brackets and its shadow.
@@ -43,25 +39,7 @@ struct Look {
     padding: Vec2,
 }
 
-impl Material2d for PanelMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://openjeweled/ui/panel.wesl".into()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode2d {
-        AlphaMode2d::Blend
-    }
-
-    fn specialize(
-        _: &Material2dPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: Material2dKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        blend_premultiplied(descriptor);
-        Ok(())
-    }
-}
+premultiplied_material!(PanelMaterial, fragment "ui/panel.wesl");
 
 fn setup(
     mut commands: Commands,
@@ -69,7 +47,7 @@ fn setup(
     mut materials: ResMut<Assets<PanelMaterial>>,
 ) {
     let mut panel = |middle: Vec2, size: Vec2, sidebar: f32, opacity: f32, z: f32| {
-        let place = at(middle.x, middle.y, z);
+        let place = at(middle, z);
         let look = Look {
             middle: place.translation.xy(),
             half_size: size / 2.0,

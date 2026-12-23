@@ -112,6 +112,8 @@ struct Varyings {
     @location(6) world: vec2<f32>,
     /// The middle of the gem, in half cells.
     @location(7) @interpolate(flat) middle: vec2<f32>,
+    /// The number of the facet that this is on.
+    @location(9) @interpolate(flat) facet: u32,
 }
 
 /// From the gem before turning to the gem as it is seen.
@@ -146,6 +148,7 @@ fn vertex(vertex: Vertex) -> Varyings {
     out.local = v.position;
     out.normal = v.normal;
     out.layer = u32(v.uv.x + 0.5);
+    out.facet = u32(v.uv.y + 0.5);
 
     let p = turned(v.position, turn);
     // Everything is drawn flat at the depth of the entity.
@@ -210,20 +213,6 @@ fn exit(origin: vec3<f32>, direction: vec3<f32>) -> Exit {
     let weight = exp(-(second - nearest) / SOFTNESS);
     out.share = weight / (1.0 + weight);
     return out;
-}
-
-/// The facet that has this normal. Before turning.
-fn facet_of(normal: vec3<f32>) -> u32 {
-    var best = 0u;
-    var closest = -1.0;
-    for (var i = 0u; i < gem.facet_count; i++) {
-        let cosine = dot(gem.facets[i].xyz, normal);
-        if cosine > closest {
-            closest = cosine;
-            best = i;
-        }
-    }
-    return best;
 }
 
 /// How far a ray from inside the gem goes before it meets a facet.
@@ -330,6 +319,9 @@ fn stormlight(
         }
         let to = storm.xy - at;
         let fade = saturate(1.0 - length(to) / STORMLIGHT_REACH);
+        if fade <= 0.0 {
+            continue;
+        }
         let facing = saturate(dot(near, normalize(vec3<f32>(to, 0.9))));
         light += storm.z * crackle(globals.time, storm.w) * fade * fade
             * (0.45 * facing + 1.3 * pow(facing, 10.0));
@@ -423,6 +415,7 @@ fn sweeps(p: vec3<f32>, normal: vec3<f32>, to_edge: f32, phase: f32) -> vec4<f32
 fn shade(
     p: vec3<f32>,
     normal: vec3<f32>,
+    facet: u32,
     turn: mat3x3<f32>,
     glow: f32,
     world: vec2<f32>,
@@ -434,7 +427,6 @@ fn shade(
     let near = normalize(turned(normal, turn) + gem.bend * turned(p, turn));
     let behind = exit(p, refract(ray, normal, gem.refraction));
     let far = turned(behind.normal, turn);
-    let facet = facet_of(normal);
 
     var light = gem.base + 0.15 * glow;
     var highlights = 0.0;
@@ -449,8 +441,14 @@ fn shade(
     let storm = own_storm(middle);
     let storms = stormlight(world / HALF_CELL, middle, near, facet, behind);
     // Added to the highlights, so that facets without one light up as well.
-    let flashes = own.x * shimmer(facet, behind, own.y) + storm.x * shimmer(facet, behind, storm.y)
-        + 0.8 * (others.y + storms.y);
+    var flashes = 0.8 * (others.y + storms.y);
+    // Most gems have neither, and working out the shimmer is slow.
+    if own.x > 0.0 {
+        flashes += own.x * shimmer(facet, behind, own.y);
+    }
+    if storm.x > 0.0 {
+        flashes += storm.x * shimmer(facet, behind, storm.y);
+    }
     light += highlights + SHIMMER * min(flashes, 1.5) + 0.35 * (others.x + storms.x);
     var color = mix(gem.dark.rgb, gem.mid.rgb, saturate(light));
     color = mix(color, gem.pale.rgb, saturate(light - 1.0));
@@ -498,7 +496,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         color = vec4<f32>(gem.dark.rgb * 0.25, 0.85 * in.alpha);
     } else {
         let turn = mat3x3<f32>(in.turn_x, in.turn_y, cross(in.turn_x, in.turn_y));
-        let shaded = shade(in.local, normalize(in.normal), turn, in.glow, in.world, in.middle);
+        let shaded = shade(in.local, normalize(in.normal), in.facet, turn, in.glow, in.world, in.middle);
         color = vec4<f32>(shaded, in.alpha);
     }
     return to_output(color);

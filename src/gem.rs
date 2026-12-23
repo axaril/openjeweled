@@ -19,7 +19,7 @@ pub use cuts::NEUTRAL_TURNS;
 pub use looks::GEM_COLORS;
 pub use solid::silhouette;
 
-use crate::{layout::CELL, sim::COLORS};
+use crate::{layout::CELL, material::shader_path, sim::COLORS};
 use bevy::{
     asset::embedded_asset,
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
@@ -123,7 +123,7 @@ pub fn light(gem: u32, middle: Vec2, brightness: f32) -> Vec4 {
 
 impl Material2d for GemMaterial {
     fn vertex_shader() -> ShaderRef {
-        "embedded://openjeweled/gem.wesl".into()
+        shader_path!("gem.wesl").into()
     }
 
     fn fragment_shader() -> ShaderRef {

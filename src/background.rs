@@ -1,6 +1,9 @@
 //! What is behind the board, drawn by `background.wesl`.
 
-use crate::layout::{VIEW_CENTER, at, z};
+use crate::{
+    layout::{VIEW_CENTER, at, z},
+    material::shader_path,
+};
 use bevy::{
     asset::embedded_asset,
     prelude::*,
@@ -21,7 +24,7 @@ struct BackgroundMaterial {}
 
 impl Material2d for BackgroundMaterial {
     fn fragment_shader() -> ShaderRef {
-        "embedded://openjeweled/background.wesl".into()
+        shader_path!("background.wesl").into()
     }
 }
 
@@ -37,7 +40,7 @@ fn setup(
         Background,
         Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
         MeshMaterial2d(materials.add(BackgroundMaterial {})),
-        at(VIEW_CENTER.x, VIEW_CENTER.y, z::BACKGROUND),
+        at(VIEW_CENTER, z::BACKGROUND),
     ));
 }
 

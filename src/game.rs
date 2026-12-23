@@ -134,15 +134,17 @@ impl Game {
             return;
         }
         // Mid-cascade there may be nothing to suggest yet; that costs no cooldown.
-        let sim = self.session.sim();
-        let moves = sim.available_moves();
-        if let Some(&swap) = moves.get(sim.tick as usize % moves.len().max(1)) {
-            self.hint = Some(Hint {
-                swap,
-                remaining: HINT_SHOWN,
-            });
+        if let Some(swap) = self.session.sim().suggest_move() {
+            self.point_out(swap);
             self.hint_cooldown = HINT_COOLDOWN;
         }
+    }
+
+    fn point_out(&mut self, swap: Swap) {
+        self.hint = Some(Hint {
+            swap,
+            remaining: HINT_SHOWN,
+        });
     }
 
     /// Advance what is on screen by one tick.
@@ -166,12 +168,8 @@ impl Game {
             && let Some(setup) = self.setups.pop_front()
             && let Some(swap) = self.session.prepare(setup)
         {
-            self.selected = None;
-            self.drag = None;
-            self.hint = Some(Hint {
-                swap,
-                remaining: HINT_SHOWN,
-            });
+            self.drop_gestures();
+            self.point_out(swap);
         }
     }
 
@@ -445,7 +443,7 @@ fn direction_keys(keys: Res<ButtonInput<KeyCode>>, pointer: Res<Pointer>, mut ga
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{layout::cell_center, sim::GemState};
+    use crate::{layout::pos_center, sim::GemState};
 
     /// Press a key with the pointer over a cell, and return where the gem there is going.
     fn press_key(game: Game, key: KeyCode, over: Pos) -> Option<Pos> {
@@ -455,7 +453,7 @@ mod tests {
         app.insert_resource(game)
             .insert_resource(keys)
             .insert_resource(Pointer {
-                position: Some(cell_center(over.row as f32, over.col as f32)),
+                position: Some(pos_center(over)),
                 ..default()
             })
             .add_systems(Update, direction_keys);

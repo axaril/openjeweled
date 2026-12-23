@@ -7,7 +7,8 @@ use bevy::{
     prelude::*,
 };
 
-// The layers of a mesh, stored in the x of its UVs. Must match the constants in `gem.wesl`.
+// The layers of a mesh, stored in the x of its UVs. The y is the number of the facet.
+// Must match the constants in `gem.wesl`.
 const SOLID: f32 = 0.0;
 const OUTLINE: f32 = 1.0;
 const SHADOW: f32 = 2.0;
@@ -53,7 +54,7 @@ pub fn mesh(facets: &[Facet], backing: &[(f32, f32)], sparkle: bool) -> Mesh {
             for corner in &corners {
                 positions.push(*corner + outwards(facets, *corner) * growth);
                 normals.push(facet.normal);
-                uvs.push(Vec2::new(layer, 0.0));
+                uvs.push(Vec2::new(layer, index as f32));
             }
             for i in 2..corners.len() as u32 {
                 indices.extend([first, first + i - 1, first + i]);

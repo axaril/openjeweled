@@ -34,7 +34,7 @@ enum Frame {
     Draw,
 }
 
-fn main() {
+fn main() -> AppExit {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -72,5 +72,6 @@ fn main() {
     ));
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins(demo::plugin);
-    app.run();
+    // Returned so that a failed demo gives an exit code.
+    app.run()
 }

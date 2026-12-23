@@ -1,15 +1,9 @@
 //! The making of a lightning gem, drawn by `charge.wesl`.
 
-use crate::material::blend_premultiplied;
+use crate::material::premultiplied_material;
 use bevy::{
-    asset::embedded_asset,
-    mesh::MeshVertexBufferLayoutRef,
-    prelude::*,
-    render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-    },
-    shader::ShaderRef,
-    sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
+    asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
+    sprite_render::Material2dPlugin,
 };
 
 /// From the middle to the side of the square it is drawn on, in cells. The shader stays
@@ -25,29 +19,7 @@ pub fn plugin(app: &mut App) {
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct ChargeMaterial {}
 
-impl Material2d for ChargeMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://openjeweled/effects/charge.wesl".into()
-    }
-
-    fn fragment_shader() -> ShaderRef {
-        Self::vertex_shader()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode2d {
-        AlphaMode2d::Blend
-    }
-
-    fn specialize(
-        _: &Material2dPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: Material2dKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        blend_premultiplied(descriptor);
-        Ok(())
-    }
-}
+premultiplied_material!(ChargeMaterial, vertex + fragment "effects/charge.wesl");
 
 /// What it is drawn on. 1 unit is a cell; see [`SCALE`](super::burst::SCALE).
 pub fn quad() -> Mesh {

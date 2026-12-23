@@ -28,30 +28,38 @@ pub fn makes_match(colors: &Colors, p: Pos) -> bool {
 
 /// The swaps that would make a match.
 pub fn moves_in(colors: &Colors) -> Vec<Swap> {
-    let mut moves = Vec::new();
+    find_moves(colors).collect()
+}
+
+/// Whether there is any such swap. Stops at the first.
+pub fn has_move(colors: &Colors) -> bool {
+    find_moves(colors).next().is_some()
+}
+
+fn find_moves(colors: &Colors) -> impl Iterator<Item = Swap> {
     let mut colors = *colors;
-    for a in positions() {
-        for (row, col) in [(0, 1), (1, 0)] {
-            let Some(b) = a.offset(row, col) else {
-                continue;
-            };
+    positions()
+        .flat_map(|a| [(a, a.offset(0, 1)), (a, a.offset(1, 0))])
+        .filter_map(move |(a, b)| {
+            let b = b?;
             let (ca, cb) = (colors[a.row][a.col], colors[b.row][b.col]);
             if ca.is_none() || cb.is_none() || ca == cb {
-                continue;
+                return None;
             }
             colors[a.row][a.col] = cb;
             colors[b.row][b.col] = ca;
             // `from` is the gem that completes the match.
-            if makes_match(&colors, b) {
-                moves.push(Swap { from: a, to: b });
+            let swap = if makes_match(&colors, b) {
+                Some(Swap { from: a, to: b })
             } else if makes_match(&colors, a) {
-                moves.push(Swap { from: b, to: a });
-            }
+                Some(Swap { from: b, to: a })
+            } else {
+                None
+            };
             colors[a.row][a.col] = ca;
             colors[b.row][b.col] = cb;
-        }
-    }
-    moves
+            swap
+        })
 }
 
 /// Lines of three or more, merged into one group wherever they share a gem.

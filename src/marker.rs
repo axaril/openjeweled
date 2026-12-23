@@ -4,19 +4,13 @@
 use crate::{
     Frame,
     game::Game,
-    layout::{at, cell_center, z},
-    material::blend_premultiplied,
+    layout::{at, pos_center, z},
+    material::premultiplied_material,
     sim::Pos,
 };
 use bevy::{
-    asset::embedded_asset,
-    mesh::MeshVertexBufferLayoutRef,
-    prelude::*,
-    render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-    },
-    shader::ShaderRef,
-    sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
+    asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
+    sprite_render::Material2dPlugin,
 };
 
 /// Both include room for the outline.
@@ -45,25 +39,7 @@ struct MarkerMaterial {
     marker: Vec4,
 }
 
-impl Material2d for MarkerMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://openjeweled/marker.wesl".into()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode2d {
-        AlphaMode2d::Blend
-    }
-
-    fn specialize(
-        _: &Material2dPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: Material2dKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        blend_premultiplied(descriptor);
-        Ok(())
-    }
-}
+premultiplied_material!(MarkerMaterial, fragment "marker.wesl");
 
 fn setup(
     mut commands: Commands,
@@ -81,7 +57,7 @@ fn setup(
             MeshMaterial2d(materials.add(MarkerMaterial {
                 marker: Vec4::new(size, size, is_arrow, 0.0),
             })),
-            at(0.0, 0.0, z::MARKERS),
+            at(Vec2::ZERO, z::MARKERS),
             Visibility::Hidden,
         ));
     }
@@ -106,8 +82,7 @@ fn place(
             Visibility::Hidden
         });
         if let Some(p) = cell {
-            let center = cell_center(p.row as f32, p.col as f32);
-            *transform = at(center.x, center.y - lift, z::MARKERS);
+            *transform = at(pos_center(p) - Vec2::Y * lift, z::MARKERS);
         }
     }
 }

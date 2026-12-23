@@ -127,9 +127,13 @@ fn fade(
     mut shadows: Query<(&Fading, &mut Text2dShadow)>,
 ) {
     for (fading, mut text) in &mut texts {
-        text.0.set_alpha(fading.alpha());
+        let faded = text.0.with_alpha(fading.alpha());
+        text.set_if_neq(TextColor(faded));
     }
     for (fading, mut shadow) in &mut shadows {
-        shadow.color.set_alpha(fading.alpha());
+        let faded = shadow.color.with_alpha(fading.alpha());
+        if shadow.color != faded {
+            shadow.color = faded;
+        }
     }
 }

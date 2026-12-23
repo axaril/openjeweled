@@ -2,7 +2,7 @@
 //! the drawing.
 
 use super::warp::Warp;
-use crate::game::Game;
+use crate::{game::Game, material::shader_path};
 use bevy::{
     asset::embedded_asset,
     core_pipeline::{
@@ -43,7 +43,7 @@ pub struct Tape {
 
 impl FullscreenMaterial for Tape {
     fn fragment_shader() -> ShaderRef {
-        "embedded://openjeweled/effects/tape.wesl".into()
+        shader_path!("effects/tape.wesl").into()
     }
 
     fn schedule() -> impl ScheduleLabel + Clone {

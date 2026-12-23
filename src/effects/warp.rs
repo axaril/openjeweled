@@ -1,6 +1,7 @@
 //! Bends the finished picture around explosions. `warp.wesl` does the bending.
 
-use crate::layout::CELL;
+use super::motion::Fading;
+use crate::{layout::CELL, material::shader_path};
 use bevy::{
     asset::embedded_asset,
     core_pipeline::{
@@ -61,9 +62,50 @@ impl Warp {
     }
 }
 
+/// An explosion, which bends the picture.
+#[derive(Component)]
+pub struct Exploding {
+    /// 1 for that of a flame gem.
+    pub size: f32,
+}
+
+/// Bend the picture around the explosions.
+pub fn bend(
+    mut commands: Commands,
+    time: Res<Time>,
+    explosions: Query<(&Transform, &Fading, &Exploding)>,
+    camera: Single<(Entity, &Transform, &Projection, Option<&mut Warp>), With<Camera2d>>,
+) {
+    let (camera, place, projection, old) = camera.into_inner();
+    let Projection::Orthographic(projection) = projection else {
+        return;
+    };
+    let middle = place.translation.xy();
+    let view = Rect {
+        min: projection.area.min + middle,
+        max: projection.area.max + middle,
+    };
+    let warp = Warp::new(
+        view,
+        explosions.iter().map(|(place, fading, exploding)| {
+            (place.translation.xy(), fading.progress(), exploding.size)
+        }),
+    );
+    // It also runs for a moment at the start, so that the shader is ready when it is needed.
+    if warp.is_idle() && time.elapsed_secs() > 1.0 {
+        if old.is_some() {
+            commands.entity(camera).remove::<Warp>();
+        }
+    } else if let Some(mut old) = old {
+        old.set_if_neq(warp);
+    } else {
+        commands.entity(camera).insert(warp);
+    }
+}
+
 impl FullscreenMaterial for Warp {
     fn fragment_shader() -> ShaderRef {
-        "embedded://openjeweled/effects/warp.wesl".into()
+        shader_path!("effects/warp.wesl").into()
     }
 
     fn schedule() -> impl ScheduleLabel + Clone {
