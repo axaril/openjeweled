@@ -4,12 +4,14 @@ use crate::{
     Frame,
     board::GEM_COLORS,
     game::SimEvent,
+    gem::{self, GemMaterial, Shard},
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, z},
     replay::AWESOME_POINTS,
-    sim::{Event, SpecialKind},
+    sim::{COLORS, Event, SpecialKind},
 };
 use bevy::{
     asset::RenderAssetUsages,
+    mesh::MeshTag,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     sprite::Text2dShadow,
@@ -25,9 +27,11 @@ const COMPLIMENTS: [(u32, &str); 5] = [
     (AWESOME_POINTS, "excellent"),
 ];
 
-const SHARDS_PER_GEM: u32 = 6;
-const SHARD_FRAMES: f32 = 40.0;
-const SHARD_SIZE: f32 = 30.0;
+/// Size of a shard, compared with the piece of the gem it is cut from.
+const SHARD_SCALE: f32 = 0.3;
+
+/// How often a shard sparkles, in flashes per second.
+const SPARKLE_RATE: f32 = 3.0;
 
 /// The sheet shows one flame from start to end, 8 x 8 frames.
 const FLAME_FRAMES: f32 = 64.0;
@@ -37,7 +41,8 @@ const FLAMES_PER_BLAST: u32 = 36;
 
 #[derive(Resource)]
 struct EffectArt {
-    shards: Handle<Image>,
+    /// By colour.
+    shards: [Vec<Shard>; COLORS],
     flames: Handle<Image>,
     flash: Handle<Image>,
     glow_ring: Handle<Image>,
@@ -57,10 +62,14 @@ struct Fading {
     pop: bool,
 }
 
+/// Turns in all three dimensions and sparkles, as a shard does.
 #[derive(Component)]
-struct Spinning {
-    frame: f32,
+struct Tumbling {
+    axis: Dir3,
+    /// Radians per second.
     speed: f32,
+    /// From 0 to 1. Keeps the shards from sparkling in step.
+    phase: f32,
 }
 
 /// Changes size over its life, quickly at first, and turns.
@@ -109,9 +118,15 @@ fn flash() -> Image {
     )
 }
 
-fn load(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
+fn load(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<GemMaterial>>,
+) {
     commands.insert_resource(EffectArt {
-        shards: assets.load("gems/special/sheets/gem_shards.png"),
+        shards: gem::build_shards(&mut meshes, &mut materials),
         flames: assets.load("art/help_screens/flame_gem_help/0_flame63.png"),
         flash: images.add(flash()),
         glow_ring: assets.load("art/effects/flame_gem_creation/flame_gem/large_ring.png"),
@@ -144,16 +159,9 @@ fn spawn(
         match event {
             Event::Matched(m) => {
                 let color = GEM_COLORS[m.color];
-                let center = cell_center(m.origin.row as f32, m.origin.col as f32);
-                let flame = m.special == Some(SpecialKind::Flame);
-                for &p in &m.cells {
-                    // The gem at the origin stays, as a flame gem.
-                    if !(flame && p == m.origin) {
-                        let from = cell_center(p.row as f32, p.col as f32);
-                        scatter_shards(&mut commands, &art, &mut count, from, color);
-                    }
-                }
-                if flame {
+                // Matched gems only shrink away, in `draw_gems`. Shards are for explosions.
+                if m.special == Some(SpecialKind::Flame) {
+                    let center = cell_center(m.origin.row as f32, m.origin.col as f32);
                     ignite(&mut commands, &art, center);
                 }
                 let middle = m
@@ -167,7 +175,7 @@ fn spawn(
             Event::Exploded(e) => {
                 for gem in &e.gems {
                     let from = cell_center(gem.y, gem.col as f32);
-                    scatter_shards(&mut commands, &art, &mut count, from, GEM_COLORS[gem.color]);
+                    scatter_shards(&mut commands, &art.shards[gem.color], &mut count, from);
                 }
                 let center = cell_center(e.y, e.col as f32);
                 blast(&mut commands, &art, &mut count, center);
@@ -222,25 +230,26 @@ fn spawn(
     }
 }
 
-fn scatter_shards(
-    commands: &mut Commands,
-    art: &EffectArt,
-    count: &mut u32,
-    from: Vec2,
-    color: Color,
-) {
-    for _ in 0..SHARDS_PER_GEM {
+/// Break the gem centred on `from`. The pieces start out in their places in the gem.
+fn scatter_shards(commands: &mut Commands, shards: &[Shard], count: &mut u32, from: Vec2) {
+    for shard in shards {
         *count = count.wrapping_add(1) % 10_000;
-        let angle = spread(*count) * TAU;
+        let outwards = shard.offset.xy().to_angle();
+        let angle = outwards + (spread(*count) - 0.5) * 1.5;
         let speed = 120.0 + 260.0 * spread(*count * 7 + 3);
+        let place = shard.offset * CELL / 2.0;
+        let axis = Vec3::new(
+            spread(*count * 3) - 0.5,
+            spread(*count * 5 + 1) - 0.5,
+            spread(*count * 11) - 0.5,
+        );
         commands.spawn((
-            Sprite {
-                image: art.shards.clone(),
-                color,
-                rect: Some(shard_frame(0.0)),
-                ..default()
-            },
-            at(from.x, from.y, z::SHARDS),
+            Mesh2d(shard.mesh.clone()),
+            MeshMaterial2d(shard.material.clone()),
+            gem::pack(0.0, 1.0, 0.0),
+            // Design space has y down.
+            at(from.x + place.x, from.y - place.y, z::SHARDS)
+                .with_scale(Vec3::splat(CELL / 2.0 * SHARD_SCALE)),
             Fading {
                 age: 0.0,
                 life: 0.7,
@@ -248,9 +257,10 @@ fn scatter_shards(
                 gravity: 900.0,
                 pop: false,
             },
-            Spinning {
-                frame: spread(*count * 3) * SHARD_FRAMES,
-                speed: 40.0,
+            Tumbling {
+                axis: Dir3::new(axis).unwrap_or(Dir3::X),
+                speed: 5.0 + 7.0 * spread(*count * 13),
+                phase: spread(*count * 17),
             },
         ));
     }
@@ -357,16 +367,11 @@ fn flame_frame(t: f32) -> Rect {
     Rect::from_corners(corner, corner + FLAME_SIZE)
 }
 
-fn shard_frame(frame: f32) -> Rect {
-    let left = (frame % SHARD_FRAMES).floor() * SHARD_SIZE;
-    Rect::new(left, 0.0, left + SHARD_SIZE, SHARD_SIZE)
-}
-
 type Effect<'a> = (
     Entity,
     &'a mut Fading,
     &'a mut Transform,
-    Option<&'a mut Spinning>,
+    Option<(&'a Tumbling, &'a mut MeshTag)>,
     Option<&'a Growing>,
     Has<Burning>,
     Option<&'a mut Sprite>,
@@ -376,7 +381,7 @@ type Effect<'a> = (
 
 fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) {
     let dt = time.delta_secs();
-    for (entity, mut fading, mut transform, spinning, growing, burning, sprite, text, shadow) in
+    for (entity, mut fading, mut transform, tumbling, growing, burning, sprite, text, shadow) in
         &mut effects
     {
         fading.age += dt;
@@ -402,12 +407,15 @@ fn animate(mut commands: Commands, time: Res<Time>, mut effects: Query<Effect>) 
         }
         // Hold, then fade over the last 40%.
         let alpha = ((1.0 - t) / 0.4).min(1.0);
+        if let Some((tumbling, mut tag)) = tumbling {
+            transform.rotate(Quat::from_axis_angle(*tumbling.axis, tumbling.speed * dt));
+            // Short flashes, dark in between.
+            let beat = (fading.age * SPARKLE_RATE + tumbling.phase) * TAU;
+            let sparkle = beat.sin().max(0.0).powi(3);
+            tag.set_if_neq(gem::pack(0.0, alpha, sparkle));
+        }
         if let Some(mut sprite) = sprite {
             sprite.color.set_alpha(alpha);
-            if let Some(mut spinning) = spinning {
-                spinning.frame += spinning.speed * dt;
-                sprite.rect = Some(shard_frame(spinning.frame));
-            }
             if burning {
                 sprite.rect = Some(flame_frame(t));
             }

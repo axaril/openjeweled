@@ -26,6 +26,23 @@ const EYE: f32 = 5.0;
 /// How far each layer behind the gem sticks out, back to front: a soft shadow, then the
 /// outline. The number is the layer as `gem.wesl` knows it.
 const BACKING: [(f32, f32); 4] = [(2.0, 0.075), (2.0, 0.045), (2.0, 0.015), (1.0, 0.028)];
+/// The same for a shard, which only has an outline.
+const SHARD_BACKING: [(f32, f32); 1] = [(1.0, 0.02)];
+
+/// The layer of the sparkle on a shard. Its strength is the glow given to [`pack`].
+const SPARKLE_LAYER: f32 = 3.0;
+
+/// Where the pieces of a broken gem are centred, roughly. Each point of the gem goes to the
+/// nearest of these. Uneven, so that the pieces differ. The flat cuts are thin in z.
+const SHARD_SEEDS: [Vec3; 7] = [
+    Vec3::new(0.06, -0.04, 0.05),
+    Vec3::new(0.46, 0.14, -0.10),
+    Vec3::new(0.16, 0.50, 0.12),
+    Vec3::new(-0.36, 0.34, -0.08),
+    Vec3::new(-0.44, -0.16, 0.10),
+    Vec3::new(-0.12, -0.52, -0.12),
+    Vec3::new(0.38, -0.40, 0.08),
+];
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "gem.wesl");
@@ -299,6 +316,29 @@ const LOOKS: [Look; COLORS] = [
     },
 ];
 
+/// Shards are lit by wide lamps, as they are seen from all sides and are too small and quick
+/// for the finer ones of a gem. Only the colours are those of the gem.
+fn shard_look(gem: &Look) -> Look {
+    Look {
+        colors: gem.colors,
+        rim: (0.3, 0.4),
+        refraction: 0.75,
+        bend: 0.5,
+        base: 0.05,
+        behind: [
+            lamp(2.6, -0.4, 0.25, 0.55),
+            lamp(-2.2, 0.5, 0.2, 0.5),
+            lamp(3.3, 0.7, 0.15, 0.45),
+        ],
+        front: [
+            lamp(-0.4, 0.6, 0.06, 1.1),
+            lamp(0.8, 0.3, 0.05, 0.9),
+            lamp(0.2, -0.7, 0.2, 0.3),
+            lamp(1.2, -0.6, 0.3, -0.5),
+        ],
+    }
+}
+
 /// The smallest turn after which each cut looks the same again.
 pub const NEUTRAL_TURNS: [f32; COLORS] = [PI, PI, TAU / 6.0, PI, PI, PI, TAU / 8.0];
 
@@ -319,38 +359,69 @@ pub fn build(
     let solids = solids();
     std::array::from_fn(|color| {
         let facets = &solids[color];
-        let look = &LOOKS[color];
-        let [dark, mid, pale, rim] = look.colors.map(|hex| Srgba::hex(hex).unwrap().into());
-        let mut uniform = GemUniform {
-            facets: [Vec4::ZERO; MAX_FACETS],
-            dark,
-            mid,
-            pale,
-            rim,
-            behind: look.behind.map(Lamp::packed),
-            front: look.front.map(Lamp::packed),
-            rim_start: look.rim.0,
-            rim_width: look.rim.1,
-            refraction: look.refraction,
-            bend: look.bend,
-            base: look.base,
-            facet_count: facets.len() as u32,
-            top,
-            fires: [Vec4::ZERO; MAX_FIRES],
-            fire_count: 0,
-            padding_0: 0,
-            padding_1: 0,
-            padding_2: 0,
-            padding_3: 0,
-        };
-        for (slot, facet) in uniform.facets.iter_mut().zip(facets) {
-            *slot = facet.normal.extend(facet.distance);
-        }
         (
-            meshes.add(mesh(facets)),
-            materials.add(GemMaterial { uniform }),
+            meshes.add(mesh(facets, &BACKING, false)),
+            materials.add(material(facets, &LOOKS[color], top)),
         )
     })
+}
+
+/// A piece of a broken gem.
+pub struct Shard {
+    pub mesh: Handle<Mesh>,
+    pub material: Handle<GemMaterial>,
+    /// Where its middle was in the gem.
+    pub offset: Vec3,
+}
+
+/// The pieces each colour breaks into. Index with [`crate::sim::Gem::color`].
+pub fn build_shards(
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<GemMaterial>,
+) -> [Vec<Shard>; COLORS] {
+    let solids = solids();
+    std::array::from_fn(|color| {
+        let look = shard_look(&LOOKS[color]);
+        shatter(&solids[color])
+            .into_iter()
+            .map(|(facets, offset)| Shard {
+                mesh: meshes.add(mesh(&facets, &SHARD_BACKING, true)),
+                // Shards may fly out over the top of the board.
+                material: materials.add(material(&facets, &look, 1e6)),
+                offset,
+            })
+            .collect()
+    })
+}
+
+fn material(facets: &[Facet], look: &Look, top: f32) -> GemMaterial {
+    let [dark, mid, pale, rim] = look.colors.map(|hex| Srgba::hex(hex).unwrap().into());
+    let mut uniform = GemUniform {
+        facets: [Vec4::ZERO; MAX_FACETS],
+        dark,
+        mid,
+        pale,
+        rim,
+        behind: look.behind.map(Lamp::packed),
+        front: look.front.map(Lamp::packed),
+        rim_start: look.rim.0,
+        rim_width: look.rim.1,
+        refraction: look.refraction,
+        bend: look.bend,
+        base: look.base,
+        facet_count: facets.len() as u32,
+        top,
+        fires: [Vec4::ZERO; MAX_FIRES],
+        fire_count: 0,
+        padding_0: 0,
+        padding_1: 0,
+        padding_2: 0,
+        padding_3: 0,
+    };
+    for (slot, facet) in uniform.facets.iter_mut().zip(facets) {
+        *slot = facet.normal.extend(facet.distance);
+    }
+    GemMaterial { uniform }
 }
 
 /// A plane. The solid is whatever lies behind all of its facets.
@@ -538,6 +609,35 @@ fn outline(facets: &[Facet], index: usize) -> Vec<Vec3> {
     corners
 }
 
+/// Break a solid into pieces. Each is centred on its own middle, and comes with where that
+/// was in the solid.
+fn shatter(solid: &[Facet]) -> Vec<(Vec<Facet>, Vec3)> {
+    let mut pieces = Vec::new();
+    for seed in SHARD_SEEDS {
+        let cuts = SHARD_SEEDS
+            .iter()
+            .filter(|&&other| other != seed)
+            .map(|&other| Facet::new(other - seed, (other + seed) / 2.0));
+        let all: Vec<Facet> = solid.iter().copied().chain(cuts).collect();
+        // Most facets of the solid do not reach this piece.
+        let (facets, outlines): (Vec<Facet>, Vec<Vec<Vec3>>) = (0..all.len())
+            .map(|index| (all[index], outline(&all, index)))
+            .filter(|(_, outline)| outline.len() >= 3)
+            .unzip();
+        let corners = outlines.concat();
+        if corners.is_empty() {
+            continue;
+        }
+        let middle = corners.iter().sum::<Vec3>() / corners.len() as f32;
+        let facets = facets
+            .into_iter()
+            .map(|f| f.transformed(Vec3::ONE, -middle))
+            .collect();
+        pieces.push((facets, middle));
+    }
+    pieces
+}
+
 /// The corners of each cut. Index with [`crate::sim::Gem::color`].
 pub fn corners() -> [Vec<Vec3>; COLORS] {
     solids().map(|facets| {
@@ -597,13 +697,14 @@ fn outwards(facets: &[Facet], corner: Vec3) -> Vec3 {
     direction / least.max(0.65)
 }
 
-/// The backing layers first, then the gem, so that they are painted in that order.
-fn mesh(facets: &[Facet]) -> Mesh {
+/// The `backing` layers first, then the solid, so that they are painted in that order.
+/// A square for the sparkle, if any, goes on top.
+fn mesh(facets: &[Facet], backing: &[(f32, f32)], sparkle: bool) -> Mesh {
     let mut positions = Vec::new();
     let mut normals = Vec::new();
     let mut uvs = Vec::new();
     let mut indices = Vec::new();
-    for (layer, growth) in BACKING.into_iter().chain([(0.0, 0.0)]) {
+    for (layer, growth) in backing.iter().copied().chain([(0.0, 0.0)]) {
         for (index, facet) in facets.iter().enumerate() {
             let corners = outline(facets, index);
             let first = positions.len() as u32;
@@ -616,6 +717,15 @@ fn mesh(facets: &[Facet]) -> Mesh {
                 indices.extend([first, first + i - 1, first + i]);
             }
         }
+    }
+    if sparkle {
+        let first = positions.len() as u32;
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            positions.push(Vec3::new(x, y, 0.0));
+            normals.push(Vec3::Z);
+            uvs.push(Vec2::new(SPARKLE_LAYER, 0.0));
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
     Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -657,6 +767,35 @@ mod tests {
                 sides / 2 + 2,
                 "colour {color}"
             );
+        }
+    }
+
+    fn volume(facets: &[Facet]) -> f32 {
+        (0..facets.len())
+            .map(|index| {
+                let corners = outline(facets, index);
+                (2..corners.len())
+                    .map(|i| corners[0].dot(corners[i - 1].cross(corners[i])) / 6.0)
+                    .sum::<f32>()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn shards_make_up_the_whole_gem() {
+        for (color, solid) in solids().iter().enumerate() {
+            let pieces = shatter(solid);
+            assert_eq!(pieces.len(), SHARD_SEEDS.len(), "colour {color}");
+            let mut total = 0.0;
+            for (facets, _) in &pieces {
+                assert!(facets.len() <= MAX_FACETS, "colour {color}");
+                // The shader needs the middle to be inside.
+                assert!(facets.iter().all(|f| f.distance > 0.0), "colour {color}");
+                let part = volume(facets) / volume(solid);
+                assert!(part > 0.01, "colour {color}: a piece is only {part}");
+                total += part;
+            }
+            assert!((total - 1.0).abs() < 0.01, "colour {color}: {total}");
         }
     }
 

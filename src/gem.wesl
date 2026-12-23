@@ -1,5 +1,6 @@
-// A gem: a convex solid that the vertex shader turns about its vertical axis, and that
-// the fragment shader looks into by tracing a refracted ray through its facets.
+// A gem or a shard of one: a convex solid that the vertex shader turns, and that the
+// fragment shader looks into by tracing a refracted ray through its facets. Gems turn about
+// their vertical axis, by the angle in the tag; shards tumble, by the entity's rotation.
 //
 // Space: 1 unit is half a cell, x right, y up, z towards the player.
 
@@ -68,14 +69,18 @@ const TAU: f32 = 6.2831853;
 const EYE: f32 = 5.0;
 /// How blurred the far facets look through the gem. Towards 0 they become sharp.
 const SOFTNESS: f32 = 0.03;
+/// How far the points of a sparkle reach from the middle of a shard.
+const SPARKLE_SIZE: f32 = 1.7;
+
 struct Varyings {
     @builtin(position) position: vec4<f32>,
     /// On the gem, before turning.
     @location(0) local: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    /// Cosine and sine of the turn.
-    @location(2) turn: vec2<f32>,
-    /// 0 for the gem, 1 for its outline, 2 and up for its shadow.
+    /// Where the turn takes the x and y axes.
+    @location(2) @interpolate(flat) turn_x: vec3<f32>,
+    @location(8) @interpolate(flat) turn_y: vec3<f32>,
+    /// 0 for the gem, 1 for its outline, 2 for its shadow, 3 for the sparkle on a shard.
     @location(3) layer: f32,
     @location(4) alpha: f32,
     @location(5) glow: f32,
@@ -84,12 +89,13 @@ struct Varyings {
     @location(7) @interpolate(flat) middle: vec2<f32>,
 }
 
-fn turned(v: vec3<f32>, turn: vec2<f32>) -> vec3<f32> {
-    return vec3<f32>(turn.x * v.x + turn.y * v.z, v.y, turn.x * v.z - turn.y * v.x);
+fn turned(v: vec3<f32>, turn: mat3x3<f32>) -> vec3<f32> {
+    return turn * v;
 }
 
-fn turned_back(v: vec3<f32>, turn: vec2<f32>) -> vec3<f32> {
-    return turned(v, vec2<f32>(turn.x, -turn.y));
+fn turned_back(v: vec3<f32>, turn: mat3x3<f32>) -> vec3<f32> {
+    // The transpose of a rotation undoes it.
+    return v * turn;
 }
 
 @vertex
@@ -100,29 +106,37 @@ fn vertex(vertex: Vertex) -> Varyings {
     let angle = f32(tag & 0xffffu) / 65536.0 * TAU;
 
     var out: Varyings;
-    out.turn = vec2<f32>(cos(angle), sin(angle));
+    let world_from_local = mesh_functions::get_world_from_local(vertex.instance_index);
+    // The scale is the same in x and y. In z it is not used.
+    let scale = length(world_from_local[0].xyz);
+    let entity_x = world_from_local[0].xyz / max(scale, 0.0001);
+    let entity_y = world_from_local[1].xyz / max(scale, 0.0001);
+    let entity_z = cross(entity_x, entity_y);
+    out.turn_x = cos(angle) * entity_x - sin(angle) * entity_z;
+    out.turn_y = entity_y;
+    let turn = mat3x3<f32>(out.turn_x, out.turn_y, cross(out.turn_x, out.turn_y));
     out.alpha = f32((tag >> 16u) & 0xffu) / 255.0;
     out.glow = f32(tag >> 24u) / 255.0;
     out.local = v.position;
     out.normal = v.normal;
     out.layer = v.uv.x;
 
-    let p = turned(v.position, out.turn);
+    let p = turned(v.position, turn);
     // Everything is drawn flat at the depth of the entity.
-    let w = 1.0 - p.z / EYE;
+    let w = select(1.0 - p.z / EYE, 1.0, out.layer > 2.5);
     var flat_position = p.xy / w;
-    if out.layer > 1.5 {
+    if out.layer > 2.5 {
+        // Always faces the player.
+        flat_position = v.position.xy * SPARKLE_SIZE * (0.5 + 0.5 * out.glow);
+    } else if out.layer > 1.5 {
         flat_position += vec2<f32>(0.055, -0.065);
     }
-    let world_from_local = mesh_functions::get_world_from_local(vertex.instance_index);
-    let world = mesh_functions::mesh2d_position_local_to_world(
-        world_from_local,
-        vec4<f32>(flat_position, 0.0, 1.0),
-    );
+    let middle = world_from_local[3];
+    let world = vec4<f32>(middle.xy + flat_position * scale, middle.z, 1.0);
     // Scaling by w changes nothing on screen, but makes interpolation correct.
     out.position = mesh_functions::mesh2d_position_world_to_clip(world) * w;
     out.world = world.xy;
-    out.middle = world_from_local[3].xy / HALF_CELL;
+    out.middle = middle.xy / HALF_CELL;
     return out;
 }
 
@@ -211,7 +225,7 @@ fn own_fire(middle: vec2<f32>) -> vec2<f32> {
 fn shade(
     p: vec3<f32>,
     normal: vec3<f32>,
-    turn: vec2<f32>,
+    turn: mat3x3<f32>,
     glow: f32,
     world: vec2<f32>,
     middle: vec2<f32>,
@@ -244,19 +258,30 @@ fn shade(
     return mix(color, gem.rim.rgb, rim);
 }
 
+/// A star with four points and a bright middle. `at` runs from -1 to 1.
+fn sparkle(at: vec2<f32>) -> f32 {
+    let star = saturate(1.0 - sqrt(abs(at.x)) - sqrt(abs(at.y)));
+    return saturate(2.5 * star + exp(-30.0 * dot(at, at)));
+}
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if in.world.y > gem.top {
         discard;
     }
     var color: vec4<f32>;
-    if in.layer > 1.5 {
+    if in.layer > 2.5 {
+        // Its strength is in the glow.
+        let strength = sparkle(in.local.xy) * in.glow * in.alpha;
+        color = vec4<f32>(mix(gem.pale.rgb, vec3<f32>(1.0), 0.7), strength);
+    } else if in.layer > 1.5 {
         // Several of these overlap, which softens the edge.
         color = vec4<f32>(0.0, 0.0, 0.0, 0.20 * in.alpha);
     } else if in.layer > 0.5 {
         color = vec4<f32>(gem.dark.rgb * 0.25, 0.85 * in.alpha);
     } else {
-        color = vec4<f32>(shade(in.local, normalize(in.normal), in.turn, in.glow, in.world, in.middle), in.alpha);
+        let turn = mat3x3<f32>(in.turn_x, in.turn_y, cross(in.turn_x, in.turn_y));
+        color = vec4<f32>(shade(in.local, normalize(in.normal), turn, in.glow, in.world, in.middle), in.alpha);
     }
 @if(TONEMAP_IN_SHADER)
     color = tonemapping::tone_mapping(color, view.color_grading);
