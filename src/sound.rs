@@ -1,4 +1,4 @@
-//! Plays sounds in answer to [`SimEvent`]s and to what the player does. Like drawing, it only
+//! Plays sounds in answer to [`SimEvent`]s, to [`GemHit`]s and to what the player does. Like drawing, it only
 //! reads the simulation. `recipes` says how each sound is made, and `synth`
 //! makes it.
 
@@ -7,7 +7,7 @@ mod synth;
 
 use crate::{
     Frame,
-    effects::COMPLIMENTS,
+    effects::{COMPLIMENTS, GemHit},
     game::{Action, Game, SimEvent},
     sim::{Event, MoveId, Pos, SpecialKind, level_for},
 };
@@ -34,10 +34,12 @@ enum Sound {
     Five,
     MakeFlame,
     MakeLightning,
-    /// A flame gem, a lightning gem and a hypercube going off.
+    /// A flame gem and a lightning gem going off.
     Blast,
     Zap,
-    Prism,
+    /// A hypercube going off, and its lightning as it leaps to another gem.
+    Jolt,
+    Arc,
     /// The gems hit by any of them.
     Shatter,
     /// Gems landing on each other.
@@ -51,7 +53,7 @@ enum Sound {
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 26] = [
+const LOUDNESS: [(Sound, f32); 27] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -66,7 +68,8 @@ const LOUDNESS: [(Sound, f32); 26] = [
     (Sound::MakeLightning, 0.09),
     (Sound::Blast, 0.09),
     (Sound::Zap, 0.18),
-    (Sound::Prism, 0.15),
+    (Sound::Jolt, 0.14),
+    (Sound::Arc, 0.075),
     (Sound::Shatter, 0.125),
     (Sound::Land, 0.032),
     (Sound::Praise(0), 0.14),
@@ -134,7 +137,7 @@ fn load(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
 
 fn source(sound: Sound, loudness: f32) -> AudioSource {
     AudioSource {
-        bytes: synth::wav(&recipes::samples(sound, loudness)).into(),
+        bytes: synth::wav(&recipes::channels(sound, loudness)).into(),
     }
 }
 
@@ -164,6 +167,7 @@ fn play(
     time: Res<Time>,
     mut clips: ResMut<Clips>,
     mut events: MessageReader<SimEvent>,
+    mut hits: MessageReader<GemHit>,
     mut actions: MessageReader<Action>,
     mut seen: Local<Option<Seen>>,
     mut count: Local<u32>,
@@ -174,6 +178,7 @@ fn play(
 
     let mut wanted = changes(before, now);
     wanted.extend(event_sounds(events.read().map(|e| &e.0)));
+    wanted.extend(hits.read().map(|_| Sound::Arc));
     wanted.extend(
         actions
             .read()
@@ -247,7 +252,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
                 sounds.push(match e.kind {
                     SpecialKind::Flame => Sound::Blast,
                     SpecialKind::Lightning => Sound::Zap,
-                    SpecialKind::Hypercube => Sound::Prism,
+                    SpecialKind::Hypercube => Sound::Jolt,
                 });
                 // The light of a hypercube takes a while to break anything.
                 if e.kind != SpecialKind::Hypercube {
@@ -284,7 +289,13 @@ fn praise(points: u32) -> Option<Sound> {
 fn varies(sound: Sound) -> bool {
     matches!(
         sound,
-        Sound::Swap | Sound::Blast | Sound::Zap | Sound::Shatter | Sound::Land
+        Sound::Swap
+            | Sound::Blast
+            | Sound::Zap
+            | Sound::Jolt
+            | Sound::Arc
+            | Sound::Shatter
+            | Sound::Land
     )
 }
 

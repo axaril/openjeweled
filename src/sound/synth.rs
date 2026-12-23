@@ -67,6 +67,7 @@ pub const OH: Vowel = [
 ];
 
 /// A sound in the making. Times and lives are in seconds.
+#[derive(Clone)]
 pub struct Track {
     samples: Vec<f32>,
     seed: u32,
@@ -82,6 +83,14 @@ impl Default for Track {
 }
 
 impl Track {
+    /// One whose noise differs from that of others. For the two sides of a stereo sound.
+    pub fn seeded(seed: u32) -> Self {
+        Self {
+            seed: seed.wrapping_mul(0x9e37_79b9) | 1,
+            ..Self::default()
+        }
+    }
+
     /// From 0 to 1. The same each time the game is run.
     pub fn random(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
@@ -232,6 +241,69 @@ impl Track {
         });
     }
 
+    /// Noise around a pitch, whose loudness follows a curve of points in seconds and decibels. It is
+    /// filtered twice, so it keeps to its pitch more strictly than a [`rush`](Self::rush).
+    pub fn sizzle(&mut self, pitch: f32, sharpness: f32, curve: &[(f32, f32)]) {
+        let life = curve.last().map_or(0.0, |point| point.0);
+        let count = (life * RATE as f32) as usize;
+        let mut noise: Vec<f32> = (0..count).map(|_| self.random() * 2.0 - 1.0).collect();
+        let g = (PI * pitch / RATE as f32).tan();
+        let k = 1.0 / sharpness;
+        for _ in 0..2 {
+            // A state variable filter.
+            let (mut low, mut band) = (0.0, 0.0);
+            for sample in &mut noise {
+                let v = (*sample - low - (g + k) * band) / (1.0 + g * (g + k));
+                let middle = band + g * v;
+                band = middle + g * v;
+                let bottom = low + g * middle;
+                low = bottom + g * middle;
+                *sample = middle * k;
+            }
+        }
+        let power = noise.iter().map(|x| x * x).sum::<f32>() / count.max(1) as f32;
+        let gain = 1.0 / power.sqrt().max(1e-6);
+        self.add(0.0, life, |i| {
+            let level = follow(curve, i as f32 / RATE as f32);
+            noise[i] * gain * 10.0_f32.powf(level / 20.0)
+        });
+    }
+
+    /// Let everything so far throb `rate` times a second, never quite as strongly as before. `depth` is how much
+    /// of it is lost between two beats, from 0 to 1, at the start and at the end.
+    pub fn throb(&mut self, rate: f32, depth: (f32, f32)) {
+        let count = self.samples.len();
+        let period = RATE as f32 / rate;
+        let mut beat = 0.0;
+        let (mut from, mut to) = (1.0, 1.0);
+        for i in 0..count {
+            if i as f32 >= beat {
+                beat += period * (0.85 + 0.3 * self.random());
+                from = to;
+                to = 0.55 + 0.9 * self.random();
+            }
+            let x = 1.0 - ((beat - i as f32) / period).clamp(0.0, 1.0);
+            let lull = (x * PI).sin().powi(2);
+            let depth = depth.0 + (depth.1 - depth.0) * i as f32 / count as f32;
+            self.samples[i] *=
+                (1.0 - depth * lull) * (1.0 + depth * (from + (to - from) * x - 1.0));
+        }
+    }
+
+    /// A tone whose pitch follows a curve of points in seconds and hertz.
+    pub fn dive(&mut self, curve: &[(f32, f32)], gain: f32, shape: Shape) {
+        let (Some(first), Some(last)) = (curve.first(), curve.last()) else {
+            return;
+        };
+        let life = last.0 - first.0;
+        let mut phase = 0.0;
+        self.add(first.0, life, |i| {
+            let time = i as f32 / RATE as f32;
+            phase = (phase + follow(curve, first.0 + time) / RATE as f32).fract();
+            (phase * TAU).sin() * shape(time / life) * gain
+        });
+    }
+
     /// The hum of electricity: harsh, and never quite steady.
     pub fn buzz(&mut self, at: f32, life: f32, pitch: (f32, f32), gain: f32, shape: Shape) {
         let count = (life * RATE as f32) as usize;
@@ -259,6 +331,13 @@ impl Track {
             let long = 0.006 + 0.022 * self.random();
             let level = gain * (0.3 + 0.7 * self.random());
             self.rush(from, long, (middle, middle * 0.7), 2.0, level, fall);
+        }
+    }
+
+    /// Let some of another sound be heard in this one, as each side of a stereo sound is in the other.
+    pub fn bleed(&mut self, other: &Track, gain: f32) {
+        for (sample, other) in self.samples.iter_mut().zip(&other.samples) {
+            *sample += other * gain;
         }
     }
 
@@ -291,6 +370,19 @@ impl Track {
         let end = self.samples.iter().rposition(|s| s.abs() > SILENCE);
         self.samples.truncate(end.map_or(0, |end| end + 1));
         self.samples
+    }
+}
+
+/// The value of a curve at a time, between the points on either side.
+fn follow(curve: &[(f32, f32)], time: f32) -> f32 {
+    let after = curve.partition_point(|point| point.0 <= time);
+    match (
+        after.checked_sub(1).and_then(|i| curve.get(i)),
+        curve.get(after),
+    ) {
+        (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (time - a.0) / (b.0 - a.0),
+        (Some(end), None) | (None, Some(end)) => end.1,
+        (None, None) => 0.0,
     }
 }
 
@@ -331,26 +423,31 @@ fn loudest_moment(samples: &[f32]) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// The samples as a WAV file, which is what Bevy plays: mono, 16 bits.
-pub fn wav(samples: &[f32]) -> Vec<u8> {
-    let size = 2 * samples.len() as u32;
+/// The channels as a WAV file, which is what Bevy plays: 16 bits, one channel or two.
+pub fn wav(channels: &[Vec<f32>]) -> Vec<u8> {
+    let count = channels.iter().map(Vec::len).max().unwrap_or(0);
+    let width = 2 * channels.len() as u16;
+    let size = u32::from(width) * count as u32;
     let mut bytes = Vec::with_capacity(44 + size as usize);
     bytes.extend(b"RIFF");
     bytes.extend((36 + size).to_le_bytes());
     bytes.extend(b"WAVEfmt ");
     bytes.extend(16_u32.to_le_bytes());
-    // Uncompressed, and one channel.
+    // Uncompressed.
     bytes.extend(1_u16.to_le_bytes());
-    bytes.extend(1_u16.to_le_bytes());
+    bytes.extend((width / 2).to_le_bytes());
     bytes.extend(RATE.to_le_bytes());
-    bytes.extend((2 * RATE).to_le_bytes());
-    bytes.extend(2_u16.to_le_bytes());
+    bytes.extend((u32::from(width) * RATE).to_le_bytes());
+    bytes.extend(width.to_le_bytes());
     bytes.extend(16_u16.to_le_bytes());
     bytes.extend(b"data");
     bytes.extend(size.to_le_bytes());
-    for sample in samples {
-        let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-        bytes.extend(value.to_le_bytes());
+    for i in 0..count {
+        for channel in channels {
+            let sample = channel.get(i).copied().unwrap_or(0.0);
+            let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+            bytes.extend(value.to_le_bytes());
+        }
     }
     bytes
 }

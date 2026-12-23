@@ -30,7 +30,7 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
 use blast::BlastMaterial;
-use chain::ChainMaterial;
+use chain::{ChainMaterial, Striking};
 use charge::ChargeMaterial;
 use flare::FlareMaterial;
 use ignite::IgniteMaterial;
@@ -96,6 +96,10 @@ const CHAIN_LIFE: f32 = FLARE_LIFE + CHAIN_FLASH;
 const CHAINS: f32 = 1.0;
 const ALL_CHAINS: f32 = 0.75;
 
+/// Lightning from a hypercube has reached a gem.
+#[derive(Message)]
+pub struct GemHit;
+
 #[derive(Resource)]
 struct EffectArt {
     /// By colour.
@@ -122,6 +126,7 @@ pub fn plugin(app: &mut App) {
         warp::plugin,
         tape::plugin,
     ))
+    .add_message::<GemHit>()
     .add_systems(Startup, load)
     .add_systems(
         Update,
@@ -130,6 +135,7 @@ pub fn plugin(app: &mut App) {
                 spawn,
                 clear,
                 motion::systems().run_if(|game: Res<Game>| !game.is_paused()),
+                chain::strike,
                 warp::bend,
             )
                 .chain(),
@@ -404,7 +410,7 @@ impl Stage<'_, '_> {
             let to = at(cell_center(to.y, to.x), 0.0);
             let way = (to.translation - from.translation).xy();
             let (mesh, material) = &self.art.chains[usize::from(is_all)][gem.color];
-            self.commands.spawn((
+            let mut bolt = self.commands.spawn((
                 Mesh2d(mesh.clone()),
                 MeshMaterial2d(material.clone()),
                 burst::pack(0.0, seed),
@@ -412,6 +418,10 @@ impl Stage<'_, '_> {
                 Fading::new(CHAIN_LIFE),
                 Bursting { seed },
             ));
+            let pace = if is_all { chain::SWEEP } else { chain::LEAPS };
+            if let Some(striking) = Striking::new(leap, pace) {
+                bolt.insert(striking);
+            }
         }
     }
 

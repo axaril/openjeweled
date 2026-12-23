@@ -20,8 +20,178 @@ fn note(step: usize) -> f32 {
     146.83 * 2.0_f32.powf(semitones as f32 / 12.0)
 }
 
-/// `loudness` is that of the loudest moment; see [`Track::finish`].
-pub fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
+/// One channel, or two for a sound in stereo. `loudness` is that of the loudest moment; see
+/// [`Track::finish`].
+pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
+    match sound {
+        Sound::Jolt => arc(true, loudness),
+        Sound::Arc => arc(false, loudness),
+        _ => vec![samples(sound, loudness)],
+    }
+}
+
+/// An electric arc that jumps to a gem: a hiss that throbs, two whistles that dive through it, and a
+/// flurry of thumps. A heavy one has far more of the latter. Both sides have the same tones, but
+/// only some of their noise in common, so that it is as wide as a spark that is close.
+fn arc(is_heavy: bool, loudness: f32) -> Vec<Vec<f32>> {
+    const TIMES: [f32; 10] = [0.0, 0.007, 0.02, 0.06, 0.1, 0.16, 0.25, 0.35, 0.44, 0.48];
+    // How loud the noise is around each pitch at these times, in decibels, after its sharpness and how
+    // much louder it is in a light one.
+    const HISS: [(f32, f32, f32, [f32; 10]); 10] = [
+        (
+            65.0,
+            1.2,
+            -8.0,
+            [
+                -25.0, -18.0, -18.0, -28.0, -18.0, -20.0, -37.0, -20.0, -41.0, -37.0,
+            ],
+        ),
+        (
+            150.0,
+            1.4,
+            -5.0,
+            [
+                -22.0, -28.0, -19.0, -29.0, -31.0, -42.0, -27.0, -28.0, -47.0, -59.0,
+            ],
+        ),
+        (
+            320.0,
+            1.5,
+            -2.0,
+            [
+                -38.0, -28.0, -24.0, -28.0, -32.0, -24.0, -40.0, -58.0, -66.0, -54.0,
+            ],
+        ),
+        (
+            640.0,
+            1.5,
+            0.0,
+            [
+                -49.0, -33.0, -30.0, -40.0, -31.0, -38.0, -39.0, -69.0, -57.0, -90.0,
+            ],
+        ),
+        (
+            1270.0,
+            1.5,
+            0.0,
+            [
+                -66.0, -52.0, -41.0, -43.0, -54.0, -48.0, -56.0, -55.0, -58.0, -90.0,
+            ],
+        ),
+        (
+            2500.0,
+            1.5,
+            0.0,
+            [
+                -52.0, -41.0, -34.0, -31.0, -36.0, -45.0, -41.0, -46.0, -45.0, -79.0,
+            ],
+        ),
+        (
+            4600.0,
+            1.8,
+            0.0,
+            [
+                -41.0, -29.0, -21.0, -30.0, -25.0, -33.0, -36.0, -37.0, -35.0, -61.0,
+            ],
+        ),
+        (
+            7350.0,
+            2.2,
+            0.0,
+            [
+                -32.0, -24.0, -19.0, -24.0, -27.0, -31.0, -32.0, -37.0, -33.0, -49.0,
+            ],
+        ),
+        (
+            10800.0,
+            2.4,
+            0.0,
+            [
+                -33.0, -27.0, -21.0, -23.0, -30.0, -30.0, -30.0, -31.0, -31.0, -45.0,
+            ],
+        ),
+        (
+            16200.0,
+            2.2,
+            0.0,
+            [
+                -41.0, -33.0, -28.0, -32.0, -31.0, -30.0, -31.0, -31.0, -31.0, -46.0,
+            ],
+        ),
+    ];
+    // When, how long, how high, and how loud in a heavy and in a light one.
+    const THUMPS: [(f32, f32, f32, f32, f32); 18] = [
+        (0.0, 0.2, 62.0, 0.1, 0.021),
+        (0.0, 0.1, 143.0, 0.247, 0.162),
+        (0.0, 0.13, 121.0, 0.073, 0.045),
+        (0.0, 0.13, 163.0, 0.042, 0.03),
+        (0.0, 0.08, 225.0, 0.07, 0.058),
+        (0.002, 0.06, 276.0, 0.068, 0.061),
+        (0.005, 0.1, 201.0, 0.09, 0.07),
+        (0.005, 0.1, 342.0, 0.047, 0.045),
+        (0.001, 0.02, 448.0, 0.045, 0.045),
+        (0.006, 0.035, 564.0, 0.035, 0.035),
+        (0.054, 0.06, 82.0, 0.174, 0.06),
+        (0.068, 0.06, 144.0, 0.055, 0.034),
+        (0.073, 0.06, 61.0, 0.373, 0.12),
+        (0.115, 0.06, 424.0, 0.056, 0.055),
+        (0.117, 0.1, 74.0, 0.072, 0.03),
+        (0.134, 0.06, 345.0, 0.037, 0.035),
+        (0.245, 0.16, 59.0, 0.065, 0.02),
+        (0.276, 0.1, 77.0, 0.041, 0.015),
+    ];
+    // In seconds and hertz.
+    const DIVES: [&[(f32, f32)]; 3] = [
+        &[(0.0, 3050.0), (0.03, 2350.0), (0.062, 1500.0)],
+        &[
+            (0.055, 5600.0),
+            (0.1, 4715.0),
+            (0.12, 3908.0),
+            (0.14, 2933.0),
+            (0.16, 2061.0),
+            (0.19, 1430.0),
+        ],
+        &[
+            (0.06, 5100.0),
+            (0.1, 3999.0),
+            (0.12, 3466.0),
+            (0.14, 2417.0),
+            (0.16, 1658.0),
+            (0.18, 1300.0),
+        ],
+    ];
+    let mut sides = [1, 2].map(Track::seeded);
+    for t in &mut sides {
+        for (pitch, sharpness, light, levels) in HISS {
+            let more = if is_heavy { 0.0 } else { light };
+            let levels = levels.map(|level| level + more);
+            let curve: Vec<_> = TIMES.into_iter().zip(levels).collect();
+            t.sizzle(pitch, sharpness, &curve);
+        }
+    }
+    // As much in common as makes it wide without a hole in the middle.
+    let [mut left, mut right] = sides;
+    let dry = left.clone();
+    left.bleed(&right, 0.22);
+    right.bleed(&dry, 0.22);
+    [left, right]
+        .map(|mut t| {
+            t.throb(142.0, (0.35, 0.9));
+            for curve in DIVES {
+                t.dive(curve, 0.028, |x| swell(x).powf(0.35));
+            }
+            for (at, life, pitch, heavy, light) in THUMPS {
+                let level = if is_heavy { heavy } else { light };
+                // Not quite the same on either side.
+                let level = level * (0.7 + 0.6 * t.random());
+                t.glide(at, life, (pitch, pitch), level, swell);
+            }
+            t.finish(loudness)
+        })
+        .into()
+}
+
+fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
     let mut t = Track::default();
     match sound {
         Sound::Select => {
@@ -214,22 +384,6 @@ pub fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
             t.rush(0.0, 2.6, (850.0, 800.0), 1.0, 0.1, sustain);
             t.rush(0.0, 2.6, (50.0, 45.0), 1.0, 0.06, sustain);
         }
-        Sound::Prism => {
-            // Glass that sings: a scale runs up, faster and faster like the lightning, over a chord
-            // that swells until the gems break, at about 0.9 s.
-            for (i, step) in (5..19).enumerate() {
-                let at = 0.87 * (i as f32 / 14.0).powf(0.6);
-                t.ring(at, note(step), 0.32, 0.12 + 0.012 * i as f32);
-                t.pair(at, note(step + 5), 0.004, 0.2, 0.08);
-            }
-            for step in [0, 2, 3, 5] {
-                t.glide(0.0, 1.5, (note(5 + step), note(5 + step)), 0.22, swell);
-            }
-            t.glide(0.0, 1.5, (73.0, 73.4), 0.4, swell);
-            t.rush(0.0, 1.5, (3000.0, 9500.0), 1.2, 0.2, swell);
-            t.crackle(0.75, 0.8, 40, (5000.0, 10000.0), 0.2);
-            t.echo(0.16, 0.2);
-        }
         Sound::Shatter => {
             // A heavy thump and a long spray of splinters.
             t.rush(0.0, 1.9, (78.0, 48.0), 0.7, 0.95, linger);
@@ -355,6 +509,7 @@ pub fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
                 t.ring(1.2 + 0.06 * i as f32, note(12 + i), 0.2, 0.2);
             }
         }
+        Sound::Jolt | Sound::Arc => unreachable!("these are in stereo"),
         Sound::Hint => {
             // A low, soft hum.
             t.glide(0.0, 0.46, (170.0, 169.0), 1.0, hold);

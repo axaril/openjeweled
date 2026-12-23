@@ -3,6 +3,7 @@
 //! strikes at once, holds while the gems charge, and then leaps on from all of them together. Each
 //! holds for a little less time than the one before, so that it speeds up evenly.
 
+use super::{GemHit, motion::Fading};
 use crate::{layout::CELL, material::premultiplied_material, sim::LAST_IN_ORDER};
 use bevy::{
     asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
@@ -72,6 +73,37 @@ impl ChainMaterial {
             tint: color.to_linear().to_vec3().powf(DEEPEN).extend(brightness),
             timing: Vec4::new(flash, pace.echo, 0.0, 0.0),
             pace: Vec4::new(FIRST, LAST, pace.ease, (pace.waves - 1) as f32),
+        }
+    }
+}
+
+/// On a bolt that has yet to strike: at which progress it does. The first has none, as it strikes when
+/// the hypercube goes off, which has a sound of its own.
+#[derive(Component)]
+pub struct Striking(f32);
+
+impl Striking {
+    pub fn new(leap: &Leap, pace: Pace) -> Option<Self> {
+        (leap.wave > 0).then(|| Self(strikes_at(leap.wave, pace)))
+    }
+}
+
+/// The progress at which a wave strikes. Must match `strikes_at` in `chain.wesl`.
+fn strikes_at(wave: u32, pace: Pace) -> f32 {
+    let to_go = 1.0 - wave as f32 / (pace.waves - 1) as f32;
+    FIRST + (LAST - FIRST) * (1.0 - to_go.max(0.0).powf(pace.ease))
+}
+
+/// Report each bolt as it strikes.
+pub fn strike(
+    mut commands: Commands,
+    bolts: Query<(Entity, &Fading, &Striking)>,
+    mut hits: MessageWriter<GemHit>,
+) {
+    for (bolt, fading, striking) in &bolts {
+        if fading.progress() >= striking.0 {
+            hits.write(GemHit);
+            commands.entity(bolt).remove::<Striking>();
         }
     }
 }
@@ -230,6 +262,15 @@ mod tests {
                 wave => Some(wave - 1),
             };
             assert_eq!(from, expected);
+        }
+    }
+
+    #[test]
+    fn waves_strike_ever_faster() {
+        for pace in [LEAPS, SWEEP] {
+            let times: Vec<f32> = (0..pace.waves).map(|wave| strikes_at(wave, pace)).collect();
+            assert_eq!((times[0], times[times.len() - 1]), (FIRST, LAST));
+            assert!(times.windows(3).all(|t| t[1] - t[0] > t[2] - t[1]));
         }
     }
 
