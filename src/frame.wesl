@@ -4,27 +4,15 @@
 // Space: design pixels. x is the distance from the middle of the board, y the distance outwards
 // from its edge. One quarter is described, and mirrored for the rest; the light is not mirrored.
 
-import bevy_render::color_operations::srgb_to_linear;
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
 import jewels::common::to_output;
+import jewels::gold::{BRONZE, ENAMEL, PALE, SHADOW_OFFSET, cover, gold, over, shadow, wire_normal};
 
 /// Half the thickness of the bar where it is thinnest, and how far it covers the board, which
 /// hides where gems are cut off.
 const THIN: f32 = 7.0;
 const OVERLAP: f32 = 2.0;
 
-/// The gold from dark to light, and the enamel, in sRGB.
-const BRONZE: vec3<f32> = vec3<f32>(0.30, 0.13, 0.05);
-const GOLD: vec3<f32> = vec3<f32>(0.86, 0.56, 0.18);
-const PALE: vec3<f32> = vec3<f32>(1.0, 0.93, 0.68);
-const ENAMEL: vec3<f32> = vec3<f32>(0.50, 0.05, 0.36);
-
-/// Where the light comes from.
-const LIGHT: vec3<f32> = vec3<f32>(-0.33, 0.74, 0.58);
-/// The shadow: where it falls, how soft and how dark it is.
-const SHADOW_OFFSET: vec2<f32> = vec2<f32>(3.0, -6.0);
-const SHADOW_SOFTNESS: f32 = 9.0;
-const SHADOW: f32 = 0.55;
 /// Seconds between glints that run along the bar, and their strength. Shader time starts over
 /// every hour, so an hour should be a whole number of these.
 const GLINT_EVERY: f32 = 10.0;
@@ -69,16 +57,6 @@ fn inlay(p: vec2<f32>) -> f32 {
     return abs(p.y - center(p.x)) - max(long, short);
 }
 
-/// The colour of gold that faces `normal`: a dark ground and a bright sky, as metal mirrors
-/// what is around it.
-fn gold(normal: vec3<f32>) -> vec3<f32> {
-    let facing = dot(normal, LIGHT);
-    var color = mix(BRONZE, GOLD, smoothstep(-0.35, 0.55, facing));
-    color = mix(color, PALE, smoothstep(0.72, 0.98, facing));
-    // Light thrown back from below.
-    return color + 0.22 * GOLD * smoothstep(0.55, 0.95, -normal.y);
-}
-
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let from_middle = in.world_position.xy - board.middle;
@@ -88,7 +66,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = abs(from_middle) - edge;
 
     let here = metal(p);
-    let cover = clamp(0.5 - here.x / pixel, 0.0, 1.0);
 
     // The metal is round, like a wire.
     let step = 0.5;
@@ -96,9 +73,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         metal(p + vec2<f32>(step, 0.0)).x - metal(p - vec2<f32>(step, 0.0)).x,
         metal(p + vec2<f32>(0.0, step)).x - metal(p - vec2<f32>(0.0, step)).x,
     );
-    let outwards = side * slope / max(length(slope), 0.001);
-    let lean = clamp(1.0 + here.x / here.y, 0.0, 0.98);
-    let normal = vec3<f32>(outwards * lean, sqrt(1.0 - lean * lean));
+    let normal = wire_normal(here, side * slope);
     var color = gold(normal);
 
     // The enamel lies in a groove, whose upper side is in the shade.
@@ -108,7 +83,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         + vec3<f32>(0.55, 0.30, 0.50) * smoothstep(1.0, 3.0, up) * smoothstep(-1.0, -3.0, enamel);
     let rim = mix(BRONZE, PALE, smoothstep(2.0, -2.0, up));
     color = mix(color, rim, smoothstep(2.2, 1.2, enamel) * 0.8);
-    color = mix(color, glaze, clamp(0.5 - enamel / pixel, 0.0, 1.0));
+    color = mix(color, glaze, cover(enamel, pixel));
 
     // It crosses in a fraction of the time and is out of sight for the rest.
     let glint = fract(globals.time / GLINT_EVERY) * 6000.0 - 900.0;
@@ -116,8 +91,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     color += GLINT * PALE * exp(-away * away) * (0.3 + 0.7 * normal.z);
 
     let caster = metal(abs(from_middle - SHADOW_OFFSET) - edge).x;
-    let shadow = SHADOW * smoothstep(SHADOW_SOFTNESS, -SHADOW_SOFTNESS, caster);
-    let linear = srgb_to_linear(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)));
-    // Premultiplied: gold over its own shadow.
-    return to_output(vec4<f32>(linear * cover, cover + shadow * (1.0 - cover)));
+    let under = vec4<f32>(0.0, 0.0, 0.0, shadow(caster));
+    return to_output(over(under, color, cover(here.x, pixel)));
 }
