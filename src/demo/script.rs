@@ -518,7 +518,9 @@ fn blitz() -> Vec<Step> {
         PlayUntil(|g| !g.visible_sim().accepts_moves()),
         Wait(0.4),
         Shot("20c-blitz-time-up"),
-        Wait(8.0),
+        // The final hurrah takes longer the more special gems are left.
+        PlayUntil(|g| g.is_over()),
+        Wait(1.0),
         Check("the result is shown", |g| g.is_over() && g.score() > 0),
         Shot("20d-blitz-result"),
         Resize(450.0, 900.0),

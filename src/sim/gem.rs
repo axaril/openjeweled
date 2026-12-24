@@ -53,6 +53,8 @@ pub struct Gem {
     pub special: Option<SpecialKind>,
     /// Burns down while the gem is free, so a gem hit in mid-swap finishes the swap first.
     pub(super) fuse: Option<Fuse>,
+    /// Ticks until it goes off in the final hurrah, see `hurrah.rs`. Only for special gems.
+    pub(super) countdown: Option<u32>,
     /// The tick from which flame gems can destroy it. Only for special gems, just after they are made.
     pub(super) protected_until: u64,
     /// Set while the gem is being moved by a player's move, directly or by cascade.

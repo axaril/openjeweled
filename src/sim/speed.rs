@@ -25,7 +25,7 @@ const CHARGE_GOAL: f32 = 1.5;
 const CHARGE_RATE: f32 = 0.12;
 const CHARGE_MOST: f32 = 0.16;
 /// The charge starts to leak after so many seconds without a match, and sooner the fuller it is.
-const LEAK_AFTER: f32 = 2.0;
+const LEAK_AFTER: f32 = 1.8;
 const LEAK_SOONER: f32 = 0.8;
 /// How much of it is left after each tick: 0.993 for each hundredth of a second.
 const LEAK: f32 = 0.994_163;

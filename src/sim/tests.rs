@@ -1182,6 +1182,110 @@ fn blazing_speed_is_played_out_when_the_time_is_up() {
     }
 }
 
+/// A game of blitz with these special gems, whose time is up on the next tick.
+fn blitz_ending(specials: &[(usize, usize, SpecialKind)]) -> Sim {
+    let mut sim = blitz_board(false);
+    for &(row, col, kind) in specials {
+        make_special(&mut sim, row, col, kind);
+    }
+    let variant::Rules::Blitz(blitz) = &mut sim.rules else {
+        panic!("it is blitz")
+    };
+    blitz.set_time_left(1);
+    assert!(sim.step().contains(&Event::TimeUp));
+    sim
+}
+
+/// What explodes until the game is over, each with the ticks since now.
+fn step_to_the_end(sim: &mut Sim) -> Vec<(u64, Explosion)> {
+    let start = sim.tick;
+    let mut found = Vec::new();
+    while sim.tick - start < 50_000 {
+        let events = sim.step();
+        let at = sim.tick - start;
+        found.extend(explosions(&events).into_iter().map(|e| (at, e.clone())));
+        if events.contains(&Event::GameOver) {
+            return found;
+        }
+    }
+    panic!("never over");
+}
+
+#[test]
+fn the_final_hurrah_sets_off_special_gems_row_by_row() {
+    use SpecialKind::Flame;
+    // Far enough apart, and the lower ones are in columns where nothing has moved before.
+    let mut sim = blitz_ending(&[(7, 7, Flame), (0, 1, Flame), (0, 4, Flame), (4, 7, Flame)]);
+    let found = step_to_the_end(&mut sim);
+    let places: Vec<_> = found.iter().take(4).map(|(_, e)| (e.y, e.col)).collect();
+    assert_eq!(places, [(0.0, 1), (0.0, 4), (4.0, 7), (7.0, 7)]);
+    // 1.25 s, and then 0.25 s for each. A fuse burns out on the next tick.
+    let times: Vec<_> = found.iter().take(4).map(|(at, _)| *at).collect();
+    assert_eq!(times, [181, 211, 241, 271]);
+}
+
+#[test]
+fn the_final_hurrah_goes_on_until_no_special_gems_are_left() {
+    let mut had_another_pass = false;
+    for seed in 0..40 {
+        let mut sim = blitz_ending(&[
+            (1, 1, SpecialKind::Lightning),
+            (3, 5, SpecialKind::Hypercube),
+            (6, 2, SpecialKind::Flame),
+        ]);
+        sim.rng = Rng::new(seed);
+        let (next_move, mut passes, mut is_over) = (sim.next_move, 0, false);
+        let mut points = 0;
+        while !is_over {
+            assert!(sim.tick < 50_000, "never over");
+            for event in sim.step() {
+                match event {
+                    Event::MoveFinished { points: more, .. } => {
+                        passes += 1;
+                        points += more;
+                    }
+                    Event::GameOver => is_over = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(sim.gems().all(|(_, gem)| gem.special.is_none()));
+        assert_eq!(points, sim.score, "every point belongs to a pass");
+        assert_eq!(sim.next_move, next_move, "none of them is a player's move");
+        had_another_pass |= passes > 1;
+    }
+    assert!(had_another_pass);
+}
+
+#[test]
+fn a_hypercube_in_the_final_hurrah_goes_off_with_a_gem_beside_it() {
+    use SpecialKind::Hypercube;
+    let mut colors = std::collections::HashSet::new();
+    for seed in 0..20 {
+        let mut sim = blitz_ending(&[(0, 0, Hypercube), (0, 1, Hypercube)]);
+        sim.rng = Rng::new(seed);
+        let below = sim.gem(Pos::new(1, 0)).unwrap().color;
+        let (_, first) = step_to_the_end(&mut sim).swap_remove(0);
+        assert_eq!((first.col, first.color), (0, below), "not the other one");
+
+        let mut sim = blitz_ending(&[(4, 4, Hypercube)]);
+        sim.rng = Rng::new(seed);
+        let beside: Vec<_> = Pos::new(4, 4)
+            .neighbors()
+            .map(|p| sim.gem(p).unwrap().color)
+            .collect();
+        let (_, first) = step_to_the_end(&mut sim).swap_remove(0);
+        assert!(beside.contains(&first.color));
+        colors.insert(first.color);
+    }
+    assert!(colors.len() > 1, "always the same");
+
+    // Only with another if there is nothing else.
+    let mut sim = blitz_ending(&[(0, 0, Hypercube), (0, 1, Hypercube), (1, 0, Hypercube)]);
+    let (_, first) = step_to_the_end(&mut sim).swap_remove(0);
+    assert_eq!((first.col, first.color), (0, EVERY_COLOR));
+}
+
 #[test]
 fn the_board_protects_the_streak() {
     use speed::Protection;

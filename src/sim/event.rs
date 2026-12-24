@@ -148,7 +148,8 @@ pub enum Event {
     },
     /// The ignition meter is full. For a while each match made by a swap explodes.
     BlazingSpeed,
-    /// No more moves can be made, but what they have set off goes on.
+    /// No more moves can be made, but what they have set off goes on, and then the special gems that
+    /// are left go off.
     TimeUp,
     /// The time was up, and now everything has come to rest.
     GameOver,

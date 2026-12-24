@@ -14,6 +14,7 @@ mod explosions;
 mod falling;
 mod gem;
 mod grid;
+mod hurrah;
 mod leaps;
 mod matching;
 mod rng;
@@ -119,6 +120,7 @@ impl Sim {
             state: GemState::Free,
             special: None,
             fuse: None,
+            countdown: None,
             protected_until: 0,
             cause,
         }

@@ -153,6 +153,7 @@ impl Sim {
             if let Some(earned) = matched.specials.iter().find(|earned| earned.at == p) {
                 // If it was a special gem already, it goes off and is made anew.
                 gem.special = Some(earned.kind);
+                gem.countdown = None;
                 gem.protected_until = protected_until;
             } else {
                 gem.state = GemState::clearing(cause);
@@ -167,6 +168,8 @@ impl Sim {
         for p in positions() {
             if self.is_ready(p)
                 && let Some(gem) = self.gem_mut(p)
+                // The final hurrah goes on until its turn has come.
+                && gem.countdown.is_none()
             {
                 gem.cause = None;
             }

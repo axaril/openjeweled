@@ -1,10 +1,12 @@
 //! The rules that only blitz has: the clock, and the end of the game. Those for being quick are in
-//! `speed.rs`.
+//! `speed.rs`, and the final hurrah in `hurrah.rs`.
 
 use super::{Event, Sim, TICK_HZ, speed::Speed};
 
 /// How long a game lasts, in ticks.
 pub const BLITZ_TIME: u32 = 60 * TICK_HZ as u32;
+/// How long after the time is up the final hurrah begins, in ticks. Later if the board is not at rest.
+const HURRAH_AFTER: u32 = (1.25 * TICK_HZ) as u32;
 /// How long the board is shown at rest before the game is over, in ticks.
 const OUTRO: u32 = (1.5 * TICK_HZ) as u32;
 
@@ -14,7 +16,9 @@ pub(super) struct Blitz {
     /// The clock waits for the opening drop, or for the first move if that is sooner.
     has_started: bool,
     left: u32,
-    /// Ticks since everything has come to rest after the time was up.
+    /// Ticks until the final hurrah may begin, once the time is up.
+    until_hurrah: u32,
+    /// Ticks since everything has come to rest for good after the time was up.
     rested: u32,
     pub(super) speed: Speed,
 }
@@ -24,6 +28,7 @@ impl Blitz {
         Self {
             has_started: false,
             left: BLITZ_TIME,
+            until_hurrah: HURRAH_AFTER,
             rested: 0,
             speed: Speed::default(),
         }
@@ -71,12 +76,25 @@ impl Sim {
                 blitz.speed = Speed::default();
                 events.push(Event::TimeUp);
             }
-        } else if self.is_settled() && self.active.is_empty() && blitz.rested < OUTRO {
-            // Until then, what the last moves have set off still counts.
-            blitz.rested += 1;
-            if blitz.rested == OUTRO {
-                events.push(Event::GameOver);
+        } else {
+            self.step_ending(blitz, events);
+        }
+    }
+
+    /// What happens after the time is up: the last moves play out, all special gems go off until
+    /// there are none left, and then the game is over. All of it still counts.
+    fn step_ending(&mut self, blitz: &mut Blitz, events: &mut Vec<Event>) {
+        blitz.until_hurrah = blitz.until_hurrah.saturating_sub(1);
+        if self.is_settled() && self.active.is_empty() && blitz.rested < OUTRO {
+            if self.gems().all(|(_, gem)| gem.special.is_none()) {
+                blitz.rested += 1;
+                if blitz.rested == OUTRO {
+                    events.push(Event::GameOver);
+                }
+            } else if blitz.until_hurrah == 0 {
+                self.begin_hurrah();
             }
         }
+        self.advance_hurrah();
     }
 }
