@@ -6,6 +6,8 @@ use super::{Blasted, Cause, EVERY_COLOR, Leap, Pos, SpecialKind};
 pub(super) const SWAP_TICKS: u32 = 24;
 /// How long a gem takes to vanish. Until then it holds up the gems above it.
 pub(super) const CLEAR_TICKS: u32 = 30;
+/// How long one that a flame gem destroys stays, instead. The fire needs that long to cover it.
+pub(super) const BURN_TICKS: u32 = 24;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum GemState {
@@ -21,7 +23,20 @@ pub enum GemState {
     Clearing {
         ticks: u32,
         cause: Cause,
+        /// Whether a flame gem destroys it. Then it does not shrink, but goes up in the fire.
+        burns: bool,
     },
+}
+
+impl GemState {
+    /// That of a gem that starts to vanish.
+    pub(super) fn clearing(cause: Cause) -> Self {
+        Self::Clearing {
+            ticks: 0,
+            cause,
+            burns: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -102,6 +117,9 @@ impl Gem {
         match self.state {
             GemState::Free => 0.0,
             GemState::Swapping { ticks, .. } => (ticks / SWAP_TICKS as f32).min(1.0),
+            GemState::Clearing {
+                ticks, burns: true, ..
+            } => 1.0 - (CLEAR_TICKS - ticks) as f32 / BURN_TICKS as f32,
             GemState::Clearing { ticks, .. } => ticks as f32 / CLEAR_TICKS as f32,
         }
     }

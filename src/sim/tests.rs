@@ -221,11 +221,16 @@ fn an_explosion_sets_off_other_flame_gems_after_a_moment() {
 }
 
 #[test]
-fn what_a_flame_gem_destroys_is_gone_at_once() {
+fn what_a_flame_gem_destroys_stays_until_the_fire_covers_it() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);
     assert!(sim.swap(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
+    // 0.2 s.
+    for _ in 1..gem::BURN_TICKS {
+        sim.step();
+        assert!((1..=3).all(|col| is_clearing(&sim, 7, col)));
+    }
     sim.step();
     for col in 1..=3 {
         assert!(sim.gem(Pos::new(7, col)).unwrap().vy > 0.0, "column {col}");
@@ -248,7 +253,11 @@ fn nothing_falls_until_a_flame_gem_set_off_by_another_has_exploded() {
         assert_eq!(explosions(&events).len(), usize::from(tick == 18));
         assert!(!is_falling(&sim));
     }
-    sim.step();
+    // What the first has destroyed goes first.
+    for _ in 18..gem::BURN_TICKS {
+        assert!(!is_falling(&sim));
+        sim.step();
+    }
     assert!(is_falling(&sim));
 }
 
@@ -766,7 +775,7 @@ fn a_swapped_match_does_not_wait_in_vain() {
         move_id: 0,
         depth: 0,
     };
-    sim.gem_mut(Pos::new(7, 3)).unwrap().state = GemState::Clearing { ticks: 0, cause };
+    sim.gem_mut(Pos::new(7, 3)).unwrap().state = GemState::clearing(cause);
     assert_eq!(matches(&sim.step())[0].cells.len(), 3);
 }
 

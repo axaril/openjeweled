@@ -169,6 +169,11 @@ impl Pose {
                     pose.scale -= bulge;
                 }
             }
+            GemState::Clearing { burns: true, .. } => {
+                // Whole until the fire is over it.
+                pose.scale = 1.0 + 0.1 * progress;
+                pose.alpha = 1.0 - progress.powi(4);
+            }
             GemState::Clearing { .. } => {
                 // Swell briefly, then vanish.
                 pose.scale = if progress < 0.25 {

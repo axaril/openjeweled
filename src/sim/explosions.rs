@@ -3,7 +3,7 @@
 use super::{
     Blasted, CUBE_CHARGE, Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Leap, Pos, SIZE,
     Sim, SpecialKind, Swap, TICK_HZ,
-    gem::{CLEAR_TICKS, Fuse},
+    gem::{BURN_TICKS, CLEAR_TICKS, Fuse},
     leaps, positions,
 };
 
@@ -129,7 +129,7 @@ impl Sim {
                     ..
                 } = *fuse;
                 gem.fuse = None;
-                gem.state = GemState::Clearing { ticks: 0, cause };
+                gem.state = GemState::clearing(cause);
                 if let Some(kind) = gem.special
                     && !spent
                 {
@@ -174,17 +174,19 @@ impl Sim {
         self.tick + u64::from(ticks(PROTECTION))
     }
 
-    /// Have all that a flame gem destroys, itself and matched gems included, be gone on the next tick.
-    /// Gems that wait for lightning stay.
+    /// Have all that a flame gem destroys, itself and matched gems included, stay whole until the fire has
+    /// covered it, and then be gone. Gems that wait for lightning stay.
     pub(super) fn vanish(&mut self, detonation: &Detonation) {
         let at = detonation.at;
         let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
                 && detonation.hits(y, gem, p.col)
-                && let GemState::Clearing { ticks, .. } = &mut gem.state
+                && let GemState::Clearing { ticks, burns, .. } = &mut gem.state
             {
-                *ticks = CLEAR_TICKS - 1;
+                // Another explosion does not make it last longer.
+                *ticks = (*ticks).max(CLEAR_TICKS - BURN_TICKS);
+                *burns = true;
             }
         }
     }
@@ -251,7 +253,7 @@ impl Sim {
                 let wait = if is_special { ticks(FUSE) - 1 } else { 0 };
                 gem.fuse = Some(Fuse::new(wait, cause));
             } else {
-                gem.state = GemState::Clearing { ticks: 0, cause };
+                gem.state = GemState::clearing(cause);
             }
             if !is_special {
                 gems.push(gem.blasted(p.col));

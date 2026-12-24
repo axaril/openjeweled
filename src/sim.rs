@@ -311,7 +311,7 @@ impl Sim {
     fn advance_clears(&mut self) {
         for cell in self.cells.iter_mut().flatten() {
             if let Cell::Gem(gem) = cell
-                && let GemState::Clearing { ticks, cause } = &mut gem.state
+                && let GemState::Clearing { ticks, cause, .. } = &mut gem.state
             {
                 *ticks += 1;
                 if *ticks >= CLEAR_TICKS {
@@ -493,7 +493,7 @@ impl Sim {
                 gem.special = Some(earned.kind);
                 gem.protected_until = protected_until;
             } else {
-                gem.state = GemState::Clearing { ticks: 0, cause };
+                gem.state = GemState::clearing(cause);
             }
         }
         self.award(points, cause);
