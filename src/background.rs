@@ -44,13 +44,15 @@ fn setup(
     ));
 }
 
-/// The shader goes by position in the world, so stretching the quad does not stretch the
-/// pattern.
+/// The shader goes by position in the world, so moving or stretching the quad does not move or
+/// stretch the pattern.
 fn cover_window(
-    projection: Single<&Projection, Changed<Projection>>,
-    mut background: Single<&mut Transform, With<Background>>,
+    camera: Single<(&Projection, &Transform), Changed<Projection>>,
+    mut background: Single<&mut Transform, (With<Background>, Without<Projection>)>,
 ) {
-    if let Projection::Orthographic(projection) = *projection {
+    let (projection, place) = *camera;
+    if let Projection::Orthographic(projection) = projection {
+        background.translation = place.translation.with_z(z::BACKGROUND);
         background.scale = projection.area.size().extend(1.0);
     }
 }

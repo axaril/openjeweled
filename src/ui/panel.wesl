@@ -1,5 +1,6 @@
 // A framed panel: a dark, translucent ground in a thin border, with brackets on two of its corners
-// and a hard shadow. Its left part can be a sidebar, tinted by two soft blobs that wander about.
+// and a hard shadow. The parts of it beside, above and below the board are
+// tinted by two soft blobs that wander about.
 //
 // Space: design pixels with y up, from the middle of the panel.
 
@@ -24,7 +25,7 @@ const SHADOW: f32 = 0.02;
 
 /// How much the tint covers.
 const TINT: f32 = 0.85;
-/// How far a blob reaches, as a part of the size of the sidebar.
+/// How far a blob reaches, as a part of the size of what is tinted.
 const BLOB: f32 = 0.8;
 /// One round of the clock in an hour, which is when Bevy's shader time starts over. The blobs go
 /// a whole number of rounds, different in x and y so that their path does not visibly repeat.
@@ -41,7 +42,9 @@ struct Look {
     sidebar: f32,
     /// How much the ground hides what is behind it.
     opacity: f32,
-    padding: vec2<f32>,
+    /// The heights of the tinted parts at the top and the bottom, or 0.
+    header: f32,
+    footer: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -52,7 +55,7 @@ fn rectangle(p: vec2<f32>, half: vec2<f32>) -> f32 {
     return max(q.x, q.y);
 }
 
-/// The colour of the sidebar at `at`, which runs from 0 to 1 both ways.
+/// The tint at `at`, which runs from 0 to 1 both ways.
 fn tint(at: vec2<f32>) -> vec3<f32> {
     let blob = 0.5 - vec2<f32>(0.4, 0.3) * cos(BLOB_ROUNDS * HOUR * globals.time);
     let first = max(1.0 - length(at - blob) / BLOB, 0.0);
@@ -73,9 +76,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var ground = vec4<f32>(0.0);
     ground = over(ground, GROUND, look.opacity);
-    let from_left = p.x + look.half_size.x;
-    if from_left < look.sidebar {
-        let at = vec2<f32>(from_left / look.sidebar, 0.5 - 0.5 * p.y / look.half_size.y);
+    // From the top left corner.
+    let place = vec2<f32>(p.x, -p.y) + look.half_size;
+    let size = 2.0 * look.half_size;
+    if place.x < look.sidebar || place.y < look.header || place.y > size.y - look.footer {
+        // A sidebar has the blobs to itself. Else they also pass behind the board.
+        let width = select(size.x, look.sidebar, look.sidebar > 0.0);
+        let at = place / vec2<f32>(width, size.y);
         ground = over(ground, tint(at), TINT);
     }
     color = mix(color, ground, cover(edge, pixel));

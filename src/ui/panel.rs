@@ -1,8 +1,8 @@
 //! The framed panels that everything else is on, drawn by `panel.wesl`.
 
-use super::Shown;
+use super::{DEBUG_PANEL, Places, When};
 use crate::{
-    layout::{BOARD, BOARD_SIZE, SIDEBAR, VIEW_CENTER, at, z},
+    layout::{BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, SIDEBAR, at, z},
     material::premultiplied_material,
 };
 use bevy::{
@@ -14,6 +14,7 @@ use bevy::{
 
 /// Room around a panel for its brackets and its shadow.
 const MARGIN: f32 = 20.0;
+/// In landscape. It is larger in portrait, by [`Places::scale`].
 pub const DIALOG_SIZE: Vec2 = Vec2::new(460.0, 390.0);
 
 pub fn plugin(app: &mut App) {
@@ -35,8 +36,17 @@ struct Look {
     half_size: Vec2,
     sidebar: f32,
     opacity: f32,
-    // WebGL wants the size to be a multiple of 16 bytes.
-    padding: Vec2,
+    // WebGL wants the size to be a multiple of 16 bytes, which it is with these.
+    header: f32,
+    footer: f32,
+}
+
+/// The parts of a panel that are tinted.
+#[derive(Clone, Copy, Default)]
+struct Tinted {
+    sidebar: f32,
+    header: f32,
+    footer: f32,
 }
 
 premultiplied_material!(PanelMaterial, fragment "ui/panel.wesl");
@@ -46,14 +56,16 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<PanelMaterial>>,
 ) {
-    let mut panel = |middle: Vec2, size: Vec2, sidebar: f32, opacity: f32, z: f32| {
-        let place = at(middle, z);
+    let mut panel = |area: Rect, tinted: Tinted, opacity: f32, z: f32| {
+        let size = area.size();
+        let place = at(area.center(), z);
         let look = Look {
             middle: place.translation.xy(),
             half_size: size / 2.0,
-            sidebar,
+            sidebar: tinted.sidebar,
             opacity,
-            padding: Vec2::ZERO,
+            header: tinted.header,
+            footer: tinted.footer,
         };
         (
             Mesh2d(meshes.add(Rectangle::from_size(size + 2.0 * MARGIN))),
@@ -61,12 +73,38 @@ fn setup(
             place,
         )
     };
-    // The sidebar and the board share one.
-    let size = Vec2::new(SIDEBAR + BOARD_SIZE, BOARD_SIZE);
-    let corner = BOARD - Vec2::X * SIDEBAR;
-    commands.spawn(panel(corner + size / 2.0, size, SIDEBAR, 0.78, z::PANEL));
+    for on in Orientation::ALL {
+        // The board shares one with what is beside it, or above and below it.
+        let tinted = match on {
+            Orientation::Landscape => Tinted {
+                sidebar: SIDEBAR,
+                ..default()
+            },
+            Orientation::Portrait => Tinted {
+                header: HEADER,
+                footer: FOOTER,
+                ..default()
+            },
+        };
+        let area = Rect::from_corners(
+            BOARD - Vec2::new(tinted.sidebar, tinted.header),
+            BOARD + BOARD_SIZE + Vec2::Y * tinted.footer,
+        );
+        commands.spawn((When::InGame.on(on), panel(area, tinted, 0.78, z::PANEL)));
+        let places = Places::of(on);
+        let dialog = Rect::from_center_size(places.middle, DIALOG_SIZE * places.scale);
+        commands.spawn((
+            When::Menu.on(on),
+            panel(dialog, Tinted::default(), 1.0, z::DIALOG + 1.0),
+        ));
+    }
+    // In landscape these buttons are on the sidebar.
+    let tinted = Tinted {
+        header: DEBUG_PANEL.height(),
+        ..default()
+    };
     commands.spawn((
-        Shown::Menu,
-        panel(VIEW_CENTER, DIALOG_SIZE, 0.0, 1.0, z::DIALOG + 1.0),
+        When::Debug.on(Orientation::Portrait),
+        panel(DEBUG_PANEL, tinted, 0.78, z::PANEL),
     ));
 }

@@ -1,11 +1,11 @@
 //! What the interface is made of: text, rules, headings, and rows and buttons that can be pressed.
 
-use super::Shown;
+use super::{Grid, Shown};
 use crate::{
     Frame,
     game::{Action, Game},
     input::Pointer,
-    layout::{at, to_design},
+    layout::{Orientation, at, to_design},
 };
 use bevy::{
     prelude::*,
@@ -85,68 +85,71 @@ fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
     )
 }
 
-/// A small square, a title and a line that fills the rest of the width.
+/// A small square, a title and a line that fills the rest of the width. `scale` makes all but the
+/// width larger.
 pub fn spawn_heading(
     commands: &mut Commands,
     shown: Shown,
     title: &str,
     left: Vec2,
     width: f32,
+    scale: f32,
     z: f32,
 ) {
-    const SQUARE: f32 = 11.0;
-    const SIZE: f32 = 20.0;
+    let square = 11.0 * scale;
+    let size = 20.0 * scale;
     const SPACING: f32 = 0.2;
     /// The width of a letter of the built-in font, relative to its size.
     const LETTER: f32 = 0.6;
     commands.spawn((
         shown,
-        Sprite::from_color(MUTED, Vec2::splat(SQUARE)),
-        at(left + Vec2::X * SQUARE / 2.0, z),
+        Sprite::from_color(MUTED, Vec2::splat(square)),
+        at(left + Vec2::X * square / 2.0, z),
     ));
-    let start = 2.0 * SQUARE;
+    let start = 2.0 * square;
     commands.spawn((
         shown,
-        text(title, SIZE, SPACING, MUTED),
+        text(title, size, SPACING, MUTED),
         Anchor::CENTER_LEFT,
         at(left + Vec2::X * start, z),
     ));
-    let end = start + title.len() as f32 * SIZE * (LETTER + SPACING) + SQUARE;
+    let end = start + title.len() as f32 * size * (LETTER + SPACING) + square;
     let middle = Vec2::new(left.x + (end + width) / 2.0, left.y);
     commands.spawn((shown, rule(middle, width - end, z)));
 }
 
-/// A list of buttons, each with a label and a note, with rules around them. `first` is the middle
-/// of the first one.
+/// Buttons in one or more columns, each with a label and a note, with rules around them.
 pub fn spawn_rows(
     commands: &mut Commands,
     shown: Shown,
     rows: &[(&str, &str, Action)],
-    first: Vec2,
-    size: Vec2,
+    grid: &Grid,
     z: f32,
 ) {
+    let (size, scale) = (grid.size, grid.scale);
     let above = Vec2::Y * size.y / 2.0;
-    commands.spawn((shown, rule(first - above, size.x, z)));
     for (i, &(label, note, action)) in rows.iter().enumerate() {
-        let middle = first + Vec2::Y * size.y * i as f32;
+        let middle = grid.middle(i);
+        if i % grid.per_column == 0 {
+            commands.spawn((shown, rule(middle - above, size.x, z)));
+        }
         commands.spawn((shown, rule(middle + above, size.x, z)));
         let half = size.x / 2.0;
         // Over the rules.
         let place = at(middle, z + 1.0);
-        let area = size + Vec2::new(2.0 * BLEED, LINE);
+        let area = size + Vec2::new(2.0 * BLEED * scale, LINE);
         commands
             .spawn((shown, button(action, place, area)))
             .with_children(|row| {
                 row.spawn((
                     Ink(INK),
-                    text(label, 28.0, 0.08, INK),
+                    text(label, 28.0 * scale, 0.08, INK),
                     Anchor::CENTER_LEFT,
                     Transform::from_xyz(-half, 0.0, 1.0),
                 ));
                 row.spawn((
                     Ink(MUTED),
-                    text(note, 22.0, 0.02, MUTED),
+                    text(note, 22.0 * scale, 0.02, MUTED),
                     Anchor::CENTER_RIGHT,
                     Transform::from_xyz(half, 0.0, 1.0),
                 ));
@@ -171,12 +174,14 @@ pub fn button(action: Action, place: Transform, size: Vec2) -> impl Bundle {
 /// Finds the button under the pointer, and claims the press if there is one.
 fn press_buttons(
     game: Res<Game>,
+    orientation: Res<Orientation>,
     mut pointer: ResMut<Pointer>,
     mut buttons: Query<(&mut Button, &Shown)>,
     mut actions: MessageWriter<Action>,
 ) {
     for (mut button, shown) in &mut buttons {
-        let over = shown.usable(&game) && pointer.position.is_some_and(|p| button.contains(p));
+        let over = shown.usable(&game, *orientation)
+            && pointer.position.is_some_and(|p| button.contains(p));
         button.over = over;
         if over && pointer.just_pressed {
             pointer.just_pressed = false;

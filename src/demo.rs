@@ -3,18 +3,20 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi` or `cube` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube` or `turn` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
+//!
+//! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
 
 use crate::{
     Frame,
     game::{Action, Game},
     input::{Pointer, read_pointer},
-    layout::pos_center,
+    layout::{Orientation, pos_center},
     replay::AWESOME_POINTS,
     sim::{Event, Gem, Pos, Setup, Sim, SpecialKind, Swap},
     sound::Muted,
-    ui::{DEBUG, DEBUG_SPACING, HINT, MENU, REPLAY, RESUME},
+    ui::Places,
 };
 use bevy::{
     prelude::*,
@@ -33,14 +35,29 @@ use std::{
     },
 };
 
+type Spot = fn(&Places) -> Vec2;
+
+const HINT: Spot = |places| places.buttons.middle(0);
+const MENU: Spot = |places| places.buttons.middle(1);
+const REPLAY: Spot = |places| places.replay;
+const RESUME: Spot = |places| places.dialog().middle(0);
+
 enum Step {
     /// In seconds.
     Wait(f32),
     /// Save a screenshot under this name.
     Shot(&'static str),
     Click(Vec2),
-    /// Leave the pointer here between gestures, or nowhere.
-    Point(Option<Vec2>),
+    /// Click a part of the interface, wherever it is in this orientation.
+    Press(Spot),
+    /// Leave the pointer here between gestures.
+    PointAt(Spot),
+    /// Take the pointer away again.
+    PointNowhere,
+    /// Change the size of the window.
+    Resize(f32, f32),
+    /// Fail unless the interface is arranged like this.
+    CheckOrientation(Orientation),
     /// Start another game, from this seed.
     NewGame(u64),
     /// Pick up a special gem, or put it down.
@@ -138,6 +155,7 @@ pub fn plugin(app: &mut App) {
         ("debug", debug()),
         ("multi", multi()),
         ("cube", cube()),
+        ("turn", turn()),
     ]
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
@@ -145,6 +163,16 @@ pub fn plugin(app: &mut App) {
     .chain([Step::CheckShaders, Step::Exit])
     .collect();
     assert!(steps.len() > 2, "no such part of the demo: {part:?}");
+    if let Ok(size) = std::env::var("OPENJEWELED_DEMO_SIZE") {
+        let (width, height) = size
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+            .expect("OPENJEWELED_DEMO_SIZE should look like 450x900");
+        let world = app.world_mut();
+        for mut window in world.query::<&mut Window>().iter_mut(world) {
+            window.resolution.set(width, height);
+        }
+    }
     let broken = BrokenPipelines::default();
     app.sub_app_mut(RenderApp)
         .insert_resource(broken.clone())
@@ -178,7 +206,7 @@ fn basics() -> Vec<Step> {
         Click(pos_center(Pos::new(3, 3))),
         Wait(1.0),
         Check("gem is put down", |g| g.selected.is_none()),
-        Click(HINT),
+        Press(HINT),
         Wait(0.8),
         Shot("2-hint"),
         Check("hint is shown", |g| g.hint.is_some()),
@@ -196,7 +224,7 @@ fn basics() -> Vec<Step> {
         PlayUntilReplay,
         Wait(0.4),
         Shot("6-replay-offered"),
-        Click(REPLAY),
+        Press(REPLAY),
         Wait(0.15),
         Shot("7-replay-starting"),
         Wait(1.45),
@@ -207,23 +235,23 @@ fn basics() -> Vec<Step> {
         Wait(11.3),
         Check("replay ended", |g| g.is_playing()),
         Shot("7c-replay-ended"),
-        Click(MENU),
+        Press(MENU),
         Wait(0.3),
         Shot("8-menu"),
         Check("menu pauses", |g| g.is_paused()),
-        Point(Some(RESUME)),
+        PointAt(RESUME),
         Wait(0.2),
         Shot("8b-menu-pointed-at"),
-        Point(None),
-        Click(RESUME),
+        PointNowhere,
+        Press(RESUME),
         Wait(0.3),
         Check("resumed", |g| g.is_playing()),
-        Point(Some(HINT)),
+        PointAt(HINT),
         Wait(0.2),
         Shot("8c-hint-pointed-at"),
         // Time to save it before the demo ends.
         Wait(0.5),
-        Point(None),
+        PointNowhere,
     ]
 }
 
@@ -326,13 +354,12 @@ fn lightning() -> Vec<Step> {
 
 fn debug() -> Vec<Step> {
     use Step::*;
-    let button = |i: f32| Click(DEBUG + Vec2::Y * DEBUG_SPACING * i);
     vec![
         NewGame(7),
         Wait(0.5),
         Do(Action::ToggleDebug),
         // Asked for while the gems still fall.
-        button(0.0),
+        Press(|places| places.debug.middle(0)),
         Wait(2.5),
         Check("flame gem is prepared", |g| {
             has_flame(g) && g.hint.is_some()
@@ -341,7 +368,7 @@ fn debug() -> Vec<Step> {
         DragHint,
         Wait(3.0),
         Check("flame gem is used", |g| !has_flame(g) && g.score() > 0),
-        button(1.0),
+        Press(|places| places.debug.middle(1)),
         Wait(0.5),
         Check("lightning gem is prepared", |g| {
             has_lightning(g) && g.hint.is_some()
@@ -350,7 +377,7 @@ fn debug() -> Vec<Step> {
         DragHint,
         Wait(5.0),
         Check("lightning gem is used", |g| !has_lightning(g)),
-        button(2.0),
+        Press(|places| places.debug.middle(2)),
         Wait(0.5),
         Check("five in a line is prepared", |g| g.hint.is_some()),
         Shot("13c-debug-five"),
@@ -361,7 +388,7 @@ fn debug() -> Vec<Step> {
         Check("it leaves a hypercube", has_cube),
         Check("no flame gem yet", |g| !has_flame(g)),
         // Swaps by itself, and the match waits for a fourth gem.
-        button(3.0),
+        Press(|places| places.debug.middle(3)),
         Wait(0.3),
         Shot("13e-debug-waiting"),
         Wait(0.6),
@@ -381,7 +408,7 @@ fn multi() -> Vec<Step> {
         NewGame(7),
         Wait(0.5),
         Do(Action::ToggleDebug),
-        Click(DEBUG + Vec2::Y * DEBUG_SPACING * 4.0),
+        Press(|places| places.debug.middle(4)),
         Wait(2.5),
         Check("a multimatch is prepared", |g| g.hint.is_some()),
         Shot("14-multi"),
@@ -493,6 +520,39 @@ fn cube() -> Vec<Step> {
     ]
 }
 
+/// Turning a phone, or resizing the window, in the middle of a game.
+fn turn() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(7),
+        Resize(450.0, 900.0),
+        Wait(2.5),
+        CheckOrientation(Orientation::Portrait),
+        Shot("18-portrait"),
+        Press(HINT),
+        Wait(0.3),
+        Check("hint works in portrait", |g| g.hint.is_some()),
+        DragHint,
+        Wait(2.0),
+        Check("a swap scored in portrait", |g| g.score() > 0),
+        Press(MENU),
+        Wait(0.3),
+        Check("menu opens in portrait", |g| g.is_paused()),
+        Resize(1000.0, 500.0),
+        Wait(0.5),
+        CheckOrientation(Orientation::Landscape),
+        Shot("18b-turned-with-menu"),
+        Press(RESUME),
+        Wait(0.3),
+        Check("resumed in landscape", |g| g.is_playing()),
+        Resize(600.0, 800.0),
+        Wait(0.5),
+        CheckOrientation(Orientation::Portrait),
+        Shot("18c-tablet"),
+        Wait(0.5),
+    ]
+}
+
 fn has_cube(game: &Game) -> bool {
     game.visible_sim().gems().any(|(_, gem)| gem.is_hypercube())
 }
@@ -521,6 +581,8 @@ fn run(
     game: Res<Game>,
     time: Res<Time>,
     broken: Res<BrokenPipelines>,
+    orientation: Res<Orientation>,
+    mut window: Single<&mut Window>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let demo = &mut *demo;
@@ -537,13 +599,21 @@ fn run(
         return;
     }
     let sim = game.visible_sim();
+    let places = Places::of(*orientation);
     let Some(step) = demo.steps.pop_front() else {
         return;
     };
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
         Step::Click(p) => demo.click(p),
-        Step::Point(p) => demo.rest = p,
+        Step::Press(spot) => demo.click(spot(&places)),
+        Step::PointAt(spot) => demo.rest = Some(spot(&places)),
+        Step::PointNowhere => demo.rest = None,
+        Step::Resize(width, height) => window.resolution.set(width, height),
+        Step::CheckOrientation(expected) => {
+            let what = format!("the interface is in {expected:?}");
+            report(&what, *orientation == expected, demo, &mut exit);
+        }
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
