@@ -17,22 +17,24 @@ const VIEW: Vec2 = Vec2::new(1920.0, 1200.0);
 pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
 pub const CELL: f32 = 128.0;
 pub const BOARD_SIZE: f32 = CELL * SIZE as f32;
-/// The width of the sidebar, to the left of the board.
+/// In landscape, the width of the panels to the left of the board.
 pub const SIDEBAR: f32 = 440.0;
-/// Top left corner of the board. With the sidebar it is in the middle of the view.
-pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR) / 2.0, 46.0);
+/// Between the panel of the board and those around it.
+pub const PANEL_GAP: f32 = 40.0;
+/// Top left corner of the board. With the panels beside it, it is in the middle of the view.
+pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR + PANEL_GAP) / 2.0, 46.0);
 
-/// In portrait, the heights of the parts of the panel above and below the board.
+/// In portrait, the heights of the panels above and below the board.
 pub const HEADER: f32 = 290.0;
 pub const FOOTER: f32 = 160.0;
-/// In portrait, the room around the panel, and below it for the replay button.
+/// In portrait, the room around the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
 
 /// Which of the two arrangements of the interface is on screen.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Orientation {
-    /// The sidebar is to the left of the board.
+    /// The score and the buttons are to the left of the board, at the top and the bottom.
     #[default]
     Landscape,
     /// The score is above the board, and the buttons are below it.
@@ -57,8 +59,8 @@ impl Orientation {
         match self {
             Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
             Self::Portrait => Rect::from_corners(
-                BOARD - Vec2::new(MARGIN, HEADER + MARGIN),
-                BOARD + BOARD_SIZE + Vec2::new(MARGIN, FOOTER + BELOW),
+                BOARD - Vec2::new(MARGIN, PANEL_GAP + HEADER + MARGIN),
+                BOARD + BOARD_SIZE + Vec2::new(MARGIN, PANEL_GAP + FOOTER + BELOW),
             ),
         }
     }

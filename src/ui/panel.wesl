@@ -1,6 +1,6 @@
 // A framed panel: a dark, translucent ground in a thin border, with brackets on two of its corners
-// and a hard shadow. The parts of it beside, above and below the board are
-// tinted by two soft blobs that wander about.
+// and a hard shadow. Those with the score and the buttons are tinted by two soft blobs that wander
+// about, from one of these panels to the other.
 //
 // Space: design pixels with y up, from the middle of the panel.
 
@@ -25,7 +25,7 @@ const SHADOW: f32 = 0.02;
 
 /// How much the tint covers.
 const TINT: f32 = 0.85;
-/// How far a blob reaches, as a part of the size of what is tinted.
+/// How far a blob reaches, as a part of the size of the area they wander in.
 const BLOB: f32 = 0.8;
 /// One round of the clock in an hour, which is when Bevy's shader time starts over. The blobs go
 /// a whole number of rounds, different in x and y so that their path does not visibly repeat.
@@ -38,13 +38,14 @@ struct Look {
     middle: vec2<f32>,
     /// Half the size, without the border.
     half_size: vec2<f32>,
-    /// The width of the sidebar, or 0.
-    sidebar: f32,
     /// How much the ground hides what is behind it.
     opacity: f32,
-    /// The heights of the tinted parts at the top and the bottom, or 0.
-    header: f32,
-    footer: f32,
+    /// 1 if it is tinted, else 0.
+    tint: f32,
+    /// How far the area in which the blobs wander starts above the panel, and its height. It is as
+    /// wide as the panel.
+    blobs_above: f32,
+    blobs_height: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -72,13 +73,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var ground = vec4<f32>(0.0);
     ground = over(ground, GROUND, look.opacity);
-    // From the top left corner.
-    let place = vec2<f32>(p.x, -p.y) + look.half_size;
-    let size = 2.0 * look.half_size;
-    if place.x < look.sidebar || place.y < look.header || place.y > size.y - look.footer {
-        // A sidebar has the blobs to itself. Else they also pass behind the board.
-        let width = select(size.x, look.sidebar, look.sidebar > 0.0);
-        let at = place / vec2<f32>(width, size.y);
+    if look.tint > 0.0 {
+        // From the top left corner.
+        let place = vec2<f32>(p.x, -p.y) + look.half_size;
+        let area = vec2<f32>(2.0 * look.half_size.x, look.blobs_height);
+        let at = (place + vec2<f32>(0.0, look.blobs_above)) / area;
         ground = over(ground, tint(at), TINT);
     }
     // Most of the panel, where there is no border, bracket or shadow.

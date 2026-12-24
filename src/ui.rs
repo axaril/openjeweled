@@ -12,8 +12,8 @@ use crate::{
     Frame,
     game::{Action, Game},
     layout::{
-        BOARD, BOARD_SIZE, DESIGN, FOOTER, HEADER, Orientation, SIDEBAR, VIEW_CENTER, at,
-        visible_if, z,
+        BOARD, BOARD_SIZE, DESIGN, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
+        at, visible_if, z,
     },
     sim::level_for,
 };
@@ -51,6 +51,10 @@ pub struct Places {
     /// How much larger things are than in landscape. In portrait the view is narrower, and mostly
     /// that of a phone, where they must be large enough for a finger.
     scale: f32,
+    /// The panel at the top, with the title, the score and the level.
+    status: Rect,
+    /// The panel at the bottom, with the buttons.
+    controls: Rect,
     title: Vec2,
     score: Vec2,
     score_width: f32,
@@ -75,11 +79,22 @@ impl Places {
     }
 
     const fn landscape() -> Self {
-        const LEFT: f32 = BOARD.x - SIDEBAR + PADDING;
+        const RIGHT: f32 = BOARD.x - PANEL_GAP;
+        const LEFT: f32 = RIGHT - SIDEBAR + PADDING;
         const WIDTH: f32 = SIDEBAR - 2.0 * PADDING;
-        const MIDDLE: f32 = BOARD.x - SIDEBAR / 2.0;
+        const MIDDLE: f32 = RIGHT - SIDEBAR / 2.0;
+        /// The top of the buttons. Release builds have no DEBUG.
+        const BUTTONS: f32 = if cfg!(debug_assertions) { 784.0 } else { 884.0 };
         Self {
             scale: 1.0,
+            status: Rect {
+                min: Vec2::new(RIGHT - SIDEBAR, BOARD.y),
+                max: Vec2::new(RIGHT, 500.0),
+            },
+            controls: Rect {
+                min: Vec2::new(RIGHT - SIDEBAR, BUTTONS - 42.0),
+                max: Vec2::new(RIGHT, BOARD.y + BOARD_SIZE),
+            },
             title: Vec2::new(LEFT, 122.0),
             score: Vec2::new(LEFT, 218.0),
             score_width: WIDTH,
@@ -106,8 +121,8 @@ impl Places {
         const SCALE: f32 = 1.5;
         const LEFT: f32 = BOARD.x + PADDING;
         const WIDTH: f32 = BOARD_SIZE - 2.0 * PADDING;
-        const TOP: f32 = BOARD.y - HEADER;
-        const BOTTOM: f32 = BOARD.y + BOARD_SIZE + FOOTER;
+        const TOP: f32 = BOARD.y - PANEL_GAP - HEADER;
+        const BOTTOM: f32 = BOARD.y + BOARD_SIZE + PANEL_GAP + FOOTER;
         const MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
         /// Has room for millions.
         const SCORE: f32 = 592.0;
@@ -115,6 +130,14 @@ impl Places {
         const LEVEL: f32 = WIDTH - SCORE - GAP;
         Self {
             scale: SCALE,
+            status: Rect {
+                min: Vec2::new(BOARD.x, TOP),
+                max: Vec2::new(BOARD.x + BOARD_SIZE, TOP + HEADER),
+            },
+            controls: Rect {
+                min: Vec2::new(BOARD.x, BOTTOM - FOOTER),
+                max: Vec2::new(BOARD.x + BOARD_SIZE, BOTTOM),
+            },
             title: Vec2::new(LEFT, TOP + 62.0),
             score: Vec2::new(LEFT, TOP + 138.0),
             score_width: SCORE,

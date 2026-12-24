@@ -2,7 +2,7 @@
 
 use super::{Places, When, debug};
 use crate::{
-    layout::{BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, SIDEBAR, at, z},
+    layout::{BOARD, BOARD_SIZE, Orientation, at, z},
     material::premultiplied_material,
 };
 use bevy::{
@@ -34,19 +34,11 @@ struct PanelMaterial {
 struct Look {
     middle: Vec2,
     half_size: Vec2,
-    sidebar: f32,
+    // WebGL wants the size to be a multiple of 16 bytes, which it is with these four.
     opacity: f32,
-    // WebGL wants the size to be a multiple of 16 bytes, which it is with these.
-    header: f32,
-    footer: f32,
-}
-
-/// The parts of a panel that are tinted.
-#[derive(Clone, Copy, Default)]
-struct Tinted {
-    sidebar: f32,
-    header: f32,
-    footer: f32,
+    tint: f32,
+    blobs_above: f32,
+    blobs_height: f32,
 }
 
 premultiplied_material!(PanelMaterial, fragment "ui/panel.wesl");
@@ -56,16 +48,18 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<PanelMaterial>>,
 ) {
-    let mut panel = |area: Rect, tinted: Tinted, opacity: f32, z: f32| {
+    // A tinted panel says between which heights its blobs wander.
+    let mut panel = |area: Rect, blobs: Option<(f32, f32)>, opacity: f32, z: f32| {
         let size = area.size();
         let place = at(area.center(), z);
+        let (top, bottom) = blobs.unwrap_or((area.min.y, area.max.y));
         let look = Look {
             middle: place.translation.xy(),
             half_size: size / 2.0,
-            sidebar: tinted.sidebar,
             opacity,
-            header: tinted.header,
-            footer: tinted.footer,
+            tint: if blobs.is_some() { 1.0 } else { 0.0 },
+            blobs_above: area.min.y - top,
+            blobs_height: bottom - top,
         };
         (
             Mesh2d(meshes.add(Rectangle::from_size(size + 2.0 * MARGIN))),
@@ -74,33 +68,22 @@ fn setup(
         )
     };
     for on in Orientation::ALL {
-        // The board shares one with what is beside it, or above and below it.
-        let tinted = match on {
-            Orientation::Landscape => Tinted {
-                sidebar: SIDEBAR,
-                ..default()
-            },
-            Orientation::Portrait => Tinted {
-                header: HEADER,
-                footer: FOOTER,
-                ..default()
-            },
-        };
-        let area = Rect::from_corners(
-            BOARD - Vec2::new(tinted.sidebar, tinted.header),
-            BOARD + BOARD_SIZE + Vec2::Y * tinted.footer,
-        );
-        commands.spawn((When::InGame.on(on), panel(area, tinted, 0.78, z::PANEL)));
         let places = Places::of(on);
-        let dialog = Rect::from_center_size(places.middle, DIALOG_SIZE * places.scale);
-        commands.spawn((
-            When::Menu.on(on),
-            panel(dialog, Tinted::default(), 1.0, z::DIALOG + 1.0),
-        ));
-        let dialog = Rect::from_center_size(places.middle, debug::size());
-        commands.spawn((
-            When::Debug.on(on),
-            panel(dialog, Tinted::default(), 1.0, z::DIALOG + 1.0),
-        ));
+        let (status, controls) = (places.status, places.controls);
+        let shown = When::InGame.on(on);
+        let board = Rect::from_corners(BOARD, BOARD + BOARD_SIZE);
+        commands.spawn((shown, panel(board, None, 0.78, z::PANEL)));
+        // These two share their blobs, which also pass through what is between them.
+        let blobs = Some((status.min.y, controls.max.y));
+        for area in [status, controls] {
+            commands.spawn((shown, panel(area, blobs, 0.78, z::PANEL)));
+        }
+        for (when, size) in [
+            (When::Menu, DIALOG_SIZE * places.scale),
+            (When::Debug, debug::size()),
+        ] {
+            let dialog = Rect::from_center_size(places.middle, size);
+            commands.spawn((when.on(on), panel(dialog, None, 1.0, z::DIALOG + 1.0)));
+        }
     }
 }
