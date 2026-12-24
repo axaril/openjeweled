@@ -395,7 +395,7 @@ impl<M: Aura> Auras<'_, '_, M> {
             return;
         }
         let outline = gem::silhouette(&art.corners[turned.gem.color], turned.angle);
-        let look = M::around(Edge::new(&outline, art.top));
+        let look = M::around(Edge::new(&outline, art.top), turned.gem.color);
         if let Some(aura) = aura {
             aura.shape = shape;
             if let Some(mut material) = self.materials.get_mut(&aura.material) {

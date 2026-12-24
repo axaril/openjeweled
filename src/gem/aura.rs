@@ -46,7 +46,8 @@ pub trait Aura: Material2d {
     /// Its depth compared with the gem.
     const DEPTH: f32;
 
-    fn around(edge: Edge) -> Self;
+    /// `color` is that of the gem.
+    fn around(edge: Edge, color: usize) -> Self;
 }
 
 /// What every aura is drawn on. The shaders fade out before its edge.

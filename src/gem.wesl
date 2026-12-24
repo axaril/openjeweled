@@ -9,7 +9,7 @@ import bevy_sprite_render::mesh2d::{
     vertex_input::{Vertex, decompress_vertex},
     view_bindings::globals,
 };
-import openjeweled::bolt::{bolt, crackle, dim, electric, zigzag};
+import openjeweled::bolt::{crackle, electric, live_line};
 import openjeweled::common::{flicker, hash, to_output};
 
 // Must match MAX_FACETS and MAX_LIGHTS in gem.rs.
@@ -45,20 +45,16 @@ const FIRELIGHT_REACH: f32 = 4.2;
 /// The same for a lightning gem.
 const STORMLIGHT: f32 = 1.3;
 const STORMLIGHT_REACH: f32 = 3.6;
-/// How many fronts of lightning sweep over a lightning gem in turn, how many times per second
-/// each crosses it, and how thick it is.
-const SWEEPS: i32 = 2;
-const SWEEP_RATE: f32 = 0.75;
+/// How often a bolt could sweep over a lightning gem, per second, how often one does, 0 to 1, and how thick
+/// it is.
+const SWEEP_RATE: f32 = 1.2;
+const SWEEP_CHANCE: f32 = 0.4;
 const SWEEP_WIDTH: f32 = 0.030;
-/// How much a front leans into the gem. The more it does, the more the facets bend it. Too
-/// much and it sticks to steep facets instead of crossing them: at about 0.75, to the sides
-/// of the triangle.
-const SWEEP_LEAN: f32 = 0.45;
-/// How many small arcs crawl over the gem besides, how often each jumps to another place, per
-/// second, and how thick it is.
-const ARCS: i32 = 2;
-const ARC_RATE: f32 = 4.5;
-const ARC_WIDTH: f32 = 0.020;
+/// How far it strays from a straight line, how often each of its corners jumps, per second, and how far
+/// it turns on its way.
+const SWEEP_KINK: f32 = 0.42;
+const SWEEP_WRITHE: f32 = 11.0;
+const SWEEP_TURN: f32 = 0.7;
 
 const TAU: f32 = 6.2831853;
 
@@ -340,84 +336,24 @@ fn stormlight(
     return vec2<f32>(light * STORMLIGHT, flashes);
 }
 
-/// Arcs that crawl over the side of the gem that is seen, premultiplied. `p` is on the
-/// surface, after turning.
-fn arcs(p: vec3<f32>, phase: f32) -> vec4<f32> {
-    let d = normalize(p);
-    var light = vec4<f32>(0.0);
-    for (var i = 0; i < ARCS; i++) {
-        let key = i32(phase * 1000.0) + 37 * i;
-        let beat = globals.time * ARC_RATE + hash(vec2<i32>(key, 5));
-        let jump = i32(floor(beat));
-        let one = vec2<i32>(jump, key);
-        // Laid out on a sphere around the gem, so that the facets bend it.
-        let place = TAU * hash(one);
-        let off = 0.75 * sqrt(hash(one + vec2<i32>(0, 11000)));
-        let middle = normalize(vec3<f32>(off * cos(place), off * sin(place), 0.7));
-        let course = TAU * hash(one + vec2<i32>(0, 23000));
-        let along = normalize(cross(middle, vec3<f32>(cos(course), sin(course), 0.0)));
-        let aside = cross(middle, along);
-        let half_length = 0.45 + 0.4 * hash(one + vec2<i32>(0, 31000));
-        // It writhes while it lasts.
-        let shape = key + 7 * jump + 1000 * i32(floor(fract(beat) * 3.0));
-        let at = vec2<f32>(dot(d, along), dot(d, aside));
-        let arc = bolt(at, vec2<f32>(-half_length, 0.0), vec2<f32>(half_length, 0.0), 0.5, 0.0, shape);
-        let thin = 0.35 + 0.65 * (1.0 - abs(2.0 * arc.y - 1.0));
-        let strength = (1.0 - smoothstep(0.55, 1.0, fract(beat))) * step(0.0, dot(d, middle));
-        light = max(light, dim(electric(arc.x, ARC_WIDTH * thin), strength));
+/// A bolt that now and then sweeps over the gem from one side to the other, premultiplied. It always runs
+/// from edge to edge. `p` is a point on the gem as it is seen.
+fn sweep(p: vec2<f32>, phase: f32, tint: vec3<f32>) -> vec4<f32> {
+    let beat = globals.time * SWEEP_RATE + phase;
+    let one = vec2<i32>(i32(floor(beat)), i32(phase * 1000.0));
+    if hash(one + vec2<i32>(0, 41000)) > SWEEP_CHANCE {
+        return vec4<f32>(0.0);
     }
-    return light;
-}
-
-/// How far a point on a facet is from the nearest edge of that facet. Before turning.
-fn to_facet_edge(p: vec3<f32>, normal: vec3<f32>) -> f32 {
-    var nearest = 1.0;
-    for (var i = 0u; i < gem.facet_count; i++) {
-        let facet = gem.facets[i];
-        let cosine = dot(facet.xyz, normal);
-        // Not the facet that it is on.
-        if cosine < 0.999 {
-            let below = max(facet.w - dot(facet.xyz, p), 0.0);
-            nearest = min(nearest, below / sqrt(1.0 - cosine * cosine));
-        }
-    }
-    return nearest;
-}
-
-/// Lightning that sweeps over the gem from one side to the other, premultiplied. Each front is
-/// where a leaning, jagged sheet cuts the surface, so it bends at every facet. The edges of the
-/// facets light up as it passes. `p` and `normal` are after turning.
-fn sweeps(p: vec3<f32>, normal: vec3<f32>, to_edge: f32, phase: f32) -> vec4<f32> {
-    let steepness = normal.xy / max(normal.z, 0.25);
-    var light = vec4<f32>(0.0);
-    for (var i = 0; i < SWEEPS; i++) {
-        let beat = globals.time * SWEEP_RATE + phase + f32(i) / f32(SWEEPS);
-        let one = vec2<i32>(i32(floor(beat)), i32(phase * 1000.0) + 41 * i);
-        let course = TAU * hash(one);
-        let forward = vec2<f32>(cos(course), sin(course));
-        let x = dot(p.xy, vec2<f32>(-forward.y, forward.x));
-        // From just off one side of the gem to just off the other. The sides are farther back
-        // than the face, so the lean makes this lopsided.
-        let at = mix(-1.15, 1.0, fract(beat));
-        // How far the front has yet to go to get here. Below 0 once it has passed.
-        let left = dot(p.xy, forward) + SWEEP_LEAN * (p.z - 0.4) - at;
-        // Keeps the front equally thick on flat and on steep facets.
-        let stretch = max(length(forward - SWEEP_LEAN * steepness), 0.4);
-
-        // It keeps its shape on the way, but trembles.
-        let shape = one.y + 53 * one.x;
-        let tremble = shape + 7 + i32(floor(globals.time * 16.0)) % 1000 * 3;
-        let front = 0.34 * zigzag(x * 2.6 + 20.0, shape) + 0.16 * zigzag(x * 5.0 + 20.0, tremble);
-        light = max(light, electric(abs(left - front) / stretch, SWEEP_WIDTH));
-        // A thinner strand twists around it.
-        let strand = 0.55 * zigzag(x * 3.4 + 50.0, shape + 1) + 0.16 * zigzag(x * 6.0, tremble + 1);
-        light = max(light, electric(abs(left - strand) / stretch, 0.5 * SWEEP_WIDTH));
-
-        let behind = front - left;
-        let passing = exp(-abs(behind) * select(14.0, 3.6, behind > 0.0));
-        light = max(light, dim(electric(to_edge, 0.017), passing));
-    }
-    return light;
+    let way = fract(beat);
+    let course = TAU * hash(one) + SWEEP_TURN * (way - 0.5);
+    let forward = vec2<f32>(cos(course), sin(course));
+    let ahead = dot(p, forward) - mix(-1.05, 1.05, way);
+    // Skewed, so that a kink can double back like a Z.
+    let x = dot(p, vec2<f32>(-forward.y, forward.x)) + 0.8 * ahead;
+    let line = SWEEP_KINK * live_line(2.2 * x + 20.0, SWEEP_WRITHE * globals.time, one.y + 53 * one.x);
+    let slope = 2.2 * line.y;
+    let away = abs(ahead - line.x) / length(vec2<f32>(1.0 - 0.8 * slope, slope));
+    return electric(away, SWEEP_WIDTH, tint);
 }
 
 /// The colour of the gem itself, at a point on its surface. `p` and `normal` are before
@@ -475,9 +411,9 @@ fn shade(
     if storm.x > 0.0 {
         // The highlights flare up with the current.
         color += cool * 0.12 * highlights * storm.x * crackle(globals.time, storm.y);
-        let seen = turned(p, turn);
-        let sweep = sweeps(seen, turned(normal, turn), to_facet_edge(p, normal), storm.y);
-        let light = max(sweep, arcs(seen, storm.y)) * storm.x;
+        // The lightning glows in the colour of the gem.
+        let tint = mix(gem.mid.rgb, gem.pale.rgb, 0.4);
+        let light = sweep(turned(p, turn).xy, storm.y, tint) * storm.x;
         color = color * (1.0 - light.a) + light.rgb;
     }
     return color;

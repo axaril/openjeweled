@@ -15,9 +15,22 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(Material2dPlugin::<ChargeMaterial>::default());
 }
 
-/// All of them share one. What differs between them is in the tag, see [`pack`](super::burst::pack).
+/// Those of one colour share one. What else differs is in the tag, see [`pack`](super::burst::pack).
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct ChargeMaterial {}
+pub struct ChargeMaterial {
+    /// The colour of its glow, linear.
+    #[uniform(0)]
+    tint: Vec4,
+}
+
+impl ChargeMaterial {
+    /// `color` is that of the gem.
+    pub fn new(color: Color) -> Self {
+        Self {
+            tint: color.to_linear().to_vec4(),
+        }
+    }
+}
 
 premultiplied_material!(ChargeMaterial, vertex + fragment "effects/charge.wesl");
 

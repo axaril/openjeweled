@@ -16,11 +16,9 @@ const FUSE: f32 = 0.15;
 const PROTECTION: f32 = 0.25;
 /// How much later each gem that a lightning gem destroys breaks than the one before it, going outwards.
 pub const STRIKE_STEP: f32 = 0.11;
-/// How long they charge before that. The first breaks after both together.
+/// How long they charge before that. The lightning gem itself breaks right after, before all others.
 pub const STRIKE_CHARGE: f32 = 0.68;
-/// When the lightning gem itself breaks, and when its effect is over, besides a [`STRIKE_STEP`] for
-/// each cell to the farthest edge.
-const STRIKE_BREAK: f32 = 0.78;
+/// When its effect is over, besides a [`STRIKE_STEP`] for each cell to the farthest edge.
 const STRIKE_END: f32 = 1.10;
 /// Any lightning gems beyond the second wait until the one before has gone on for this long, times
 /// how many are ahead of it, less one.
@@ -352,12 +350,8 @@ pub fn strike_reach(y: f32, col: usize) -> usize {
     row.max(last - row).max(col).max(last - col)
 }
 
-/// When a lightning gem whose lightning goes `reach` cells breaks, and when all is over and gems may
-/// fall again. In seconds after it goes off.
-pub fn strike_break(reach: usize) -> f32 {
-    STRIKE_STEP * reach as f32 + STRIKE_BREAK
-}
-
+/// When all is over and gems may fall again, for a lightning gem whose lightning goes `reach` cells. In
+/// seconds after it goes off.
 pub fn strike_end(reach: usize) -> f32 {
     STRIKE_STEP * reach as f32 + STRIKE_END
 }
@@ -371,11 +365,6 @@ pub(super) fn ticks(seconds: f32) -> u32 {
 /// and a column.
 fn delay_until_struck(from: (f32, usize), to: (f32, usize)) -> u32 {
     let away = (to.0 - from.0).abs().max(to.1.abs_diff(from.1) as f32);
-    let breaks = if away == 0.0 {
-        strike_break(strike_reach(from.0, from.1))
-    } else {
-        STRIKE_STEP * away + STRIKE_CHARGE
-    };
     // A fuse of 0 burns out on the next tick.
-    ticks(breaks) - 1
+    ticks(STRIKE_STEP * away + STRIKE_CHARGE) - 1
 }

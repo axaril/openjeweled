@@ -1,6 +1,9 @@
-//! The lightning that leaps out of a lightning gem, drawn by `lightning.wesl`.
+//! The lightning around a lightning gem, drawn by `lightning.wesl`.
 
-use super::aura::{Aura, Edge};
+use super::{
+    GEM_COLORS,
+    aura::{Aura, Edge},
+};
 use crate::material::premultiplied_material;
 use bevy::{
     asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
@@ -16,14 +19,20 @@ pub fn plugin(app: &mut App) {
 pub struct LightningMaterial {
     #[uniform(0)]
     edge: Edge,
+    /// The colour of its glow, linear.
+    #[uniform(1)]
+    tint: Vec4,
 }
 
 impl Aura for LightningMaterial {
     /// In front, as it comes out of the face of the gem.
     const DEPTH: f32 = 0.1;
 
-    fn around(edge: Edge) -> Self {
-        Self { edge }
+    fn around(edge: Edge, color: usize) -> Self {
+        Self {
+            edge,
+            tint: GEM_COLORS[color].to_linear().to_vec4(),
+        }
     }
 }
 

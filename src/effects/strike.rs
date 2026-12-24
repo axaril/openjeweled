@@ -3,7 +3,7 @@
 use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at},
     material::premultiplied_material,
-    sim::{SIZE, STRIKE_CHARGE, STRIKE_STEP, strike_break, strike_end},
+    sim::{SIZE, STRIKE_CHARGE, STRIKE_STEP, strike_end},
 };
 use bevy::{
     asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
@@ -13,6 +13,9 @@ use bevy::{
 /// From the middle to the side of the strip it is drawn on, in cells. The shader stays inside
 /// it.
 const HALF_WIDTH: f32 = 1.2;
+
+/// How long the flash of a gem that breaks lasts, in seconds.
+const FLASH: f32 = 0.32;
 
 /// How much deeper the lightning is in colour than the gem: 1 is the same.
 const DEEPEN: f32 = 1.6;
@@ -29,8 +32,8 @@ pub struct StrikeMaterial {
     /// cells. The lightning ends there.
     #[uniform(0)]
     board: Vec4,
-    /// In seconds: how long all of it takes, [`STRIKE_STEP`], [`STRIKE_CHARGE`], and when the
-    /// lightning gem itself breaks.
+    /// In seconds: how long all of it takes, [`STRIKE_STEP`], [`STRIKE_CHARGE`], and
+    /// [`FLASH`].
     #[uniform(1)]
     timing: Vec4,
     /// The colour of the lightning, linear. See [`DEEPEN`].
@@ -45,12 +48,7 @@ impl StrikeMaterial {
         let (low, high) = (corner(0.0, BOARD_SIZE), corner(BOARD_SIZE, 0.0));
         Self {
             board: Vec4::new(low.x, low.y, high.x, high.y),
-            timing: Vec4::new(
-                strike_end(reach),
-                STRIKE_STEP,
-                STRIKE_CHARGE,
-                strike_break(reach),
-            ),
+            timing: Vec4::new(strike_end(reach), STRIKE_STEP, STRIKE_CHARGE, FLASH),
             tint: color.to_linear().to_vec3().powf(DEEPEN).extend(1.0),
         }
     }

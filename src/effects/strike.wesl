@@ -2,7 +2,7 @@
 // turned copy along its column, all at once to the edges of the board. White bolts, which keep
 // taking other shapes, tangle inside a beam that fills the row, in the colour of the gem. Each gem
 // that it strikes charges, then breaks with a flash, while the beam dies away there. The gem in the
-// middle goes last.
+// middle goes first, and the others follow outwards.
 //
 // Space: 1 unit is a cell, with the gem at 0 and the row or column along x. Nothing may reach
 // the long sides of the strip, HALF_WIDTH in strike.rs.
@@ -46,8 +46,7 @@ const BEAM_LIGHT: f32 = 0.85;
 /// The corners of the board, in cells.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> board: vec4<f32>;
 /// In seconds: how long all of it takes, how much later each gem breaks than the one before it,
-/// when one right in the middle would break by that, and when the gem there really does. The flash of that
-/// one ends with the whole, and the others last as long.
+/// when the one in the middle does, and how long the flash of each lasts.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> timing: vec4<f32>;
 /// The colour of the lightning.
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> tint: vec4<f32>;
@@ -129,8 +128,8 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
     for (var i = cell - 1; i <= cell + 1; i++) {
         let far = abs(f32(i));
         let struck = far / FARTHEST * CROSSING;
-        let breaks = select(far * timing.y + timing.z, timing.w, i == 0);
-        let after = (age - breaks) / (timing.x - timing.w);
+        let breaks = far * timing.y + timing.z;
+        let after = (age - breaks) / timing.w;
         // There is no gem beyond the edge.
         let at = world + (f32(i) - p.x) * along;
         let inside = min(at - board.xy, board.zw - at);
@@ -224,7 +223,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
 
     // The gem flares up. The other copy adds the same again.
     let r = length(p);
-    let burst = (1.0 - smoothstep(0.0, timing.x - timing.w, age)) * (1.0 - smoothstep(0.7, 1.15, r));
+    let burst = (1.0 - smoothstep(0.0, timing.w, age)) * (1.0 - smoothstep(0.7, 1.15, r));
     light += vec4<f32>(vec3<f32>(0.6 * exp(-9.0 * r * r)) + tint.rgb * 0.5 * exp(-3.0 * r * r), 0.0) * burst;
     light += vec4<f32>(charges(p, age, world, along), 0.0);
     return to_output(light * shown);

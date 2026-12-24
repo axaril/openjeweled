@@ -96,7 +96,8 @@ struct EffectArt {
     shards: [Vec<Shard>; COLORS],
     blast: Drawn<BlastMaterial>,
     ignite: Drawn<IgniteMaterial>,
-    charge: Drawn<ChargeMaterial>,
+    /// By colour.
+    charges: [Drawn<ChargeMaterial>; COLORS],
     flare: Drawn<FlareMaterial>,
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
     strikes: [[Drawn<StrikeMaterial>; SIZE]; COLORS],
@@ -147,11 +148,12 @@ fn load(
 ) {
     let strip = meshes.add(strike::quad());
     let leap = meshes.add(chain::quad());
+    let charge = meshes.add(charge::quad());
     commands.insert_resource(EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
-        charge: (meshes.add(charge::quad()), charges.add(ChargeMaterial {})),
+        charges: GEM_COLORS.map(|color| (charge.clone(), charges.add(ChargeMaterial::new(color)))),
         flare: (meshes.add(flare::quad()), flares.add(FlareMaterial {})),
         strikes: GEM_COLORS.map(|color| {
             std::array::from_fn(|reach| {
@@ -221,7 +223,7 @@ impl Stage<'_, '_> {
         for earned in &m.specials {
             match earned.kind {
                 SpecialKind::Flame => self.ignite(earned.at),
-                SpecialKind::Lightning => self.charge(center(&earned.at)),
+                SpecialKind::Lightning => self.charge(earned.at, m.color),
                 SpecialKind::Hypercube => {
                     self.warp(center(&earned.at), FOLD_LIFE, FOLD_SIZE);
                 }
@@ -338,7 +340,11 @@ impl Stage<'_, '_> {
         // In front of the gem, which it lights up.
         let place = at(pos_center(p), z::SHARDS + 1.0);
         let effect = self.play(|art| &art.ignite, place, IGNITE_LIFE);
-        // The gem falls if the match has left holes below it.
+        self.follow_gem(effect, p);
+    }
+
+    /// Have an effect go with the gem at `p`, which falls if the match has left holes below it.
+    fn follow_gem(&mut self, effect: Entity, p: Pos) {
         let mut gems = self.game.visible_sim().gems();
         if let Some((_, gem)) = gems.find(|(at, _)| *at == p) {
             self.commands.entity(effect).insert(Following(gem.id));
@@ -354,9 +360,10 @@ impl Stage<'_, '_> {
     }
 
     /// A lightning gem is made.
-    fn charge(&mut self, center: Vec2) {
-        let place = at(center, z::SHARDS + 1.0);
-        self.play(|art| &art.charge, place, CHARGE_LIFE);
+    fn charge(&mut self, p: Pos, color: usize) {
+        let place = at(pos_center(p), z::SHARDS + 1.0);
+        let effect = self.play(|art| &art.charges[color], place, CHARGE_LIFE);
+        self.follow_gem(effect, p);
     }
 
     /// A lightning gem goes off, along its row and its column. `reach` is how many cells it goes.

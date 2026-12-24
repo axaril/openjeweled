@@ -21,7 +21,7 @@ mod tests;
 mod waiting;
 
 pub use event::*;
-pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_break, strike_end, strike_reach};
+pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach};
 pub use gem::{Gem, GemState};
 pub use grid::*;
 pub use leaps::{CUBE_CHARGE, GEM_CHARGE};

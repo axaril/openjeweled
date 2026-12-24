@@ -22,7 +22,7 @@ impl Aura for FlameMaterial {
     /// In front of the gem, to hide its outline and shadow.
     const DEPTH: f32 = 0.1;
 
-    fn around(edge: Edge) -> Self {
+    fn around(edge: Edge, _color: usize) -> Self {
         Self { edge }
     }
 }

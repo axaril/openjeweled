@@ -1,337 +1,172 @@
-// The lightning around a lightning gem: sparks that flicker along its edge, single strands that
-// jolt straight out of it, one after another, and arcs that wrap around it from one place on
-// the edge to another. There is no glow around the gem, which would drown them. The lightning
-// on the gem itself is in gem.wesl. This is drawn in front of the gem.
+// The lightning around a lightning gem: a white-hot band along its edge, jagged arcs over it, and a glow in the
+// colour of the gem. The lightning on the face of the gem is in gem.wesl. This is drawn in front of the gem.
+//
+// Both feet of an arc are on the edge, and some arcs creep along it. It jolts out to its full height at once, twitches there for a moment, and
+// collapses back onto the edge. Each does so at moments of its own: if all around the gem moved together, it would
+// look like waves that spread from it. Here and there all arcs stay low, and those places wander.
 //
 // Space: as in gem.wesl, 1 unit is half a cell.
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
-import openjeweled::bolt::{dim, electric, zigzag_ring};
+import openjeweled::bolt::{crackle, line_light, live_arc, live_ring, slow_ring, tinted};
 import openjeweled::common::{hash, to_output};
-import openjeweled::gem::aura::{aura_vertex, edge, edge_toward, from_gem};
+import openjeweled::gem::aura::{Varyings, aura_vertex_within, edge, from_edge};
 
-/// The strands are animated in steps, like a drawing, as smooth motion would not look like
-/// lightning. This is how many steps there are per second, how many there are for each strand,
-/// and for how many of them it is seen. It comes at a random moment among its steps, so the
-/// wait for the next one varies from nothing to twice the steps that are left over.
-const STEP_RATE: f32 = 12.0;
-const STEPS: i32 = 12;
-const STEPS_SEEN: i32 = 6;
-/// How far a strand reaches from the edge of the gem, how far it strays from the straight line,
-/// and how thick it is at the root.
-const SHORTEST: f32 = 0.80;
-const LONGEST: f32 = 1.15;
-const SWAY: f32 = 0.36;
-/// How much of that changes with every step, 0 to 1. The rest stays for as long as it is seen.
-const JERK: f32 = 0.55;
-/// How many straight pieces a strand has.
-const PIECES: i32 = 7;
-const WIDTH: f32 = 0.062;
-/// How often a fainter strand comes out on the other side as well, 0 to 1.
-const ECHO: f32 = 0.45;
-/// How many arcs can wrap around the gem at a time, and the steps of each, as above. The points of the
-/// arcs come from the vertex shader, so to change WRAPS or WRAP_PIECES, change `Varyings` as well.
-const WRAPS: i32 = 2;
-const WRAP_STEPS: i32 = 17;
-const WRAP_STEPS_SEEN: i32 = 8;
-/// How far round the gem an arc goes, in radians, how far its middle is from the edge, and how
-/// thick it is.
-const WRAP_SHORTEST: f32 = 1.3;
-const WRAP_LONGEST: f32 = 2.6;
-const WRAP_LIFT: f32 = 0.34;
-const WRAP_WIDTH: f32 = 0.048;
-const WRAP_PIECES: i32 = 9;
-/// Nothing is drawn farther from the middle than this, as the quad ends there.
-const LIMIT: f32 = 2.15;
-/// How many corners the rim has, and how far it strays from the gem.
-const RIM_CORNERS: i32 = 28;
-const RIM: f32 = 0.08;
+/// The colour of the glow, linear.
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> tint: vec4<f32>;
+
+/// How many layers of arcs there are, how many arcs the first has around the gem, and how many more each of
+/// the others.
+const LAYERS: i32 = 6;
+const ARCS: i32 = 4;
+const MORE_ARCS: i32 = 1;
+/// How many times per second each strikes, about, and how high the highest are.
+const STRIKES: f32 = 3;
+const HIGHEST: f32 = 0.3;
+/// How many of the layers have arcs that travel along the edge, and how often those strike, compared to the
+/// others. They need the time.
+const TRAVELLERS: i32 = 2;
+const TRAVEL_RATE: f32 = 0.5;
+/// When an arc is all the way out, when it starts to collapse, and when it is gone, as parts of the time
+/// until the next.
+const OUT: f32 = 0.02;
+const COLLAPSE: f32 = 0.3;
+const GONE: f32 = 0.4;
+/// How much the arcs lean over to one side.
+const LEAN: f32 = 0.045;
+/// How often each corner twitches, per second.
+const WRITHE: f32 = 20.0;
+/// Half the thickness of a line, and how much that varies along a layer: it is halved or doubled for each
+/// 1 of this, at most, from the thinnest to the thickest place.
+const WIDTH: f32 = 0.020;
+const WEIGHT: f32 = 2.6;
+/// How much is left of the arcs where they stay low: of their height, and of their light.
+const THIN_STRAY: f32 = 0.35;
+const THIN_LIGHT: f32 = 0.55;
+/// How far the white-hot band along the edge reaches, and how uneven that is.
+const BAND: f32 = 0.065;
+const BAND_UNEVEN: f32 = 0.12;
+/// How bright it is.
+const BAND_LIGHT: f32 = 0.92;
+/// How bright the glow is, around the gem and around each arc.
+const GLOW: f32 = 0.26;
+const HALO: f32 = 0.70;
+/// Nothing is drawn farther from the edge than this, outside and on the gem.
+const REACH: f32 = 0.4;
+const INSIDE: f32 = 0.16;
 const TAU: f32 = 6.2831853;
-
-struct Varyings {
-    @builtin(position) position: vec4<f32>,
-    @location(0) local: vec2<f32>,
-    /// The number of the gem.
-    @location(1) @interpolate(flat) gem: u32,
-    @location(2) world_y: f32,
-    /// The points of each arc, two in each. They are the same for all pixels, and slow to work out.
-    @location(3) @interpolate(flat) wrap_0a: vec4<f32>,
-    @location(4) @interpolate(flat) wrap_0b: vec4<f32>,
-    @location(5) @interpolate(flat) wrap_0c: vec4<f32>,
-    @location(6) @interpolate(flat) wrap_0d: vec4<f32>,
-    @location(7) @interpolate(flat) wrap_0e: vec4<f32>,
-    @location(8) @interpolate(flat) wrap_1a: vec4<f32>,
-    @location(9) @interpolate(flat) wrap_1b: vec4<f32>,
-    @location(10) @interpolate(flat) wrap_1c: vec4<f32>,
-    @location(11) @interpolate(flat) wrap_1d: vec4<f32>,
-    @location(12) @interpolate(flat) wrap_1e: vec4<f32>,
-}
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    let aura = aura_vertex(vertex, vertex.instance_index);
-    var out: Varyings;
-    out.position = aura.position;
-    out.local = aura.local;
-    out.gem = aura.gem;
-    out.world_y = aura.world_y;
-    let gem = gem_key(aura.gem);
-    let first = wrap_at(0, gem);
-    if first.step >= 0 {
-        out.wrap_0a = vec4<f32>(wrap_point(first, 0), wrap_point(first, 1));
-        out.wrap_0b = vec4<f32>(wrap_point(first, 2), wrap_point(first, 3));
-        out.wrap_0c = vec4<f32>(wrap_point(first, 4), wrap_point(first, 5));
-        out.wrap_0d = vec4<f32>(wrap_point(first, 6), wrap_point(first, 7));
-        out.wrap_0e = vec4<f32>(wrap_point(first, 8), wrap_point(first, 9));
+    return aura_vertex_within(vertex, vertex.instance_index, REACH);
+}
+
+/// How high the arcs may get here, from 0 where they stay low to 1. There are always about three low places.
+fn fullness(turn: f32, gem: i32) -> f32 {
+    let wave = cos(TAU * (3.0 * turn + 0.15 * globals.time + hash(vec2<i32>(gem, 5))));
+    return smoothstep(-0.30, 0.12, slow_ring(turn, 7, 1.3 * globals.time, gem + 307) + 0.22 * wave);
+}
+
+/// How far along a foot is that travels, 0 to 1. It goes in jerks, and hardly stops between them.
+fn creep(way: f32, chance: f32) -> f32 {
+    let steps = 2.0 + 2.0 * chance;
+    let at = saturate(way) * steps;
+    let jerky = min((floor(at) + smoothstep(0.25, 0.75, fract(at))) / steps, 1.0);
+    return mix(saturate(way), jerky, 0.7);
+}
+
+/// Where the two feet of an arc are, from 0 to 1 in its part of the edge. They are in other places for each
+/// strike, `one`. `way` goes from 0 to 1 until it is gone.
+fn feet(one: vec2<i32>, way: f32, travels: bool) -> vec2<f32> {
+    let a = hash(one);
+    let b = hash(one + vec2<i32>(0, 11000));
+    if !travels {
+        let foot = 0.35 * a;
+        return vec2<f32>(foot, foot + mix(0.65, 1.0, b) * (1.0 - foot));
     }
-    let second = wrap_at(1, gem);
-    if second.step >= 0 {
-        out.wrap_1a = vec4<f32>(wrap_point(second, 0), wrap_point(second, 1));
-        out.wrap_1b = vec4<f32>(wrap_point(second, 2), wrap_point(second, 3));
-        out.wrap_1c = vec4<f32>(wrap_point(second, 4), wrap_point(second, 5));
-        out.wrap_1d = vec4<f32>(wrap_point(second, 6), wrap_point(second, 7));
-        out.wrap_1e = vec4<f32>(wrap_point(second, 8), wrap_point(second, 9));
-    }
-    return out;
+    let wide = mix(0.36, 0.52, b);
+    // Some go farther than others. The foot in front goes first, and the other catches up.
+    let far = (1.0 - wide) * mix(0.45, 1.0, a);
+    let front = wide + far * creep(1.4 * way, b);
+    let back = far * creep(1.4 * way - 0.4, a);
+    // Either way around the gem.
+    return select(vec2<f32>(back, front), vec2<f32>(1.0 - front, 1.0 - back), hash(one + vec2<i32>(0, 31000)) < 0.5);
 }
 
-/// What all randomness of a gem starts from.
-fn gem_key(gem: u32) -> i32 {
-    return i32(gem % 9973u) * 64;
-}
+/// The arcs. `full` is how high they may get here, `off` is how far this is from the edge, and `turn` goes
+/// round the gem from 0 to 1.
+fn arcs(off: f32, turn: f32, around: f32, full: f32, gem: i32) -> vec2<f32> {
+    var light = vec2<f32>(0.0);
+    for (var i = 0; i < LAYERS; i++) {
+        let count = ARCS + i * MORE_ARCS;
+        // Leaning, and not evenly spaced.
+        let wave = TAU * (3.0 * turn + 0.37 * f32(i));
+        let place = fract(turn + 0.31 * f32(i) + 0.022 * sin(wave) + LEAN * max(off, 0.0) * sin(wave * 2.0 + 1.0) + 1.0);
+        let at = place * f32(count);
+        let key = gem + 7 * i + 1009 * (i32(at) % count);
+        let travels = i < TRAVELLERS;
+        let beat = globals.time * STRIKES * select(1.0, TRAVEL_RATE, travels) * mix(0.75, 1.3, hash(vec2<i32>(key, 4))) + 61.0 * hash(vec2<i32>(key, 3));
+        let age = fract(beat);
+        let one = vec2<i32>(i32(floor(beat)) % 5000, key);
+        let seed = key + 2003 * one.x;
 
-fn way(angle: f32) -> vec2<f32> {
-    return vec2<f32>(cos(angle), sin(angle));
-}
-
-/// What step a bolt is at, from 0, or -1 while it is not seen, and how many came before it.
-/// `count` is the steps so far; each bolt gets `steps` of them, and is seen for `seen`.
-fn step_of(count: i32, steps: i32, seen: i32, key: i32) -> vec2<i32> {
-    let before = count / steps;
-    let wait = i32(hash(vec2<i32>(before, key + 40000)) * f32(steps - seen + 1));
-    let step = count % steps - min(wait, steps - seen);
-    return vec2<i32>(select(-1, step, step >= 0 && step < seen), before);
-}
-
-/// From -1 to 1.
-fn either_way(one: vec2<i32>) -> f32 {
-    return 2.0 * hash(one) - 1.0;
-}
-
-/// The distance from `p` to the line from `a` to `b`, measured in widths of the line, which
-/// goes from `width_a` to `width_b`.
-fn widths_away(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, width_a: f32, width_b: f32) -> f32 {
-    let line = b - a;
-    let along = saturate(dot(p - a, line) / max(dot(line, line), 0.00001));
-    return distance(p, a + along * line) / mix(width_a, width_b, along);
-}
-
-/// The light of a line at this many widths from it: cyan, and white hot in the middle.
-fn hot_line(widths: f32) -> vec4<f32> {
-    let hot = 1.0 - smoothstep(0.15, 0.65, widths);
-    let tint = mix(vec3<f32>(0.30, 0.88, 1.0), vec3<f32>(1.0), hot);
-    return electric(widths, 1.0) * vec4<f32>(tint, 1.0);
-}
-
-/// One strand, from the edge of the gem in the direction of `angle`. `step` counts from 0.
-fn strand(p: vec2<f32>, angle: f32, reach: f32, step: i32, seed: i32) -> vec4<f32> {
-    let there = edge_toward(way(angle));
-    // Straight away from the side it is on, but at a corner between its two sides.
-    let out = normalize(there.zw + 0.8 * way(angle));
-    let aside = vec2<f32>(-out.y, out.x);
-    let root = there.xy - 0.05 * out;
-    let long = min(reach, LIMIT - 0.30 - max(abs(root.x), abs(root.y)));
-    let now = seed + 97 * (step + 1);
-
-    // It gets half way in the first step.
-    let pieces = select(PIECES, PIECES / 2, step == 0);
-    var nearest = 100.0;
-    var from_point = root;
-    var from_width = WIDTH;
-    for (var i = 1; i <= pieces; i++) {
-        let kept = vec2<i32>(i, seed);
-        let fresh = vec2<i32>(i, now);
-        // Uneven pieces, that stray farther the farther out they are.
-        let along = (f32(i) + 0.38 * mix(either_way(kept + 300), either_way(fresh + 300), JERK))
-            / f32(PIECES);
-        let stray = SWAY * mix(either_way(kept), either_way(fresh), JERK) * (0.45 + 0.55 * along);
-        let point = root + long * along * out + stray * aside;
-        // Thick and thin by turns, and a fine point at the end.
-        let width = WIDTH * (1.0 - 0.8 * f32(i) / f32(pieces)) * (0.7 + 0.6 * hash(fresh + 700));
-        nearest = min(nearest, widths_away(p, from_point, point, from_width, width));
-
-        // A short fork, at another corner in every step.
-        if hash(fresh + 900) < 0.22 && i < pieces {
-            let side = select(-1.0, 1.0, stray > 0.0);
-            let fork = point + long * (0.10 + 0.14 * hash(fresh + 1100))
-                * normalize(out + side * (0.5 + 0.7 * hash(fresh + 1300)) * aside);
-            nearest = min(nearest, widths_away(p, point, fork, 0.6 * width, 0.15 * WIDTH));
+        let foot = feet(one, age / GONE, travels);
+        let wide = foot.y - foot.x;
+        let x = (fract(at) - foot.x) / wide;
+        var line = vec2<f32>(0.0);
+        var strength = THIN_LIGHT;
+        if x > 0.0 && x < 1.0 {
+            // It falls ever faster.
+            let fall = saturate((age - COLLAPSE) / (GONE - COLLAPSE));
+            let out = smoothstep(0.0, select(OUT, OUT * TRAVEL_RATE, travels), age) * (1.0 - fall * fall);
+            let chance = hash(one + vec2<i32>(0, 23000));
+            let height = HIGHEST * mix(select(0.25, 0.55, travels), 1.0, chance) * out * mix(THIN_STRAY, 1.0, full);
+            line = height * live_arc(x, 3 + (one.x + i) % 3, WRITHE * globals.time, seed);
+            line.y *= f32(count) / wide;
+            // Brightest as it strikes.
+            let flash = exp(-9.0 * age);
+            strength = mix(strength, mix(0.85, 1.0, flash) * mix(THIN_LIGHT, 1.0, full), smoothstep(0.0, 0.12, min(x, 1.0 - x)));
         }
-        from_point = point;
-        from_width = width;
-    }
-    return hot_line(nearest);
-}
-
-/// The strand of this moment, and sometimes its echo.
-fn jolt(p: vec2<f32>, gem: i32) -> vec4<f32> {
-    // Gems do not strike together.
-    let count = i32(floor(globals.time * STEP_RATE + 97.0 * hash(vec2<i32>(gem, 3))));
-    let at = step_of(count, STEPS, STEPS_SEEN, gem);
-    let step = at.x;
-    if step < 0 {
-        return vec4<f32>(0.0);
-    }
-    let one = vec2<i32>(at.y, gem);
-    let seed = gem + 2003 * (one.x % 5000);
-    // Steps on by about a third of a turn, so that it never strikes the same place twice in a row.
-    let angle = TAU * (0.382 * f32(one.x % 1000) + 0.16 * hash(one));
-    let reach = mix(SHORTEST, LONGEST, hash(one + vec2<i32>(0, 11000)));
-    // Full at first, then it stutters, and the last step is faint.
-    var strength = 1.0;
-    if step == STEPS_SEEN - 1 {
-        strength = 0.45;
-    } else if step > 1 {
-        strength = 0.82 + 0.18 * hash(vec2<i32>(count, gem + 19));
-    }
-    var light = dim(strand(p, angle, reach, step, seed), strength);
-    if hash(one + vec2<i32>(0, 13000)) < ECHO {
-        let other = angle + 0.5 * TAU + 0.8 * (hash(one + vec2<i32>(0, 17000)) - 0.5);
-        light = max(light, dim(strand(p, other, 0.6 * reach, step, seed + 400), 0.7 * strength));
+        let away = abs(off - 0.03 - line.x);
+        let beside = away / sqrt(1.0 + pow(line.y / around, 2.0));
+        // Heavier in some places than in others.
+        let weight = WEIGHT * slow_ring(turn, 8, 1.6 * globals.time, gem + 7 * i + 3);
+        let core = line_light(beside, away, WIDTH * exp2(weight)).x;
+        // The halo is equally wide everywhere, or it would not fit.
+        light = max(light, vec2<f32>(core, line_light(beside, away, WIDTH).y) * strength);
     }
     return light;
 }
 
-/// An arc that leaves the edge of the gem, wraps around a part of it, and lands on it again, at this
-/// moment.
-struct Wrap {
-    /// As in `step_of`.
-    step: i32,
-    count: i32,
-    key: i32,
-    /// For what stays for as long as it is seen, and for what changes with every step.
-    seed: i32,
-    now: i32,
-    /// Where it starts and how far it goes, in radians.
-    start: f32,
-    span: f32,
-}
-
-fn wrap_at(index: i32, gem: i32) -> Wrap {
-    var out: Wrap;
-    let key = gem + 11 + index;
-    // They take turns.
-    let offset = 97.0 * hash(vec2<i32>(gem, 5)) + f32(index * WRAP_STEPS) / f32(WRAPS);
-    let count = i32(floor(globals.time * STEP_RATE + offset));
-    let at = step_of(count, WRAP_STEPS, WRAP_STEPS_SEEN, key);
-    out.step = at.x;
-    out.count = count;
-    out.key = key;
-    let one = vec2<i32>(at.y, key);
-    out.seed = key + 2003 * (one.x % 5000);
-    out.now = out.seed + 97 * (at.x + 1);
-    let direction = select(-1.0, 1.0, hash(one + vec2<i32>(0, 400)) > 0.5);
-    out.span = direction * mix(WRAP_SHORTEST, WRAP_LONGEST, hash(one + vec2<i32>(0, 500)));
-    // Opposite the last one, and creeping on around the gem with every step.
-    out.start = TAU * (0.5 * f32(one.x % 2 + index) + 0.45 * hash(one)) + 0.07 * f32(at.x) * direction;
-    return out;
-}
-
-/// Whether point `i` of an arc is on the edge of the gem.
-fn is_wrap_end(i: i32) -> bool {
-    return i == 0 || i == WRAP_PIECES;
-}
-
-/// How far along the arc its point `i` is, 0 to 1.
-fn wrap_along(arc: Wrap, i: i32) -> f32 {
-    let uneven = 0.35 * mix(either_way(vec2<i32>(i, arc.seed) + 300), either_way(vec2<i32>(i, arc.now) + 300), JERK);
-    return (f32(i) + select(uneven, 0.0, is_wrap_end(i))) / f32(WRAP_PIECES);
-}
-
-/// Where point `i` of an arc is.
-fn wrap_point(arc: Wrap, i: i32) -> vec2<f32> {
-    let along = wrap_along(arc, i);
-    let out = way(arc.start + arc.span * along);
-    // Leaves the edge steeply, then runs beside it.
-    let lift = WRAP_LIFT * pow(max(sin(0.5 * TAU * along), 0.0), 0.6)
-        * (1.0 + 0.75 * mix(either_way(vec2<i32>(i, arc.seed)), either_way(vec2<i32>(i, arc.now)), JERK));
-    return edge_toward(out).xy + select(lift, -0.04, is_wrap_end(i)) * out;
-}
-
-/// The light of an arc with these points.
-fn wrap(p: vec2<f32>, index: i32, gem: i32, points: array<vec4<f32>, 5>) -> vec4<f32> {
-    let arc = wrap_at(index, gem);
-    let step = arc.step;
-    if step < 0 {
-        return vec4<f32>(0.0);
-    }
-    var pairs = points;
-
-    // Like a strand, it needs a step to get there. At the end it lets go of where it began.
-    let last = select(WRAP_PIECES, WRAP_PIECES / 2, step == 0);
-    let first = select(0, WRAP_PIECES / 2, step == WRAP_STEPS_SEEN - 1);
-    var nearest = 100.0;
-    var from_point = vec2<f32>(0.0);
-    var from_width = WRAP_WIDTH;
-    for (var i = first; i <= last; i++) {
-        let fresh = vec2<i32>(i, arc.now);
-        let is_end = is_wrap_end(i);
-        let pair = pairs[i / 2];
-        let point = select(pair.xy, pair.zw, i % 2 == 1);
-        let width = WRAP_WIDTH * (0.65 + 0.6 * hash(fresh + 700)) * select(1.0, 0.5, is_end);
-        if i > first {
-            nearest = min(nearest, widths_away(p, from_point, point, from_width, width));
-            // Now and then a spark flies off outwards.
-            if hash(fresh + 900) < 0.12 && !is_end {
-                let out = way(arc.start + arc.span * wrap_along(arc, i));
-                let tip = point + 0.22 * normalize(out + 0.6 * either_way(fresh + 1100) * vec2<f32>(-out.y, out.x));
-                nearest = min(nearest, widths_away(p, point, tip, 0.6 * width, 0.15 * WRAP_WIDTH));
-            }
-        }
-        from_point = point;
-        from_width = width;
-    }
-    let strength = select(0.80 + 0.20 * hash(vec2<i32>(arc.count, arc.key)), 0.5, step == WRAP_STEPS_SEEN - 1);
-    return dim(hot_line(nearest), strength);
-}
-
-/// The sparks along the edge: short pieces of a jagged line around the gem. `away` is the
-/// distance from the gem.
-fn rim(p: vec2<f32>, away: f32, seed: i32) -> vec4<f32> {
-    let around = p - edge.middle;
-    let turn = atan2(around.y, around.x) / TAU + 0.5;
-    var light = vec4<f32>(0.0);
-    for (var i = 0; i < 2; i++) {
-        let shape = seed + 500 * i + i32(floor(globals.time * 12.0 + 0.5 * f32(i))) % 1000;
-        // Dark in most places.
-        let strength = 2.4 * zigzag_ring(turn, 9, shape + 21) - 0.1;
-        if strength <= 0.0 {
-            continue;
-        }
-        let off = 0.75 * zigzag_ring(turn, RIM_CORNERS, shape)
-            + 0.25 * zigzag_ring(turn, 3 * RIM_CORNERS, shape + 9);
-        light = max(light, dim(electric(abs(away - RIM * (0.42 + off)), 0.015), saturate(strength)));
-    }
-    return light;
+/// The white-hot band along the edge: how bright its core is, and the halo around it.
+fn band(off: f32, turn: f32, gem: i32) -> vec2<f32> {
+    let line = live_ring(turn, 19, 0.5 * WRITHE * globals.time, gem + 131).x;
+    let reach = max(BAND + BAND_UNEVEN * line, 0.02) * (0.85 + 0.3 * crackle(globals.time, f32(gem) * 0.13));
+    // White hot, but in the colour of the gem towards its ragged rim. It only just touches the gem.
+    let core = (1.0 - 0.55 * smoothstep(0.35 * reach, reach, off))
+        * (1.0 - smoothstep(reach - 0.02, reach + 0.03, off)) * smoothstep(-0.025, 0.01, off);
+    return BAND_LIGHT * vec2<f32>(core, 0.8 * exp(-max(off - reach, 0.0) * 18.0) * smoothstep(-0.08, 0.0, off));
 }
 
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
+    let p = in.local;
     if in.world_y > edge.top {
         discard;
     }
-    let p = in.local;
-    let gem = gem_key(in.gem);
-    let away = length(from_gem(p));
-    // Not on the gem, where the distance is 0 all over.
-    if away <= 0.0 {
+    let off = from_edge(p).z;
+    if off >= REACH || off <= -INSIDE {
         discard;
     }
-    let outside = smoothstep(0.0, 0.02, away);
+    let gem = i32(in.gem % 9973u) * 64;
+    let from_middle = p - edge.middle;
+    let turn = fract(atan2(from_middle.y, from_middle.x) / TAU + 0.5);
+    // The way around the gem at this distance.
+    let around = TAU * length(from_middle);
 
-    var light = max(rim(p, away, gem), jolt(p, gem));
-    light = max(light, wrap(p, 0, gem, array<vec4<f32>, 5>(in.wrap_0a, in.wrap_0b, in.wrap_0c, in.wrap_0d, in.wrap_0e)));
-    light = max(light, wrap(p, 1, gem, array<vec4<f32>, 5>(in.wrap_1a, in.wrap_1b, in.wrap_1c, in.wrap_1d, in.wrap_1e)));
-    light *= outside;
-    return to_output(light * (1.0 - smoothstep(LIMIT - 0.16, LIMIT, max(abs(p.x), abs(p.y)))));
+    let light = max(arcs(off, turn, around, fullness(turn, gem), gem), band(off, turn, gem));
+    let glow = GLOW * (0.55 + 0.45 * crackle(globals.time, f32(in.gem) * 7.31)) * exp(-8.0 * max(off, 0.0))
+        * smoothstep(-0.10, 0.0, off);
+    let fade = smoothstep(-INSIDE, -0.4 * INSIDE, off) * (1.0 - smoothstep(0.6 * REACH, REACH, off));
+    return to_output(tinted(light.x * fade, (glow + HALO * light.y) * fade, tint.rgb));
 }

@@ -377,18 +377,14 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     }
     let fallen = |(p, gem): (Pos, &Gem)| !places.contains(&(gem.id, p, gem.y));
     assert!(sim.gems().any(fallen), "now they fall");
-    // One cell after another, and the lightning gem last.
+    // The lightning gem first, then one cell after another.
     let mut expected: Vec<_> = (0..7)
         .map(|row| (row as f32, 2))
         .chain((0..SIZE).map(|col| (7.0, col)))
         .map(|(y, col): (f32, usize)| {
             let away = (7.0 - y) + col.abs_diff(2) as f32;
             // In hundredths of a second.
-            let time = if away == 0.0 {
-                155.0
-            } else {
-                11.0 * away + 68.0
-            };
+            let time = 11.0 * away + 68.0;
             ((time * 1.2_f32).round() as u32, y, col)
         })
         .collect();
