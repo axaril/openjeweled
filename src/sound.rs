@@ -262,8 +262,8 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
                     SpecialKind::Lightning => Sound::Zap,
                     SpecialKind::Hypercube => Sound::Jolt,
                 });
-                // The light of a hypercube takes a while to break anything.
-                if e.kind != SpecialKind::Hypercube {
+                // The others take a while to break anything.
+                if e.kind == SpecialKind::Flame {
                     sounds.push(Sound::Shatter);
                 }
             }

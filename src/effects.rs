@@ -24,7 +24,7 @@ use crate::{
     replay::AWESOME_POINTS,
     sim::{
         Blasted, COLORS, CUBE_CHARGE, EVERY_COLOR, Event, Explosion, GEM_CHARGE, Leap, Match, Pos,
-        SIZE, STRIKE_DELAY, STRIKE_SPREAD, SpecialKind, seconds, strike_reach,
+        SIZE, SpecialKind, seconds, strike_end, strike_reach,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*, sprite::Text2dShadow, sprite_render::Material2d};
@@ -51,10 +51,10 @@ pub const COMPLIMENTS: [(u32, &str); 5] = [
 const SHARD_SCALE: f32 = 0.3;
 
 /// How long an explosion lasts, in seconds.
-const BLAST_LIFE: f32 = 0.6;
+const BLAST_LIFE: f32 = 1.2;
 
 /// How long the picture is bent around it, in seconds. Shorter, as the smoke lingers.
-const BLAST_WARP_LIFE: f32 = 0.6;
+const BLAST_WARP_LIFE: f32 = 0.75;
 
 /// Size of the warp for flame gem destroys.
 const BLAST_SIZE: f32 = 1.2;
@@ -64,12 +64,6 @@ const IGNITE_LIFE: f32 = 0.7;
 
 /// The same for a lightning gem.
 const CHARGE_LIFE: f32 = 0.7;
-
-/// How long the flash at a gem that lightning destroys lasts, in seconds.
-const ZAP_FLASH: f32 = 0.32;
-
-/// How long the lightning is drawn, in seconds: until the last flash is over.
-const STRIKE_LIFE: f32 = seconds(STRIKE_DELAY + STRIKE_SPREAD) + ZAP_FLASH;
 
 /// How long the picture is bent around each gem that lightning destroys, in seconds.
 const ZAP_LIFE: f32 = 0.6;
@@ -160,7 +154,7 @@ fn load(
         flare: (meshes.add(flare::quad()), flares.add(FlareMaterial {})),
         strikes: GEM_COLORS.map(|color| {
             std::array::from_fn(|reach| {
-                let material = StrikeMaterial::new(color, reach, STRIKE_LIFE, ZAP_FLASH);
+                let material = StrikeMaterial::new(color, reach);
                 (strip.clone(), strikes.add(material))
             })
         }),
@@ -362,7 +356,7 @@ impl Stage<'_, '_> {
     fn strike(&mut self, center: Vec2, color: usize, reach: usize) {
         for angle in [0.0, FRAC_PI_2] {
             let place = at(center, z::SHARDS - 1.0).with_rotation(Quat::from_rotation_z(angle));
-            self.play(|art| &art.strikes[color][reach], place, STRIKE_LIFE);
+            self.play(|art| &art.strikes[color][reach], place, strike_end(reach));
         }
     }
 

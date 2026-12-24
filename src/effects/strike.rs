@@ -3,7 +3,7 @@
 use crate::{
     layout::{BOARD, BOARD_SIZE, CELL, at},
     material::premultiplied_material,
-    sim::{SIZE, STRIKE_DELAY, STRIKE_SPREAD, seconds},
+    sim::{SIZE, STRIKE_CHARGE, STRIKE_STEP, strike_break, strike_end},
 };
 use bevy::{
     asset::embedded_asset, prelude::*, render::render_resource::AsBindGroup,
@@ -29,8 +29,8 @@ pub struct StrikeMaterial {
     /// cells. The lightning ends there.
     #[uniform(0)]
     board: Vec4,
-    /// How many cells the lightning goes, and the progress at which it destroys the first gem
-    /// and the last. Then how long the flash at each lasts, as a part of the whole.
+    /// In seconds: how long all of it takes, [`STRIKE_STEP`], [`STRIKE_CHARGE`], and when the
+    /// lightning gem itself breaks.
     #[uniform(1)]
     timing: Vec4,
     /// The colour of the lightning, linear. See [`DEEPEN`].
@@ -39,19 +39,17 @@ pub struct StrikeMaterial {
 }
 
 impl StrikeMaterial {
-    /// `reach` is how many cells the lightning goes. `life` is how long it is drawn and `flash`
-    /// how long it flashes at each gem, both in seconds. `color` is that of the lightning gem.
-    pub fn new(color: Color, reach: usize, life: f32, flash: f32) -> Self {
-        let progress = |ticks| seconds(ticks) / life;
+    /// `reach` is how many cells the lightning goes. `color` is that of the lightning gem.
+    pub fn new(color: Color, reach: usize) -> Self {
         let corner = |x, y| at(BOARD + Vec2::new(x, y), 0.0).translation.xy() / CELL;
         let (low, high) = (corner(0.0, BOARD_SIZE), corner(BOARD_SIZE, 0.0));
         Self {
             board: Vec4::new(low.x, low.y, high.x, high.y),
             timing: Vec4::new(
-                reach as f32,
-                progress(STRIKE_DELAY),
-                progress(STRIKE_DELAY + STRIKE_SPREAD),
-                flash / life,
+                strike_end(reach),
+                STRIKE_STEP,
+                STRIKE_CHARGE,
+                strike_break(reach),
             ),
             tint: color.to_linear().to_vec3().powf(DEEPEN).extend(1.0),
         }

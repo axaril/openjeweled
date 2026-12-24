@@ -2,24 +2,40 @@
 
 use super::{
     Blasted, CUBE_CHARGE, Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Leap, Pos, SIZE,
-    Sim, SpecialKind, Swap,
+    Sim, SpecialKind, Swap, TICK_HZ,
     gem::{CLEAR_TICKS, Fuse},
     leaps, positions,
 };
 
-/// How long a special gem caught in an explosion waits before it goes off too.
-const FUSE_TICKS: u32 = 14;
-/// How long the lightning of a lightning gem plays before it destroys anything.
-pub const STRIKE_DELAY: u32 = 90;
-/// How long it then takes to destroy the gems, one after another from the gem outwards.
-pub const STRIKE_SPREAD: u32 = 60;
-/// How long it takes in all, until the last gem it destroys has vanished. Until then nothing starts to
-/// fall, so that everything falls at once.
-pub const STRIKE_TICKS: u32 = STRIKE_DELAY + STRIKE_SPREAD + CLEAR_TICKS;
+// These times are those of Bejeweled 3, in seconds. It counts in hundredths, see [`ticks`].
+
+/// How long a special gem caught in an explosion waits before it goes off too. Until then nothing
+/// starts to fall.
+const FUSE: f32 = 0.15;
+/// How long a new special gem is safe from the explosions of flame gems.
+const PROTECTION: f32 = 0.25;
+/// How much later each gem that a lightning gem destroys breaks than the one before it, going outwards.
+pub const STRIKE_STEP: f32 = 0.11;
+/// How long they charge before that. The first breaks after both together.
+pub const STRIKE_CHARGE: f32 = 0.68;
+/// When the lightning gem itself breaks, and when its effect is over, besides a [`STRIKE_STEP`] for
+/// each cell to the farthest edge.
+const STRIKE_BREAK: f32 = 0.78;
+const STRIKE_END: f32 = 1.10;
+/// Any lightning gems beyond the second wait until the one before has gone on for this long, times
+/// how many are ahead of it, less one.
+const STORM_GAP: f32 = 0.25;
 /// How far the explosion of a flame gem reaches from its centre, in cells: 3 x 3.
 const BLAST_REACH: f32 = 1.5;
 /// Points for each gem an explosion destroys, multiplied by the position in the chain.
 const BLAST_POINTS: u32 = 20;
+
+/// A lightning gem that has gone off, and when that began and will be over.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Storm {
+    started: u64,
+    ends: u64,
+}
 
 /// A special gem that is to go off on this tick. The gem itself may already have been made
 /// anew as another kind.
@@ -78,8 +94,15 @@ impl Sim {
     /// Clear the gems whose fuse has run out. Returns the special gems among them, and reports
     /// the others if they were struck.
     pub(super) fn burn_fuses(&mut self, events: &mut Vec<Event>) -> Vec<Detonation> {
-        let mut going_off = Vec::new();
+        let now = self.tick;
+        self.storms.retain(|storm| storm.ends > now);
+        let mut going_off: Vec<Detonation> = Vec::new();
         for p in positions() {
+            let starting = going_off
+                .iter()
+                .filter(|other| other.kind == SpecialKind::Lightning)
+                .count();
+            let must_wait = self.must_storm_wait(starting);
             if let Some(gem) = self.gem_mut(p)
                 && let Some(fuse) = &mut gem.fuse
             {
@@ -95,6 +118,9 @@ impl Sim {
                 }
                 // A swap ends first.
                 if gem.state != GemState::Free {
+                    continue;
+                }
+                if gem.special == Some(SpecialKind::Lightning) && !fuse.spent && must_wait {
                     continue;
                 }
                 let Fuse {
@@ -124,6 +150,47 @@ impl Sim {
         going_off
     }
 
+    /// Whether a lightning gem that is due has to wait for those that went off before. `starting`
+    /// is how many others go off on this tick.
+    fn must_storm_wait(&self, starting: usize) -> bool {
+        let ahead = self.storms.len() + starting;
+        let Some(last) = self.storms.last().filter(|_| starting == 0) else {
+            return ahead >= 2;
+        };
+        ahead >= 2 && self.tick < last.started + u64::from(ticks(STORM_GAP * (ahead - 1) as f32))
+    }
+
+    /// Note that a lightning gem goes off. Returns how many ticks it takes until all is over.
+    pub(super) fn begin_storm(&mut self, at: Pos) -> u32 {
+        let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
+        let length = ticks(strike_end(strike_reach(y, at.col)));
+        self.storms.push(Storm {
+            started: self.tick,
+            ends: self.tick + u64::from(length),
+        });
+        length
+    }
+
+    /// Until when a special gem made on this tick is safe from flame gems.
+    pub(super) fn protected_until(&self) -> u64 {
+        self.tick + u64::from(ticks(PROTECTION))
+    }
+
+    /// Have all that a flame gem destroys, itself and matched gems included, be gone on the next tick.
+    /// Gems that wait for lightning stay.
+    pub(super) fn vanish(&mut self, detonation: &Detonation) {
+        let at = detonation.at;
+        let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
+        for p in positions() {
+            if let Some(gem) = self.gem_mut(p)
+                && detonation.hits(y, gem, p.col)
+                && let GemState::Clearing { ticks, .. } = &mut gem.state
+            {
+                *ticks = CLEAR_TICKS - 1;
+            }
+        }
+    }
+
     /// Destroy the gems within reach of a special gem, except those in `spared`. They are hit
     /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
     /// is not. A lightning gem or a hypercube settles at once what it hits, but destroys it later.
@@ -143,6 +210,8 @@ impl Sim {
         let mut struck = Vec::new();
         let mut swapped = None;
         let mut hits = 0;
+        let now = self.tick;
+        let mut has_lit = false;
         for p in positions() {
             if p == center || spared.contains(&p) {
                 continue;
@@ -150,6 +219,9 @@ impl Sim {
             let Some(gem) = self.gem_mut(p) else { continue };
             // Gems above the top edge are out of sight, and out of reach.
             if gem.is_doomed() || gem.y < -0.5 || !detonation.hits(y, gem, p.col) {
+                continue;
+            }
+            if kind == SpecialKind::Flame && now < gem.protected_until {
                 continue;
             }
             hits += 1;
@@ -176,14 +248,19 @@ impl Sim {
                 continue;
             }
             if is_special || gem.state != GemState::Free {
-                let ticks = if is_special { FUSE_TICKS } else { 0 };
-                gem.fuse = Some(Fuse::new(ticks, cause));
+                has_lit |= is_special;
+                // A fuse of 0 burns out on the next tick.
+                let wait = if is_special { ticks(FUSE) - 1 } else { 0 };
+                gem.fuse = Some(Fuse::new(wait, cause));
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
             if !is_special {
                 gems.push(gem.blasted(p.col));
             }
+        }
+        if has_lit {
+            self.hold = self.hold.max(ticks(FUSE));
         }
         if kind == SpecialKind::Hypercube {
             struck.reverse();
@@ -275,9 +352,30 @@ pub fn strike_reach(y: f32, col: usize) -> usize {
     row.max(last - row).max(col).max(last - col)
 }
 
-/// When a lightning gem destroys a gem. Both places are a `y` and a column.
+/// When a lightning gem whose lightning goes `reach` cells breaks, and when all is over and gems may
+/// fall again. In seconds after it goes off.
+pub fn strike_break(reach: usize) -> f32 {
+    STRIKE_STEP * reach as f32 + STRIKE_BREAK
+}
+
+pub fn strike_end(reach: usize) -> f32 {
+    STRIKE_STEP * reach as f32 + STRIKE_END
+}
+
+/// The nearest number of ticks to so many seconds.
+pub(super) fn ticks(seconds: f32) -> u32 {
+    (seconds * TICK_HZ as f32).round() as u32
+}
+
+/// The fuse of a gem that a lightning gem destroys, or of that gem itself. Both places are a `y`
+/// and a column.
 fn delay_until_struck(from: (f32, usize), to: (f32, usize)) -> u32 {
     let away = (to.0 - from.0).abs().max(to.1.abs_diff(from.1) as f32);
-    let part = away / strike_reach(from.0, from.1) as f32;
-    STRIKE_DELAY + (part * STRIKE_SPREAD as f32).round() as u32
+    let breaks = if away == 0.0 {
+        strike_break(strike_reach(from.0, from.1))
+    } else {
+        STRIKE_STEP * away + STRIKE_CHARGE
+    };
+    // A fuse of 0 burns out on the next tick.
+    ticks(breaks) - 1
 }

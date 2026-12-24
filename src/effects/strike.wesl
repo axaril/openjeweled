@@ -1,7 +1,8 @@
 // A lightning gem going off: lightning that shoots from it along its row, and in a second,
-// turned copy along its column, to the edges of the board. White bolts, which keep taking
-// other shapes, tangle inside a beam that fills the row, in the colour of the gem. It dies away
-// as the gems are destroyed, with a flash at each.
+// turned copy along its column, all at once to the edges of the board. White bolts, which keep
+// taking other shapes, tangle inside a beam that fills the row, in the colour of the gem. Each gem
+// that it strikes charges, then breaks with a flash, while the beam dies away there. The gem in the
+// middle goes last.
 //
 // Space: 1 unit is a cell, with the gem at 0 and the row or column along x. Nothing may reach
 // the long sides of the strip, HALF_WIDTH in strike.rs.
@@ -13,14 +14,20 @@ import openjeweled::effects::burst::{Varyings, burst_vertex};
 
 // Must match CELL in layout.rs.
 const CELL: f32 = 128.0;
-/// How often it takes another shape.
-const SHAPES: f32 = 14.0;
+/// How often it takes another shape, per second.
+const SHAPES: f32 = 20.0;
 /// How long it takes to jolt from one shape to the next, as a part of the time each lasts, and
 /// how far it shoots past before it settles.
 const JOLT: f32 = 0.55;
 const OVERSHOOT: f32 = 1.6;
-/// How long the lightning takes to cross the board, as a part of the whole.
-const CROSSING: f32 = 0.07;
+/// How long the beam lasts in each place, in seconds, and the part of that before it starts to fade.
+const BEAM_LIFE: f32 = 1.0;
+const STEADY: f32 = 0.35;
+/// How long the lightning takes to cross the board, in seconds, and how many cells that is.
+const CROSSING: f32 = 0.11;
+const FARTHEST: f32 = 8.5;
+/// How fast a gem calms down once it is struck, in seconds.
+const CALMING: f32 = 0.06;
 const STRANDS: i32 = 4;
 /// Width of the thickest strand.
 const WIDTH: f32 = 0.05;
@@ -38,8 +45,9 @@ const BEAM_LIGHT: f32 = 0.85;
 
 /// The corners of the board, in cells.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> board: vec4<f32>;
-/// How many cells the lightning goes, and the progress at which it destroys the first gem and
-/// the last. Then how long the flash at each lasts, as a part of the whole.
+/// In seconds: how long all of it takes, how much later each gem breaks than the one before it,
+/// when one right in the middle would break by that, and when the gem there really does. The flash of that
+/// one ends with the whole, and the others last as long.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> timing: vec4<f32>;
 /// The colour of the lightning.
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> tint: vec4<f32>;
@@ -57,6 +65,7 @@ struct Shape {
     jolt: f32,
 }
 
+/// `t` is in seconds.
 fn shape_at(t: f32, seed: f32) -> Shape {
     let step = floor(t * SHAPES);
     let now = i32(seed) * 40 + i32(step) * 1009;
@@ -107,19 +116,31 @@ fn branches(p: vec2<f32>, shape: Shape) -> vec4<f32> {
     return light;
 }
 
-/// The flashes at the gems that have just been destroyed. Only adds light.
-fn flashes(p: vec2<f32>, t: f32) -> vec3<f32> {
+/// The light of the gems that charge, and the flashes as they break. Only adds light. `age` is in
+/// seconds, `world` is where `p` is on the board, and `along` the way that x runs there.
+fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f32> {
     var light = vec3<f32>(0.0);
     let cell = i32(round(p.x));
     for (var i = cell - 1; i <= cell + 1; i++) {
-        let age = (t - mix(timing.y, timing.z, abs(f32(i)) / timing.x)) / timing.w;
-        if age < 0.0 || age > 1.0 {
+        let far = abs(f32(i));
+        let struck = far / FARTHEST * CROSSING;
+        let breaks = select(far * timing.y + timing.z, timing.w, i == 0);
+        let after = (age - breaks) / (timing.x - timing.w);
+        // There is no gem beyond the edge.
+        let at = world + (f32(i) - p.x) * along;
+        let inside = min(at - board.xy, board.zw - at);
+        if age < struck || after > 1.0 || min(inside.x, inside.y) < 0.0 {
             continue;
         }
+        let hit = exp((struck - age) / CALMING);
+        // Creeps up, and is at its height just before the gem breaks.
+        let tension = pow(saturate((age - struck) / (breaks - struck)), 3.0);
+        let left = 1.0 - max(after, 0.0);
+        let power = select(0.15 + 0.6 * hit + 0.5 * tension, 1.0, after >= 0.0) * left * left;
         let r = length(p - vec2<f32>(f32(i), 0.0));
         let glow = vec3<f32>(1.1 * exp(-9.0 * r * r)) + tint.rgb * exp(-3.5 * r * r);
         // The other copy adds the same again in the middle.
-        light += select(1.0, 0.5, i == 0) * glow * (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(0.7, 1.15, r));
+        light += select(1.0, 0.5, i == 0) * glow * power * (1.0 - smoothstep(0.7, 1.15, r));
     }
     return light;
 }
@@ -127,16 +148,20 @@ fn flashes(p: vec2<f32>, t: f32) -> vec3<f32> {
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.local;
-    let t = in.progress;
-    let shape = shape_at(t, in.seed);
+    let world = in.world / CELL;
+    let age = in.progress * timing.x;
+    let shape = shape_at(age, in.seed);
+    // World space has y up, the screen has it down.
+    let along = normalize(vec2<f32>(dpdx(p.x), -dpdy(p.x)));
 
     // The beam and its bolts bend together.
     let q = vec2<f32>(p.x, p.y - bend(p.x, shape));
 
-    // How strong it is: it dies away as the gems go, and flares up with each new shape.
-    let fading = 1.0 - smoothstep(timing.y, timing.z, t);
+    // How strong it is: it dies away, first where gems break first, and flares up with each new shape.
+    let since = age - abs(p.x) * timing.y;
+    let fading = 1.0 - smoothstep(STEADY, 1.0, since / BEAM_LIFE);
     let flare = 1.0 - FLICKER * hash(vec2<i32>(shape.now, 1700));
-    let power = fading * flare * (1.0 - DECAY * fract(t * SHAPES));
+    let power = fading * flare * (1.0 - DECAY * fract(age * SHAPES));
 
     // The bolts get thinner as they die, as grey ones would look like smoke.
     let thin = 0.25 + 0.75 * fading;
@@ -166,16 +191,15 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     light += vec4<f32>(filled, 0.25 * beam * power) * (1.0 - light.a);
 
     // Not yet there.
-    let tip = 8.5 * min(t / CROSSING, 1.0);
+    let tip = FARTHEST * min(age / CROSSING, 1.0);
     light *= 1.0 - smoothstep(tip - 0.3, tip + 0.05, abs(p.x));
 
     // The gem flares up. The other copy adds the same again.
     let r = length(p);
-    let burst = (1.0 - smoothstep(0.0, timing.w, t)) * (1.0 - smoothstep(0.7, 1.15, r));
+    let burst = (1.0 - smoothstep(0.0, timing.x - timing.w, age)) * (1.0 - smoothstep(0.7, 1.15, r));
     light += vec4<f32>(vec3<f32>(0.6 * exp(-9.0 * r * r)) + tint.rgb * 0.5 * exp(-3.0 * r * r), 0.0) * burst;
-    light += vec4<f32>(flashes(p, t), 0.0);
+    light += vec4<f32>(charges(p, age, world, along), 0.0);
 
-    let world = in.world / CELL;
     let inside = min(world - board.xy, board.zw - world);
     // A sharp edge, softened by no more than a pixel.
     let on_board = cover(-min(inside.x, inside.y), fwidth(world.x));

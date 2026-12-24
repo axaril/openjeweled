@@ -221,6 +221,81 @@ fn an_explosion_sets_off_other_flame_gems_after_a_moment() {
 }
 
 #[test]
+fn what_a_flame_gem_destroys_is_gone_at_once() {
+    let mut sim = board(PLAIN);
+    make_flame(&mut sim, 6, 2);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    step_to_explosion(&mut sim);
+    sim.step();
+    for col in 1..=3 {
+        assert!(sim.gem(Pos::new(7, col)).unwrap().vy > 0.0, "column {col}");
+    }
+    // Only matched, and outside the explosion.
+    assert!(is_clearing(&sim, 7, 0));
+}
+
+#[test]
+fn nothing_falls_until_a_flame_gem_set_off_by_another_has_exploded() {
+    let mut sim = board(PLAIN);
+    make_flame(&mut sim, 6, 2);
+    make_flame(&mut sim, 6, 3);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    step_to_explosion(&mut sim);
+    let is_falling = |sim: &Sim| sim.gems().any(|(p, gem)| gem.y < p.row as f32);
+    // 0.15 s.
+    for tick in 1..=18 {
+        let events = sim.step();
+        assert_eq!(explosions(&events).len(), usize::from(tick == 18));
+        assert!(!is_falling(&sim));
+    }
+    sim.step();
+    assert!(is_falling(&sim));
+}
+
+#[test]
+fn a_new_special_gem_is_safe_from_flame_gems_for_a_while() {
+    let mut sim = board(FOUR);
+    assert!(sim.swap(swap((5, 2), (6, 2))));
+    while !sim.gem(Pos::new(6, 2)).unwrap().is_flame() {
+        sim.step();
+    }
+    // 0.25 s.
+    let until = sim.gem(Pos::new(6, 2)).unwrap().protected_until;
+    assert_eq!(until - sim.tick, 30);
+
+    // The explosion comes when the swap ends.
+    let explodes = u64::from(SWAP_TICKS);
+    for (until, is_safe) in [(explodes + 1, true), (explodes, false)] {
+        let mut sim = board(PLAIN);
+        make_flame(&mut sim, 6, 2);
+        make_flame(&mut sim, 6, 3);
+        sim.gem_mut(Pos::new(6, 3)).unwrap().protected_until = until;
+        assert!(sim.swap(swap((6, 2), (7, 2))));
+        step_to_explosion(&mut sim);
+        assert_eq!(sim.tick, explodes);
+        assert_eq!(sim.gem(Pos::new(6, 3)).unwrap().fuse.is_none(), is_safe);
+    }
+}
+
+#[test]
+fn a_third_lightning_gem_waits_for_the_second() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 6, 2, SpecialKind::Lightning);
+    // The first strikes both of these at the same moment.
+    make_special(&mut sim, 7, 4, SpecialKind::Lightning);
+    make_special(&mut sim, 5, 2, SpecialKind::Lightning);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    step_to_explosion(&mut sim);
+    let mut started = Vec::new();
+    for tick in 1..=300 {
+        let went_off = explosions(&sim.step()).len();
+        started.extend(std::iter::repeat_n(tick, went_off));
+    }
+    // 0.9 s, and 0.25 s later.
+    assert_eq!(started, [108, 138]);
+}
+
+#[test]
 fn a_flame_gem_in_a_match_of_four_explodes_and_leaves_a_new_one() {
     // The flame gem is either the one swapped in, or another in the row.
     for flame in [(5, 2), (6, 1)] {
@@ -279,7 +354,7 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     assert_eq!(sim.score, 50 + 240);
     let mut struck = Vec::new();
     let places: Vec<_> = sim.gems().map(|(p, gem)| (gem.id, p, gem.y)).collect();
-    let strike_ticks = STRIKE_TICKS;
+    let strike_ticks = 224;
     for tick in 1..=strike_ticks + CLEAR_TICKS + 1 {
         for event in sim.step() {
             if let Event::Struck(gem) = event {
@@ -302,14 +377,19 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     }
     let fallen = |(p, gem): (Pos, &Gem)| !places.contains(&(gem.id, p, gem.y));
     assert!(sim.gems().any(fallen), "now they fall");
-    // One cell after another, starting with the lightning gem.
+    // One cell after another, and the lightning gem last.
     let mut expected: Vec<_> = (0..7)
         .map(|row| (row as f32, 2))
         .chain((0..SIZE).map(|col| (7.0, col)))
         .map(|(y, col): (f32, usize)| {
             let away = (7.0 - y) + col.abs_diff(2) as f32;
-            let ticks = STRIKE_DELAY + (away / 7.0 * STRIKE_SPREAD as f32).round() as u32;
-            (ticks + 1, y, col)
+            // In hundredths of a second.
+            let time = if away == 0.0 {
+                155.0
+            } else {
+                11.0 * away + 68.0
+            };
+            ((time * 1.2_f32).round() as u32, y, col)
         })
         .collect();
     let order = |a: &(u32, f32, usize), b: &(u32, f32, usize)| a.partial_cmp(b).unwrap();
@@ -330,7 +410,7 @@ fn nothing_falls_until_all_that_lightning_sets_off_is_gone() {
     assert!(sim.swap(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     let mut went_off = 0;
-    for _ in 0..2 * STRIKE_TICKS {
+    for _ in 0..500 {
         went_off += explosions(&sim.step()).len();
         if sim.gems().any(|(p, gem)| gem.y < p.row as f32) {
             assert_eq!(went_off, 2);

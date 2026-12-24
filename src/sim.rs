@@ -21,13 +21,13 @@ mod tests;
 mod waiting;
 
 pub use event::*;
-pub use explosions::{STRIKE_DELAY, STRIKE_SPREAD, strike_reach};
+pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_break, strike_end, strike_reach};
 pub use gem::{Gem, GemState};
 pub use grid::*;
 pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
 pub use setup::Setup;
 
-use explosions::{Detonation, STRIKE_TICKS};
+use explosions::{Detonation, Storm};
 use gem::{CLEAR_TICKS, Cell, SWAP_TICKS};
 use matching::{Colors, crossing, earned_specials, has_move, makes_match, match_groups, moves_in};
 use rng::Rng;
@@ -60,8 +60,11 @@ pub struct Sim {
     next_gem: u32,
     next_move: MoveId,
     active: Vec<ActiveMove>,
-    /// Ticks until gems may start to fall again, after a lightning gem or a hypercube has gone off.
+    /// Ticks until gems may start to fall again, after a lightning gem or a hypercube has gone off,
+    /// or a flame gem that set off another special gem.
     hold: u32,
+    /// The lightning gems that are going off, oldest first.
+    storms: Vec<Storm>,
     /// The cells whose swap completed on this tick, or whose match has been waiting since.
     swapped: Vec<Pos>,
     /// The cells of the matches that wait for more gems to land. See `waiting.rs`.
@@ -79,6 +82,7 @@ impl Sim {
             next_move: 0,
             active: Vec::new(),
             hold: 0,
+            storms: Vec::new(),
             swapped: Vec::new(),
             waiting: Vec::new(),
             tick: 0,
@@ -105,6 +109,7 @@ impl Sim {
             state: GemState::Free,
             special: None,
             fuse: None,
+            protected_until: 0,
             cause,
         }
     }
@@ -386,20 +391,23 @@ impl Sim {
             matched_cells.extend_from_slice(&matched.cells);
             events.push(Event::Matched(matched));
         }
-        for detonation in going_off {
+        for &detonation in &going_off {
             if detonation.kind.strikes() {
                 self.hold = self.hold.max(match detonation.kind {
                     // Longer if it has a lot to destroy, see `explode`.
                     SpecialKind::Hypercube => CUBE_CHARGE + CLEAR_TICKS,
-                    _ => STRIKE_TICKS,
+                    _ => self.begin_storm(detonation.at),
                 });
                 self.delay_clears(&detonation, &matched_cells);
-            } else if self.hold > 0 {
-                // Set off by lightning, perhaps. What it destroys must be gone too.
-                self.hold = self.hold.max(CLEAR_TICKS);
             }
             let explosion = self.explode(detonation, &created);
             events.push(Event::Exploded(explosion));
+        }
+        // Only now, as lightning gems that go off on the same tick may keep some of them.
+        for detonation in &going_off {
+            if detonation.kind == SpecialKind::Flame {
+                self.vanish(detonation);
+            }
         }
         self.swapped.retain(|p| self.waiting.contains(p));
         self.release_resting_gems();
@@ -429,11 +437,13 @@ impl Sim {
             cause,
             points,
         };
+        let protected_until = self.protected_until();
         for &p in &matched.cells {
             let Some(gem) = self.gem_mut(p) else { continue };
             if let Some(earned) = matched.specials.iter().find(|earned| earned.at == p) {
                 // If it was a special gem already, it goes off and is made anew.
                 gem.special = Some(earned.kind);
+                gem.protected_until = protected_until;
             } else {
                 gem.state = GemState::Clearing { ticks: 0, cause };
             }
