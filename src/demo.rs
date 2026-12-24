@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title` or `blitz` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `blitz` or `speed` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -83,8 +83,10 @@ enum Step {
     DragSwap,
     /// Keep swapping until a replay is offered.
     PlayUntilReplay,
-    /// Keep swapping until the clock is at 0.
-    PlayUntilTimeUp,
+    /// Start a game of blitz, from this seed.
+    NewBlitz(u64),
+    /// Keep swapping until this holds.
+    PlayUntil(fn(&Game) -> bool),
     /// Keep swapping until there is a swap that causes such an event, and make it.
     PlayFor(fn(&Event) -> bool),
     /// Fail unless this holds.
@@ -172,6 +174,7 @@ pub fn plugin(app: &mut App) {
         ("turn", turn()),
         ("title", title()),
         ("blitz", blitz()),
+        ("speed", speed()),
     ]
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
@@ -354,7 +357,11 @@ fn lightning() -> Vec<Step> {
         Wait(1.0),
         PlayFor(|e| matches!(e, Event::Exploded(e) if e.kind == SpecialKind::Lightning)),
         Wait(0.2),
+        Click(pos_center(Pos::new(0, 0))),
         Shot("12-strike"),
+        Check("the board is locked", |g| {
+            g.visible_sim().is_detonating() && g.selected.is_none()
+        }),
         Wait(0.3),
         Shot("12b-strike"),
         Wait(0.4),
@@ -662,7 +669,7 @@ fn blitz() -> Vec<Step> {
         }),
         Press(RESUME),
         Speed(8.0),
-        Wait(47.0),
+        Wait(48.0),
         Speed(1.0),
         Wait(0.3),
         Shot("20b-blitz-hurry"),
@@ -671,7 +678,7 @@ fn blitz() -> Vec<Step> {
                 && g.seconds_left()
                     .is_some_and(|left| (1..=10).contains(&left))
         }),
-        PlayUntilTimeUp,
+        PlayUntil(|g| !g.visible_sim().accepts_moves()),
         Wait(0.4),
         Shot("20c-blitz-time-up"),
         Wait(8.0),
@@ -686,6 +693,43 @@ fn blitz() -> Vec<Step> {
             g.is_playing() && g.variant() == Variant::Blitz && g.score() == 0
         }),
         Shot("20f-blitz-portrait"),
+        Wait(0.3),
+    ]
+}
+
+/// Being quick in blitz, until it leads to blazing speed.
+fn speed() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewBlitz(7),
+        Wait(2.5),
+        PlayUntil(|g| g.visible_sim().speed_bonus() >= 500),
+        Wait(0.2),
+        Shot("21-speed-bonus"),
+        PlayUntil(|g| g.visible_sim().ignition().is_some_and(|level| level > 0.5)),
+        Wait(0.1),
+        Shot("21b-ignition"),
+        PlayUntil(|g| g.visible_sim().is_blazing()),
+        Wait(0.4),
+        Shot("21c-blazing"),
+        DragSwap,
+        Wait(0.35),
+        Shot("21d-blazing-explosion"),
+        Wait(0.2),
+        DragSwap,
+        Wait(0.6),
+        Resize(450.0, 900.0),
+        Wait(0.4),
+        DragSwap,
+        Wait(0.35),
+        Check("still blazing", |g| g.visible_sim().is_blazing()),
+        Shot("21e-blazing-portrait"),
+        Wait(14.0),
+        Check("blazing speed and the streak are over", |g| {
+            let sim = g.visible_sim();
+            !sim.is_blazing() && sim.speed_bonus() == 0 && sim.ignition().is_none()
+        }),
+        Shot("21f-over"),
         Wait(0.3),
     ]
 }
@@ -754,6 +798,7 @@ fn run(
             report(&what, *orientation == expected, demo, &mut exit);
         }
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed, Variant::Classic)),
+        Step::NewBlitz(seed) => commands.insert_resource(Game::new(seed, Variant::Blitz)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
                 demo.click(pos_center(p));
@@ -784,8 +829,8 @@ fn run(
                 demo.play_on(sim, step);
             }
         }
-        Step::PlayUntilTimeUp => {
-            if game.seconds_left() != Some(0) {
+        Step::PlayUntil(holds) => {
+            if !holds(&game) {
                 demo.play_on(sim, step);
             }
         }

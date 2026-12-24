@@ -146,10 +146,16 @@ impl Game {
         (self.variant() == Variant::Classic).then(|| level_for(self.score()))
     }
 
-    /// What the clock shows, if there is a time limit. 0 only once the time is up.
+    /// What the clock shows, if there is a time limit. At 0, blazing speed may still go on.
     pub fn seconds_left(&self) -> Option<u32> {
         let ticks = self.session.sim().time_left()?;
         Some(ticks.div_ceil(TICK_HZ as u32))
+    }
+
+    /// Whether the player can do anything on the board. Not while a lightning gem or a hypercube goes off.
+    fn accepts_input(&self) -> bool {
+        let sim = self.session.sim();
+        self.is_playing() && sim.accepts_moves() && !sim.is_detonating()
     }
 
     /// 0 just after a hint, 1 when the next is ready.
@@ -176,7 +182,7 @@ impl Game {
     }
 
     fn show_hint(&mut self) {
-        if !self.is_playing() || self.hint_cooldown > 0.0 {
+        if !self.accepts_input() || self.hint_cooldown > 0.0 {
             return;
         }
         // Mid-cascade there may be nothing to suggest yet; that costs no cooldown.
@@ -230,7 +236,10 @@ impl Game {
         self.run_timers(1.0 / TICK_HZ as f32);
         for event in &events {
             match *event {
-                Event::MoveFinished { move_id, points } if points >= AWESOME_POINTS => {
+                // Not in blitz, where there is no time to watch it.
+                Event::MoveFinished { move_id, points }
+                    if points >= AWESOME_POINTS && self.variant() == Variant::Classic =>
+                {
                     self.offer = Some(Offer {
                         replay: self.session.replay_of(move_id),
                         remaining: REPLAY_OFFERED,
@@ -240,6 +249,9 @@ impl Game {
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
             }
+        }
+        if self.session.sim().is_detonating() {
+            self.drop_gestures();
         }
         let sim = self.session.sim();
         if self.selected.is_some_and(|p| !sim.is_at_rest(p)) {
@@ -267,7 +279,7 @@ impl Game {
 
     /// The pointer went down at `start`: swap with the selected gem, or pick one up.
     fn press(&mut self, start: Vec2) {
-        if !self.session.sim().accepts_moves() {
+        if !self.accepts_input() {
             return;
         }
         let pressed = cell_at(start).filter(|&p| self.session.sim().is_at_rest(p));
@@ -309,7 +321,8 @@ impl Game {
     /// A direction key went down with the pointer at `position`: swap the gem there with its
     /// neighbour. Does nothing unless both are at rest.
     fn swap_towards(&mut self, position: Vec2, row: i32, col: i32) {
-        if let Some(from) = cell_at(position)
+        if self.accepts_input()
+            && let Some(from) = cell_at(position)
             && let Some(to) = from.offset(row, col)
             && self.session.sim().can_swap(Swap { from, to })
         {
@@ -687,6 +700,72 @@ mod tests {
         let over = (false, Variant::Blitz, Some(0));
         assert_eq!(act(Action::ToggleDebug), over, "ignored");
         assert_eq!(act(Action::NewGame), (true, Variant::Blitz, Some(60)));
+    }
+
+    #[test]
+    fn the_board_takes_no_input_until_lightning_is_over_and_gems_fall_again() {
+        for kind in [SpecialKind::Lightning, SpecialKind::Hypercube] {
+            let mut game = settled_game();
+            let swap = game.session.prepare(Setup::Special(kind)).unwrap();
+            // One picked up before must be let go.
+            let elsewhere = |game: &Game| {
+                let sim = game.session.sim();
+                let mut gems = sim.gems().map(|(p, _)| p);
+                gems.find(|&p| sim.is_at_rest(p) && p != swap.from && p != swap.to)
+            };
+            game.swap(swap.from, swap.to);
+            game.press(pos_center(elsewhere(&game).unwrap()));
+            assert!(game.selected.is_some());
+            let mut locked = 0;
+            loop {
+                game.step();
+                if game.session.sim().is_detonating() {
+                    locked += 1;
+                    assert!(game.selected.is_none() && game.drag.is_none());
+                    if let Some(p) = elsewhere(&game) {
+                        game.press(pos_center(p));
+                    }
+                    assert!(game.selected.is_none(), "{kind:?}");
+                } else if locked > 0 {
+                    break;
+                }
+            }
+            assert!(locked > 60, "{kind:?}: {locked}");
+            assert!(game.accepts_input());
+        }
+    }
+
+    #[test]
+    fn a_flame_gem_does_not_lock_the_board() {
+        let mut game = settled_game();
+        let flame = Setup::Special(SpecialKind::Flame);
+        let swap = game.session.prepare(flame).unwrap();
+        game.swap(swap.from, swap.to);
+        let mut has_exploded = false;
+        for _ in 0..60 {
+            let events = game.step();
+            has_exploded |= events.iter().any(|e| matches!(e, Event::Exploded(_)));
+            assert!(game.accepts_input());
+        }
+        assert!(has_exploded);
+    }
+
+    #[test]
+    fn only_classic_offers_replays() {
+        for variant in [Variant::Classic, Variant::Blitz] {
+            let mut game = Game::new(7, variant);
+            let mut is_offered = false;
+            for tick in 0..60 * TICK_HZ as u32 {
+                if tick % 60 == 0
+                    && let Some(swap) = game.session.sim().suggest_move()
+                {
+                    game.swap(swap.from, swap.to);
+                }
+                game.step();
+                is_offered |= game.replay_offered();
+            }
+            assert_eq!(is_offered, variant == Variant::Classic);
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! The rules that only blitz has: the clock, and the end of the game.
+//! The rules that only blitz has: the clock, and the end of the game. Those for being quick are in
+//! `speed.rs`.
 
-use super::{Event, Sim, TICK_HZ};
+use super::{Event, Sim, TICK_HZ, speed::Speed};
 
 /// How long a game lasts, in ticks.
 pub const BLITZ_TIME: u32 = 60 * TICK_HZ as u32;
@@ -15,6 +16,7 @@ pub(super) struct Blitz {
     left: u32,
     /// Ticks since everything has come to rest after the time was up.
     rested: u32,
+    pub(super) speed: Speed,
 }
 
 impl Blitz {
@@ -23,22 +25,50 @@ impl Blitz {
             has_started: false,
             left: BLITZ_TIME,
             rested: 0,
+            speed: Speed::default(),
         }
     }
 
     pub(super) fn time_left(&self) -> u32 {
         self.left
     }
+
+    /// Whether the time is up. Blazing speed that is left at 0 is played out first.
+    pub(super) fn is_time_up(&self) -> bool {
+        self.left == 0 && !self.speed.is_blazing()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_time_left(&mut self, ticks: u32) {
+        self.left = ticks;
+    }
 }
 
 impl Sim {
+    /// Whether gems are being matched or destroyed, or lightning holds up the board. Falling gems do
+    /// not count.
+    fn is_matching(&self) -> bool {
+        self.hold > 0 || !self.waiting.is_empty() || self.gems().any(|(_, gem)| gem.is_doomed())
+    }
+
     /// `blitz` is put back in `self.rules` afterwards, so change that and not the original.
     pub(super) fn step_blitz(&mut self, blitz: &mut Blitz, events: &mut Vec<Event>) {
         if !blitz.has_started {
             blitz.has_started = self.next_move > 0 || self.is_settled();
-        } else if blitz.left > 0 {
-            blitz.left -= 1;
-            if blitz.left == 0 {
+        } else if !blitz.is_time_up() {
+            // Time and blazing speed stand still during matches, so that nothing is lost by watching.
+            // But blazing speed is all explosions, so then the time runs on.
+            let is_matching = self.is_matching();
+            if !is_matching || blitz.speed.is_blazing() {
+                blitz.left = blitz.left.saturating_sub(1);
+            }
+            if !is_matching {
+                blitz.speed.burn();
+            }
+            // The streak and the charge have rules of their own.
+            blitz.speed.advance(self.protection());
+            if blitz.is_time_up() {
+                blitz.speed = Speed::default();
                 events.push(Event::TimeUp);
             }
         } else if self.is_settled() && self.active.is_empty() && blitz.rested < OUTRO {

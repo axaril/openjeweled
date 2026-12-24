@@ -14,7 +14,8 @@ pub enum GemState {
     /// Trading places with the gem at `with`.
     Swapping {
         with: Pos,
-        ticks: u32,
+        /// Not a whole number if it goes quicker than usual.
+        ticks: f32,
         returning: bool,
     },
     Clearing {
@@ -100,7 +101,7 @@ impl Gem {
     pub fn progress(&self) -> f32 {
         match self.state {
             GemState::Free => 0.0,
-            GemState::Swapping { ticks, .. } => ticks as f32 / SWAP_TICKS as f32,
+            GemState::Swapping { ticks, .. } => (ticks / SWAP_TICKS as f32).min(1.0),
             GemState::Clearing { ticks, .. } => ticks as f32 / CLEAR_TICKS as f32,
         }
     }

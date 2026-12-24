@@ -96,6 +96,7 @@ impl Sim {
 
     pub(super) fn move_falling_gems(&mut self, events: &mut Vec<Event>) {
         let mut has_landed = false;
+        let gravity = GRAVITY * self.gravity_rate();
         for col in 0..SIZE {
             // The gem below, already moved this tick.
             let mut below: Option<(f32, f32)> = None;
@@ -105,7 +106,7 @@ impl Sim {
                 };
                 let floor = row as f32;
                 if gem.state == GemState::Free && !gem.is_held() && gem.y < floor {
-                    gem.vy = (gem.vy + GRAVITY * DT).min(MAX_FALL);
+                    gem.vy = (gem.vy + gravity * DT).min(MAX_FALL);
                     gem.y += gem.vy * DT;
                     if let Some((y, vy)) = below
                         && gem.y > y - 1.0

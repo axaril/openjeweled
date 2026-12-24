@@ -5,12 +5,14 @@
 //! rows between rules, where the row under the pointer is inverted.
 
 mod debug;
+mod meter;
 mod panel;
 mod title;
 mod widgets;
 
 use crate::{
     Frame,
+    effects::FIERY,
     game::{Action, Game},
     layout::{
         BOARD, BOARD_SIZE, DESIGN, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
@@ -290,20 +292,31 @@ struct LevelText;
 #[derive(Component)]
 struct ClockText;
 
+/// The speed bonus, beside the score.
+#[derive(Component)]
+struct BonusText;
+
 pub fn plugin(app: &mut App) {
-    app.add_plugins((debug::plugin, panel::plugin, title::plugin, widgets::plugin))
-        .add_systems(Startup, setup)
-        .add_systems(
-            Update,
-            (
-                show_and_hide,
-                show_hint_charge,
-                update_score,
-                update_level,
-                update_clock,
-            )
-                .in_set(Frame::Draw),
-        );
+    app.add_plugins((
+        debug::plugin,
+        meter::plugin,
+        panel::plugin,
+        title::plugin,
+        widgets::plugin,
+    ))
+    .add_systems(Startup, setup)
+    .add_systems(
+        Update,
+        (
+            show_and_hide,
+            show_hint_charge,
+            update_score,
+            update_level,
+            update_clock,
+            update_bonus,
+        )
+            .in_set(Frame::Draw),
+    );
 }
 
 fn setup(mut commands: Commands) {
@@ -355,6 +368,14 @@ fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         text("", 60.0 * scale, 0.02, INK),
         Anchor::CENTER_LEFT,
         at(places.level + below, z::HUD),
+    ));
+
+    commands.spawn((
+        timed,
+        BonusText,
+        text("", 26.0 * scale, 0.02, FIERY),
+        Anchor::CENTER_RIGHT,
+        at(places.score + below + Vec2::X * places.score_width, z::HUD),
     ));
 
     let rows = [
@@ -528,6 +549,16 @@ fn update_level(game: Res<Game>, mut levels: Query<&mut Text2d, With<LevelText>>
     let Some(level) = game.level() else { return };
     for mut text in &mut levels {
         set_text(&mut text, level.to_string());
+    }
+}
+
+fn update_bonus(game: Res<Game>, mut texts: Query<&mut Text2d, With<BonusText>>) {
+    let bonus = match game.visible_sim().speed_bonus() {
+        0 => String::new(),
+        bonus => format!("+{bonus}"),
+    };
+    for mut text in &mut texts {
+        set_text(&mut text, bonus.clone());
     }
 }
 

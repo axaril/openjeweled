@@ -982,7 +982,7 @@ fn frantic_play_keeps_the_board_intact() {
 fn play_blitz(sim: &mut Sim) -> Vec<Event> {
     let mut events = Vec::new();
     while !events.contains(&Event::GameOver) {
-        assert!(sim.tick < 20_000, "never over");
+        assert!(sim.tick < 200_000, "never over");
         if let Some(swap) = sim.suggest_move() {
             assert!(sim.swap(swap));
         }
@@ -1013,12 +1013,15 @@ fn blitz_counts_what_the_last_moves_set_off() {
         let time_up = events.iter().position(|e| *e == Event::TimeUp).unwrap();
         let points = |events: &[Event]| -> u32 {
             let finished = events.iter().filter_map(|e| match e {
-                Event::MoveFinished { points, .. } => Some(*points),
+                Event::MoveFinished { points, .. } | Event::SpeedBonus { points, .. } => {
+                    Some(*points)
+                }
                 _ => None,
             });
             finished.sum()
         };
         assert_eq!(points(&events), sim.score, "every move is finished");
+        assert!(events.contains(&Event::BlazingSpeed), "was quick enough");
         assert!(!events[time_up..].contains(&Event::Shuffled));
         scored_late |= points(&events[time_up..]) > 0;
         // It is over only once.
@@ -1035,4 +1038,208 @@ fn classic_has_no_time_limit() {
         assert!(!events.contains(&Event::TimeUp) && !events.contains(&Event::GameOver));
     }
     assert!(sim.time_left().is_none() && sim.accepts_moves());
+}
+
+#[test]
+fn blazing_speed_quickens_swaps_and_has_them_explode() {
+    // How long the swap takes, and what the first match brings with it.
+    let play = |is_ablaze: bool| {
+        let mut sim = board(PLAIN);
+        sim.rules = variant::Rules::new(Variant::Blitz);
+        if is_ablaze {
+            sim.set_ablaze();
+        }
+        assert!(sim.swap(swap((7, 2), (6, 2))));
+        let start = sim.tick;
+        loop {
+            let events = sim.step();
+            if !matches(&events).is_empty() {
+                return (sim.tick - start, events, sim);
+            }
+        }
+    };
+    let explosions = |events: &[Event]| -> Vec<Explosion> {
+        let exploded = events.iter().filter_map(|e| match e {
+            Event::Exploded(e) => Some(e.clone()),
+            _ => None,
+        });
+        exploded.collect()
+    };
+    let (usual, events, _) = play(false);
+    assert_eq!(usual, u64::from(SWAP_TICKS));
+    assert!(explosions(&events).is_empty());
+
+    let (quick, events, mut sim) = play(true);
+    assert_eq!(quick, 15, "24 / 1.65, rounded up");
+    let [explosion] = &explosions(&events)[..] else {
+        panic!("one explosion")
+    };
+    assert_eq!(explosion.kind, SpecialKind::Flame);
+    assert_eq!((explosion.y, explosion.col), (7.0, 2), "at the swapped gem");
+    // The three above, and the one to the right. Those to the left are in the match.
+    assert_eq!(explosion.gems.len(), 4);
+    // Cascades do not explode by themselves, and it leaves no flame gem.
+    assert!(sim.gems().all(|(_, gem)| gem.special.is_none()));
+    let later = settle(&mut sim);
+    let has_special = matches(&later).iter().any(|m| !m.specials.is_empty());
+    assert!(has_special || explosions(&later).is_empty());
+}
+
+#[test]
+fn classic_has_no_speed_bonus() {
+    let mut sim = Sim::new(5, Variant::Classic);
+    for _ in 0..20_000 {
+        if let Some(swap) = sim.suggest_move() {
+            sim.swap(swap);
+        }
+        let events = sim.step();
+        assert!(!events.iter().any(|e| matches!(e, Event::SpeedBonus { .. })));
+    }
+    assert!(sim.speed_bonus() == 0 && sim.ignition().is_none() && !sim.is_blazing());
+}
+
+/// A game of blitz with this board, during blazing speed or not.
+fn blitz_board(is_ablaze: bool) -> Sim {
+    let mut sim = board(PLAIN);
+    sim.rules = variant::Rules::new(Variant::Blitz);
+    // The first tick only starts the clock.
+    sim.step();
+    if is_ablaze {
+        sim.set_ablaze();
+    }
+    sim
+}
+
+#[test]
+fn blitz_stands_still_during_matches_except_for_the_time_during_blazing_speed() {
+    let specials = [
+        None,
+        Some(SpecialKind::Lightning),
+        Some(SpecialKind::Hypercube),
+    ];
+    for (special, is_ablaze) in specials
+        .into_iter()
+        .flat_map(|special| [(special, false), (special, true)])
+    {
+        let mut sim = blitz_board(is_ablaze);
+        sim.gem_mut(Pos::new(6, 2)).unwrap().special = special;
+        assert!(sim.swap(swap((7, 2), (6, 2))));
+        let mut frozen = 0;
+        while !(sim.is_settled() && sim.active.is_empty()) {
+            let (time, meter) = (sim.time_left(), sim.ignition());
+            sim.step();
+            let is_busy = sim.hold > 0
+                || !sim.waiting.is_empty()
+                || sim.gems().any(|(_, gem)| gem.is_doomed());
+            let what = format!("{special:?}, ablaze: {is_ablaze}, busy: {is_busy}");
+            if sim.is_blazing() {
+                assert_ne!(sim.time_left(), time, "{what}");
+                assert_eq!(sim.ignition() == meter, is_busy, "{what}");
+            } else if !is_ablaze {
+                assert_eq!(sim.time_left() == time, is_busy, "{what}");
+            }
+            frozen += u32::from(is_busy);
+        }
+        // With lightning, for all of it.
+        assert!(frozen > if special.is_some() { 120 } else { 1 });
+    }
+}
+
+#[test]
+fn blazing_speed_is_played_out_when_the_time_is_up() {
+    for is_ablaze in [false, true] {
+        let mut sim = blitz_board(is_ablaze);
+        let variant::Rules::Blitz(blitz) = &mut sim.rules else {
+            panic!("it is blitz")
+        };
+        blitz.set_time_left(120);
+        let start = sim.tick;
+        while !sim.step().contains(&Event::TimeUp) {
+            assert!(sim.accepts_moves());
+            if sim.tick - start == 240 {
+                assert_eq!(sim.time_left(), Some(0));
+                assert!(sim.swap(swap((7, 2), (6, 2))), "still playing");
+            }
+        }
+        // A second, or eight of blazing speed, which stands still during the matches.
+        let lasted = sim.tick - start;
+        if is_ablaze {
+            assert!(lasted > 8 * 120, "{lasted}");
+        } else {
+            assert_eq!(lasted, 120);
+        }
+        assert!(!sim.accepts_moves() && !sim.is_blazing());
+    }
+}
+
+#[test]
+fn the_board_protects_the_streak() {
+    use speed::Protection;
+    let sim = blitz_board(false);
+    assert_eq!(sim.protection(), Protection::None);
+
+    // A swap does not, whether it matches or not.
+    let mut wasted = sim.clone();
+    assert!(wasted.swap(swap((0, 0), (0, 1))));
+    while !wasted.is_settled() {
+        assert_eq!(wasted.protection(), Protection::None);
+        wasted.step();
+    }
+
+    // Matching and falling pause it, until all has landed.
+    let mut plain = sim.clone();
+    assert!(plain.swap(swap((7, 2), (6, 2))));
+    while matches(&plain.step()).is_empty() {
+        assert_eq!(plain.protection(), Protection::None);
+    }
+    while !plain.is_settled() {
+        assert_eq!(plain.protection(), Protection::Pause);
+        plain.step();
+    }
+    assert_eq!(plain.protection(), Protection::None);
+
+    // Lightning refreshes it for as long as it holds up the board.
+    for kind in [SpecialKind::Lightning, SpecialKind::Hypercube] {
+        let mut sim = sim.clone();
+        sim.gem_mut(Pos::new(6, 2)).unwrap().special = Some(kind);
+        assert!(sim.swap(swap((7, 2), (6, 2))));
+        let mut refreshed = 0;
+        while refreshed == 0 || sim.is_detonating() {
+            sim.step();
+            refreshed += u32::from(sim.protection() == Protection::Refresh);
+            assert_eq!(
+                sim.protection() == Protection::Refresh,
+                sim.is_detonating(),
+                "{kind:?}"
+            );
+        }
+        assert!(refreshed > 120);
+        assert_eq!(sim.protection(), Protection::Pause, "now gems fall");
+    }
+}
+
+#[test]
+fn a_swap_that_makes_two_matches_charges_the_meter_twice() {
+    let mut double = PLAIN;
+    // The same swap also brings a third 5 here.
+    double[6] = "55045612";
+    let [once, twice] = [PLAIN, double].map(|rows| {
+        let mut sim = board(rows);
+        sim.rules = variant::Rules::new(Variant::Blitz);
+        sim.step();
+        sim.unlock_meter();
+        assert!(sim.swap(swap((7, 2), (6, 2))));
+        loop {
+            let events = sim.step();
+            let matched = matches(&events).len();
+            if matched > 0 {
+                let is_bonus = |e: &&Event| matches!(e, Event::SpeedBonus { .. });
+                assert_eq!(events.iter().filter(is_bonus).count(), 1);
+                return (matched, sim.ignition().unwrap());
+            }
+        }
+    });
+    assert_eq!((once.0, twice.0), (1, 2));
+    assert!(once.1 > 0.0);
+    assert_eq!(twice.1, 2.0 * once.1);
 }

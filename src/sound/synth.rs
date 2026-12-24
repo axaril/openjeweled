@@ -33,6 +33,11 @@ pub fn fade(x: f32) -> f32 {
     1.0 - x
 }
 
+/// Stays the same, and lets go quickly but softly.
+pub fn hold(x: f32) -> f32 {
+    ((1.0 - x) / 0.25).min(1.0) * (x / 0.05).min(1.0)
+}
+
 /// Holds for longer.
 pub fn sustain(x: f32) -> f32 {
     (-10.0 * (x - 0.6).max(0.0)).exp()

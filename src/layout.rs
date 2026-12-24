@@ -73,6 +73,8 @@ pub mod z {
     pub const TILES: f32 = 1.0;
     pub const GEMS: f32 = 10.0;
     pub const MARKERS: f32 = 15.0;
+    /// Between the board and the effects, see `effects/dim.rs`.
+    pub const DIM: f32 = 18.0;
     pub const SHARDS: f32 = 20.0;
     pub const HUD: f32 = 40.0;
     pub const POPUPS: f32 = 50.0;

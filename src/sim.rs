@@ -17,6 +17,7 @@ mod leaps;
 mod matching;
 mod rng;
 mod setup;
+mod speed;
 #[cfg(test)]
 mod tests;
 mod variant;
@@ -28,6 +29,7 @@ pub use gem::{Gem, GemState};
 pub use grid::*;
 pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
 pub use setup::Setup;
+pub use speed::TOP_STREAK;
 pub use variant::Variant;
 
 use explosions::{Detonation, Storm};
@@ -67,6 +69,8 @@ pub struct Sim {
     /// Ticks until gems may start to fall again, after a lightning gem or a hypercube has gone off,
     /// or a flame gem that set off another special gem.
     hold: u32,
+    /// Whether that is for a lightning gem or a hypercube.
+    is_striking: bool,
     /// The lightning gems that are going off, oldest first.
     storms: Vec<Storm>,
     /// The cells whose swap completed on this tick, or whose match has been waiting since.
@@ -88,6 +92,7 @@ impl Sim {
             next_move: 0,
             active: Vec::new(),
             hold: 0,
+            is_striking: false,
             storms: Vec::new(),
             swapped: Vec::new(),
             waiting: Vec::new(),
@@ -179,6 +184,11 @@ impl Sim {
             && self.is_ready(swap.to)
     }
 
+    /// Whether a lightning gem or a hypercube is going off. It is over once gems may fall again.
+    pub fn is_detonating(&self) -> bool {
+        self.is_striking
+    }
+
     /// Whether every cell holds a gem at rest.
     pub fn is_settled(&self) -> bool {
         positions().all(|p| self.is_at_rest(p))
@@ -267,7 +277,7 @@ impl Sim {
                 gem.cause = Some(cause);
                 gem.state = GemState::Swapping {
                     with,
-                    ticks: 0,
+                    ticks: 0.0,
                     returning,
                 };
             }
@@ -284,6 +294,7 @@ impl Sim {
         if self.hold > 0 {
             // Only gems that are falling already go on, to the cells they own.
             self.hold -= 1;
+            self.is_striking &= self.hold > 0;
         } else {
             self.apply_gravity();
             self.spawn_gems();
@@ -316,6 +327,7 @@ impl Sim {
     /// Returns the cells whose swap completed on this tick.
     fn advance_swaps(&mut self, events: &mut Vec<Event>) -> Vec<Pos> {
         let mut done = Vec::new();
+        let rate = self.swap_rate();
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
                 && let GemState::Swapping {
@@ -324,9 +336,9 @@ impl Sim {
                     returning,
                 } = &mut gem.state
             {
-                *ticks += 1;
+                *ticks += rate;
                 // Each pair is seen twice; handle it from its first cell.
-                if *ticks >= SWAP_TICKS && (p.row, p.col) < (with.row, with.col) {
+                if *ticks >= SWAP_TICKS as f32 && (p.row, p.col) < (with.row, with.col) {
                     done.push((p, *with, *returning));
                 }
             }
@@ -382,6 +394,8 @@ impl Sim {
         // Special gems created on this tick, which are safe from its explosions.
         let mut created = Vec::new();
         let mut matched_cells = Vec::new();
+        // The moves that made a match on this tick by their swap, and where.
+        let mut quick = Vec::new();
         let mut groups = match_groups(&self.colors_at_rest());
         self.postpone_matches(&mut groups);
         for (color, cells) in groups {
@@ -400,13 +414,29 @@ impl Sim {
                     partner: None,
                 })
             }));
+            let swap_behind = self.swap_behind(&cells);
             let matched = self.clear_match(color, cells, cause);
+            if let Some(id) = swap_behind {
+                let at = matched.origin;
+                quick.push((id, at));
+                if self.is_blazing() && !going_off.iter().any(|other| other.at == at) {
+                    // The swapped gem explodes as a flame gem does.
+                    going_off.push(Detonation {
+                        at,
+                        kind: SpecialKind::Flame,
+                        color,
+                        cause,
+                        partner: None,
+                    });
+                }
+            }
             created.extend(matched.specials.iter().map(|earned| earned.at));
             matched_cells.extend_from_slice(&matched.cells);
             events.push(Event::Matched(matched));
         }
         for &detonation in &going_off {
             if detonation.kind.strikes() {
+                self.is_striking = true;
                 self.hold = self.hold.max(match detonation.kind {
                     // Longer if it has a lot to destroy, see `explode`.
                     SpecialKind::Hypercube => CUBE_CHARGE + CLEAR_TICKS,
@@ -422,6 +452,10 @@ impl Sim {
             if detonation.kind == SpecialKind::Flame {
                 self.vanish(detonation);
             }
+        }
+        // Only now, so that the match that ignites blazing speed does not explode itself.
+        for (id, at) in quick {
+            self.credit_speed(id, at, events);
         }
         self.swapped.retain(|p| self.waiting.contains(p));
         self.release_resting_gems();

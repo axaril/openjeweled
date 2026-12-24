@@ -10,9 +10,13 @@ use crate::{
     Frame,
     effects::COMPLIMENTS,
     game::{Action, Game, SimEvent},
-    sim::{Event, MoveId, Pos, SpecialKind},
+    sim::{Event, MoveId, Pos, SpecialKind, TOP_STREAK},
 };
-use bevy::{audio::AudioSource, prelude::*, tasks::ComputeTaskPool};
+use bevy::{
+    audio::{AudioSource, Volume},
+    prelude::*,
+    tasks::ComputeTaskPool,
+};
 
 /// Sounds that may play at once. More would only be noise, and could distort.
 const MAX_VOICES: usize = 16;
@@ -22,6 +26,8 @@ const MIN_GAP: f32 = 0.05;
 const VARIATION: f32 = 0.05;
 /// The last seconds of a game against the clock can be heard.
 const COUNTDOWN: u32 = 5;
+/// How long the fire of blazing speed takes to fade in or out, in seconds.
+const BLAZE_FADE: f32 = 0.4;
 
 /// How many match sounds there are. Each is higher than the one before.
 const MATCHES: u32 = 6;
@@ -53,10 +59,15 @@ enum Sound {
     Shuffle,
     Button,
     Hint,
+    /// A speed bonus, by how many came before it. Each is higher and quicker than the last.
+    Speed(u32),
+    /// Blazing speed begins, and goes on. The latter is played in a loop.
+    Ignite,
+    Blaze,
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 27] = [
+const LOUDNESS: [(Sound, f32); 38] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -84,6 +95,17 @@ const LOUDNESS: [(Sound, f32); 27] = [
     (Sound::Shuffle, 0.12),
     (Sound::Button, 0.05),
     (Sound::Hint, 0.09),
+    (Sound::Speed(0), 0.07),
+    (Sound::Speed(1), 0.07),
+    (Sound::Speed(2), 0.07),
+    (Sound::Speed(3), 0.07),
+    (Sound::Speed(4), 0.07),
+    (Sound::Speed(5), 0.07),
+    (Sound::Speed(6), 0.07),
+    (Sound::Speed(7), 0.07),
+    (Sound::Speed(8), 0.07),
+    (Sound::Ignite, 0.16),
+    (Sound::Blaze, 0.06),
 ];
 
 /// Whether the player has turned the sound off.
@@ -128,7 +150,10 @@ impl Seen {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Muted>()
         .add_systems(Startup, load)
-        .add_systems(Update, (toggle_mute, play).chain().in_set(Frame::Draw));
+        .add_systems(
+            Update,
+            (toggle_mute, play, blaze).chain().in_set(Frame::Draw),
+        );
 }
 
 fn load(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
@@ -227,6 +252,44 @@ fn play(
     }
 }
 
+/// The fire that is heard during blazing speed, and how loud it is at the moment, from 0 to 1.
+#[derive(Component)]
+struct Blaze(f32);
+
+/// Fade the fire in when blazing speed begins, and out when it ends or the game is stopped.
+fn blaze(
+    mut commands: Commands,
+    game: Res<Game>,
+    muted: Res<Muted>,
+    time: Res<Time>,
+    clips: Res<Clips>,
+    mut fires: Query<(Entity, &mut Blaze, Option<&mut AudioSink>)>,
+) {
+    let burns = game.visible_sim().is_blazing() && !game.is_stopped() && !game.is_at_title();
+    if burns && fires.is_empty() {
+        let Some(clip) = clips.0.iter().find(|clip| clip.sound == Sound::Blaze) else {
+            return;
+        };
+        commands.spawn((
+            Blaze(0.0),
+            AudioPlayer::new(clip.source.clone()),
+            PlaybackSettings {
+                muted: muted.0,
+                ..PlaybackSettings::LOOP.with_volume(Volume::SILENT)
+            },
+        ));
+    }
+    let step = time.delta_secs() / BLAZE_FADE;
+    for (entity, mut fire, sink) in &mut fires {
+        fire.0 = (fire.0 + if burns { step } else { -step }).clamp(0.0, 1.0);
+        if fire.0 == 0.0 && !burns {
+            commands.entity(entity).despawn();
+        } else if let Some(mut sink) = sink {
+            sink.set_volume(Volume::Linear(fire.0));
+        }
+    }
+}
+
 /// The sounds for what the simulation does not report as events.
 fn changes(before: Seen, now: Seen) -> Vec<Sound> {
     let mut sounds = Vec::new();
@@ -287,6 +350,8 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::MoveFinished { points, .. } => sounds.extend(praise(*points)),
             Event::Shuffled => sounds.push(Sound::Shuffle),
             Event::TimeUp => sounds.push(Sound::LevelUp),
+            Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
+            Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::GameOver => {}
         }
     }
@@ -299,6 +364,11 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
 /// Higher for each match in a chain, up to the last.
 fn match_sound(depth: u32) -> Sound {
     Sound::Match(depth.min(MATCHES - 1))
+}
+
+/// Higher and quicker for each match in a streak, as long as the bonus grows.
+fn speed_sound(streak: u32) -> Sound {
+    Sound::Speed(streak.clamp(1, TOP_STREAK) - 1)
 }
 
 /// The choir for the compliment that is shown for a move, if it earned one.
@@ -349,6 +419,10 @@ mod tests {
             let loudest = samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
             // At 1 it would be cut off.
             assert!((0.05..0.99).contains(&loudest), "{sound:?}: {loudest}");
+            if sound == Sound::Blaze {
+                // It has no end.
+                continue;
+            }
             let length = samples.len() / recipes::channels(sound, loudness).len();
             assert!((1_000..150_000).contains(&length), "{sound:?}");
             // An abrupt end clicks.
@@ -380,6 +454,24 @@ mod tests {
         }
         assert_eq!(match_sound(100), match_sound(MATCHES - 1));
         assert!((0..MATCHES).all(|depth| is_made(match_sound(depth))));
+    }
+
+    #[test]
+    fn speed_bonuses_climb_and_then_stay() {
+        let sounds: Vec<Sound> = (1..=TOP_STREAK).map(speed_sound).collect();
+        assert!(sounds.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(sounds.into_iter().all(is_made));
+        assert_eq!(speed_sound(100), speed_sound(TOP_STREAK));
+    }
+
+    /// A step where the loop starts over would click.
+    #[test]
+    fn the_fire_loops_without_a_seam() {
+        for side in recipes::channels(Sound::Blaze, 0.06) {
+            let step = |pair: &[f32]| (pair[1] - pair[0]).abs();
+            let largest = side.windows(2).map(step).fold(0.0, f32::max);
+            assert!(step(&[*side.last().unwrap(), side[0]]) <= largest);
+        }
     }
 
     #[test]

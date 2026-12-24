@@ -38,7 +38,7 @@ impl Sim {
         }
     }
 
-    /// In ticks, if there is a limit.
+    /// In ticks, if there is a limit. Blazing speed may go on for a while at 0.
     pub fn time_left(&self) -> Option<u32> {
         match &self.rules {
             Rules::Classic => None,
@@ -48,7 +48,10 @@ impl Sim {
 
     /// Whether the player may still swap gems.
     pub fn accepts_moves(&self) -> bool {
-        self.time_left() != Some(0)
+        match &self.rules {
+            Rules::Classic => true,
+            Rules::Blitz(blitz) => !blitz.is_time_up(),
+        }
     }
 
     /// The phase of a tick for the rules that are not shared. `events` has all that has happened on

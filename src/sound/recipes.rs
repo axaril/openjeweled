@@ -8,9 +8,10 @@
 use super::{
     MATCHES, Sound,
     scores::{self, Score},
-    synth::{AH, OH, Track, fade, fall, swell},
+    synth::{AH, OH, Track, fade, fall, hold, swell},
 };
 use crate::effects::COMPLIMENTS;
+use std::f32::consts::FRAC_PI_2;
 
 /// The notes of the scale that all the music uses, in semitones. Any of them sound well
 /// together, so it does not matter which sounds overlap.
@@ -31,6 +32,9 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
     let score = match sound {
         Sound::Jolt => return arc(true, loudness),
         Sound::Arc => return arc(false, loudness),
+        Sound::Speed(step) => return speed(step, loudness),
+        Sound::Ignite => return ignite(loudness),
+        Sound::Blaze => return blaze(loudness),
         Sound::Land => return vec![land(loudness)],
         Sound::Praise(place) => return vec![praise(place, loudness)],
         Sound::Shuffle => return vec![shuffle(loudness)],
@@ -237,46 +241,210 @@ fn wide(common: f32, lay: impl Fn(&mut Track)) -> [Track; 2] {
     [left, right]
 }
 
-/// A sound that was measured. Its tones are `higher` times as high, but for the deepest: a rumble
-/// stays where it is.
-fn play(score: &Score, higher: f32, loudness: f32) -> Vec<Vec<f32>> {
-    let lay = |t: &mut Track| hiss(t, score.times, score.bands.iter().copied());
-    let add_tones = |t: &mut Track, is_wide: bool| {
-        let tune = |pitch: f32| if pitch < DEEP { pitch } else { pitch * higher };
+/// A sound that was measured, and how it is changed.
+struct Part {
+    score: &'static Score,
+    /// How many times as high its tones are, but for the deepest: a rumble stays where it is.
+    higher: f32,
+    /// The same for its noise.
+    noise_higher: f32,
+    /// How many times as fast it goes.
+    quicker: f32,
+}
+
+impl Part {
+    fn plain(score: &'static Score) -> Self {
+        Self {
+            score,
+            higher: 1.0,
+            noise_higher: 1.0,
+            quicker: 1.0,
+        }
+    }
+
+    fn add_noise(&self, t: &mut Track) {
+        let times: Vec<f32> = self
+            .score
+            .times
+            .iter()
+            .map(|at| at / self.quicker)
+            .collect();
+        let bands = self.score.bands.iter();
+        hiss(
+            t,
+            &times,
+            bands.map(|&(pitch, sharpness, levels)| (pitch * self.noise_higher, sharpness, levels)),
+        );
+    }
+
+    fn add_tones(&self, t: &mut Track) {
+        let common = self.score.common;
+        let tune = |pitch: f32| {
+            if pitch < DEEP {
+                pitch
+            } else {
+                pitch * self.higher
+            }
+        };
         // In stereo, not quite the same on either side.
-        let vary = |t: &mut Track| if is_wide { 0.7 + 0.6 * t.random() } else { 1.0 };
+        let vary = |t: &mut Track| {
+            if common.is_some() {
+                0.7 + 0.6 * t.random()
+            } else {
+                1.0
+            }
+        };
         // Sides with nothing in common are not even in step: one is up to a wave late.
         let lag = |t: &mut Track, pitch: f32| {
-            if score.common == Some(0.0) {
+            if common == Some(0.0) {
                 t.random() / pitch
             } else {
                 0.0
             }
         };
-        for &(at, life, pitch, level) in score.swells {
+        for &(at, life, pitch, level) in self.score.swells {
             let level = level * vary(t);
-            let at = at + lag(t, pitch);
-            t.glide(at, life, (tune(pitch), tune(pitch)), level, swell);
+            let at = at / self.quicker + lag(t, pitch);
+            let pitch = tune(pitch);
+            t.glide(at, life / self.quicker, (pitch, pitch), level, swell);
         }
-        for &(at, decay, pitch, level) in score.struck {
+        for &(at, decay, pitch, level) in self.score.struck {
             let level = level * vary(t);
-            let at = at + lag(t, pitch);
-            t.pure(at, tune(pitch), decay, level);
+            let at = at / self.quicker + lag(t, pitch);
+            t.pure(at, tune(pitch), decay / self.quicker, level);
         }
+    }
+}
+
+/// A sound that was measured, with its tones `higher` times as high.
+fn play(score: &'static Score, higher: f32, loudness: f32) -> Vec<Vec<f32>> {
+    let part = Part {
+        higher,
+        ..Part::plain(score)
     };
-    if let Some(common) = score.common {
-        wide(common, lay)
-            .map(|mut t| {
-                add_tones(&mut t, true);
-                t.finish(loudness)
-            })
-            .into()
+    play_parts(&[part], loudness)
+}
+
+/// Several at once. The first decides whether they are in stereo, and how wide.
+fn play_parts(parts: &[Part], loudness: f32) -> Vec<Vec<f32>> {
+    let add_noise = |t: &mut Track| parts.iter().for_each(|part| part.add_noise(t));
+    let finish = |mut t: Track| {
+        parts.iter().for_each(|part| part.add_tones(&mut t));
+        t.finish(loudness)
+    };
+    if let Some(common) = parts.first().and_then(|part| part.score.common) {
+        wide(common, add_noise).map(finish).into()
     } else {
         let mut t = Track::default();
-        lay(&mut t);
-        add_tones(&mut t, false);
-        vec![t.finish(loudness)]
+        add_noise(&mut t);
+        vec![finish(t)]
     }
+}
+
+/// A speed bonus: the same hit each time, under a run of notes that is a semitone higher and a little
+/// quicker for each step.
+fn speed(step: u32, loudness: f32) -> Vec<Vec<f32>> {
+    let higher = 2.0_f32.powf(step as f32 / 12.0);
+    let run = Part {
+        score: &scores::SPEED_RUN,
+        higher,
+        noise_higher: higher,
+        quicker: 2.0_f32.powf(step as f32 / 24.0),
+    };
+    play_parts(&[Part::plain(&scores::SPEED_HIT), run], loudness)
+}
+
+/// Blazing speed begins: chimes that play a quick tune over a roar of fire.
+fn ignite(loudness: f32) -> Vec<Vec<f32>> {
+    const C: f32 = 523.25;
+    const CS: f32 = 554.37;
+    const DS: f32 = 622.25;
+    const F: f32 = 698.46;
+    const FS: f32 = 739.99;
+    const GS: f32 = 830.61;
+    /// How long after one chime the next follows, and how long each is held.
+    const BEAT: f32 = 0.1002;
+    const HELD: f32 = 0.066;
+    /// The beat, the note, and how loud its lowest tone and those above are, in decibels. The latter
+    /// get duller towards the end. The last few are echoes.
+    const TUNE: [(f32, f32, f32, f32); 18] = [
+        (0.0, FS, -29.0, -34.0),
+        (2.0, CS, -26.0, -42.0),
+        (3.0, C, -28.0, -36.0),
+        (4.0, F, -21.0, -34.0),
+        (5.0, FS, -29.0, -29.0),
+        (7.0, DS, -23.0, -28.0),
+        (8.0, FS, -30.0, -25.0),
+        (9.0, F, -21.0, -26.0),
+        (10.0, CS, -24.0, -39.0),
+        (11.0, DS, -19.0, -26.0),
+        (12.0, GS, -23.0, -29.0),
+        (13.0, FS, -32.0, -31.0),
+        (14.0, CS, -24.0, -39.0),
+        (15.0, DS, -24.0, -36.0),
+        (16.0, F, -29.0, -39.0),
+        (17.0, F, -34.0, -46.0),
+        (18.0, DS, -43.0, -55.0),
+        (19.0, DS, -47.0, -57.0),
+    ];
+    /// The tones above the lowest: only odd ones, which makes it sound hollow.
+    const ABOVE: [(f32, f32); 8] = [
+        (3.0, -10.0),
+        (5.0, -2.0),
+        (7.0, 0.0),
+        (9.0, -3.0),
+        (11.0, -2.0),
+        (13.0, -4.0),
+        (15.0, -7.0),
+        (17.0, -12.0),
+    ];
+    let gain = |decibels: f32| 10.0_f32.powf(decibels / 20.0);
+    let fire = Part::plain(&scores::IGNITE);
+    let [left, right] = wide(0.3, |t| fire.add_noise(t));
+    // The chimes are a little to the right.
+    [(left, 0.72), (right, 1.28)]
+        .map(|(mut t, side)| {
+            for (beat, note, low, high) in TUNE {
+                let at = 0.012 + beat * BEAT;
+                // Each strikes a few sparks.
+                for (pitch, level) in [(4500.0, -1.0), (10_000.0, 1.0)] {
+                    let level = gain(high + level) * side;
+                    t.rush(at, HELD, (pitch, pitch), 0.9, level, hold);
+                }
+                let lowest = (1.0, low - high);
+                for (times, level) in std::iter::once(lowest).chain(ABOVE) {
+                    let pitch = note * times;
+                    let level = gain(high + level) * side;
+                    // Two that are slightly out of tune sound fuller than one.
+                    for tune in [0.998, 1.002] {
+                        let pitch = pitch * tune;
+                        t.glide(at, HELD, (pitch, pitch), level * 0.65, hold);
+                    }
+                    // What is left of it in the room.
+                    t.pure(at + HELD * 0.8, pitch, 0.07, level * 0.16);
+                }
+            }
+            t.finish(loudness)
+        })
+        .into()
+}
+
+/// The fire of blazing speed: a deep rumble under gusts of hissing. It can be played in a loop.
+fn blaze(loudness: f32) -> Vec<Vec<f32>> {
+    /// How long the end and the start are heard at once, in samples.
+    const SEAM: usize = 22_050;
+    let sides = play(&scores::BLAZE, 1.0, loudness);
+    let length = sides.iter().map(Vec::len).min().unwrap_or(0) - SEAM;
+    let blend = |side: Vec<f32>| {
+        let mut looped = side[..length].to_vec();
+        for (i, sample) in looped.iter_mut().take(SEAM).enumerate() {
+            // As loud throughout, as the two have nothing in common.
+            let (rise, sink) = (i as f32 / SEAM as f32 * FRAC_PI_2).sin_cos();
+            *sample = *sample * rise + side[length + i] * sink;
+        }
+        looped
+    };
+    sides.into_iter().map(blend).collect()
 }
 
 /// Gems landing on each other.

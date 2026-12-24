@@ -3,12 +3,14 @@
 //! an explosion, and `warp` bends the picture around it. `ignite` draws the making of a flame
 //! gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `chain`
 //! and `flare` draw a hypercube going off.
+//! `dim` darkens the rest meanwhile.
 //! `tape` makes a replay look like an old video tape.
 
 mod blast;
 mod burst;
 mod chain;
 mod charge;
+mod dim;
 mod flare;
 mod ignite;
 mod motion;
@@ -46,6 +48,9 @@ pub const COMPLIMENTS: [(u32, &str); 5] = [
     (450, "Awesome!"),
     (AWESOME_POINTS, "Excellent!"),
 ];
+
+/// The colour of what has to do with speed.
+pub const FIERY: Color = Color::srgb(1.0, 0.62, 0.16);
 
 /// Size of a shard, compared with the piece of the gem it is cut from.
 const SHARD_SCALE: f32 = 0.3;
@@ -117,7 +122,7 @@ pub fn plugin(app: &mut App) {
         warp::plugin,
         tape::plugin,
     ))
-    .add_systems(Startup, load)
+    .add_systems(Startup, (load, dim::setup))
     .add_systems(
         Update,
         (
@@ -130,6 +135,7 @@ pub fn plugin(app: &mut App) {
             )
                 .chain(),
             tape::play,
+            dim::dim,
         )
             .in_set(Frame::Draw),
     );
@@ -211,6 +217,8 @@ fn spawn(mut stage: Stage, mut events: MessageReader<SimEvent>) {
             Event::Struck(gem) => stage.zap(gem),
             Event::MoveFinished { points, .. } => stage.show_compliment(*points),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
+            Event::SpeedBonus { at, points, .. } => stage.show_bonus(*at, *points),
+            Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::TimeUp => stage.announce("Time's up!", 1.8),
             Event::Landed | Event::SwapRejected | Event::GameOver => {}
         }
@@ -333,6 +341,25 @@ impl Stage<'_, '_> {
             },
             at(middle, z::POPUPS),
             Fading::new(1.1).moving(Vec2::Y * 55.0).popping(),
+        ));
+    }
+
+    /// The speed bonus of a match, above its points.
+    fn show_bonus(&mut self, p: Pos, points: u32) {
+        let middle = pos_center(p) - Vec2::Y * CELL * 0.7;
+        self.commands.spawn((
+            Text2d::new(format!("+{points}")),
+            TextFont {
+                font_size: FontSize::Px(46.0),
+                ..default()
+            },
+            TextColor(FIERY),
+            Text2dShadow {
+                offset: Vec2::new(3.0, -3.0),
+                color: Color::BLACK,
+            },
+            at(middle, z::POPUPS + 0.5),
+            Fading::new(1.0).moving(Vec2::Y * 70.0).popping(),
         ));
     }
 

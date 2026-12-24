@@ -137,6 +137,17 @@ pub enum Event {
     },
     /// There were no moves left, so the board was recoloured.
     Shuffled,
+    /// A match made quickly after others has earned points on top of its own.
+    SpeedBonus {
+        /// Where the swapped gem is.
+        at: Pos,
+        points: u32,
+        /// How many in a row have earned one. The bonus stays the same from
+        /// [`TOP_STREAK`](super::TOP_STREAK) on.
+        streak: u32,
+    },
+    /// The ignition meter is full. For a while each match made by a swap explodes.
+    BlazingSpeed,
     /// No more moves can be made, but what they have set off goes on.
     TimeUp,
     /// The time was up, and now everything has come to rest.
