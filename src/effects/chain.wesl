@@ -8,7 +8,7 @@ import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
     vertex_input::{Vertex, decompress_vertex},
 };
-import openjeweled::bolt::{bolt, zigzag};
+import openjeweled::bolt::{NO_CORNERS, bolt, zigzag, zigzag_along};
 import openjeweled::common::{hash, to_output};
 
 // Must match CELL in layout.rs.
@@ -75,13 +75,18 @@ fn vertex(vertex: Vertex) -> Varyings {
 
 /// How far to the side the bolt is at `x`. It starts and ends in the middle of a gem.
 fn line(x: f32, far: f32, salt: i32, shape: vec2<i32>, jolt: f32) -> f32 {
+    var bends = zigzag(x * CORNERS + 9.0, shape.y + salt);
+    // At rest most of the time.
+    if jolt < 1.0 {
+        bends = mix(zigzag(x * CORNERS + 9.0, shape.x + salt), bends, jolt);
+    }
+    return sway(x, far, bends);
+}
+
+/// How far to the side it is at `x` if it `bends` this much. Not at all at the ends.
+fn sway(x: f32, far: f32, bends: f32) -> f32 {
     let along = saturate(x / far);
     let loose = min(5.0 * along * (1.0 - along), 1.0);
-    let bends = mix(
-        zigzag(x * CORNERS + 9.0, shape.x + salt),
-        zigzag(x * CORNERS + 9.0, shape.y + salt),
-        jolt,
-    );
     return 2.0 * min(SWAY * far, MOST_SWAY) * bends * loose;
 }
 
@@ -89,15 +94,24 @@ fn line(x: f32, far: f32, salt: i32, shape: vec2<i32>, jolt: f32) -> f32 {
 /// would have streaks if only the height at `p.x` counted. The pieces are the same for all pixels.
 fn to_line(p: vec2<f32>, far: f32, shape: vec2<i32>, jolt: f32) -> f32 {
     let first = floor(p.x / PIECE) - f32(PIECES / 2 - 1);
-    var a = vec2<f32>(first * PIECE, 0.0);
-    a.y = line(a.x, far, 0, shape, jolt);
+    var before = NO_CORNERS;
+    var now = NO_CORNERS;
+    var a = vec2<f32>(0.0);
     var nearest = 10.0;
-    for (var i = 1; i <= PIECES; i++) {
+    for (var i = 0; i <= PIECES; i++) {
         var b = vec2<f32>((first + f32(i)) * PIECE, 0.0);
-        b.y = line(b.x, far, 0, shape, jolt);
-        let side = b - a;
-        let to = p - a;
-        nearest = min(nearest, length(to - side * saturate(dot(to, side) / dot(side, side))));
+        // As `line`.
+        let x = b.x * CORNERS + 9.0;
+        var bends = zigzag_along(&now, x, shape.y);
+        if jolt < 1.0 {
+            bends = mix(zigzag_along(&before, x, shape.x), bends, jolt);
+        }
+        b.y = sway(b.x, far, bends);
+        if i > 0 {
+            let side = b - a;
+            let to = p - a;
+            nearest = min(nearest, length(to - side * saturate(dot(to, side) / dot(side, side))));
+        }
         a = b;
     }
     return nearest;
@@ -111,9 +125,46 @@ fn plasma(distance: f32, width: f32) -> vec4<f32> {
     return vec4<f32>(mix(color, vec3<f32>(1.0), core), max(core, 0.45 * glow));
 }
 
+/// The bolt, a strand beside it and a fork. `left` goes from 1 to 0 as it fades, and `strike` as it
+/// calms down.
+fn lightning(p: vec2<f32>, far: f32, age: f32, seed: i32, left: f32, strike: f32) -> vec4<f32> {
+    // The shape it had and the one it takes. Mostly at rest.
+    let beat = age / SHAPE;
+    let step = i32(floor(beat));
+    let shape = vec2<i32>(step - 1, step) * 1009 + seed * 40;
+    // It has no shape to come from when it strikes.
+    let jolt = select(smoothstep(0.0, JOLT, fract(beat)), 1.0, beat < 1.0);
+
+    // Thinner as it dies, as a grey bolt would look like smoke.
+    let width = WIDTH * (CALM + STRIKE * strike) * (0.25 + 0.75 * left);
+    var light = plasma(to_line(p, far, shape, jolt), width);
+    // A thinner strand that parts from it and joins it again.
+    let strand = line(p.x, far, 0, shape, jolt) + 0.45 * line(p.x, far, 300, shape, jolt);
+    light = max(light, plasma(abs(p.y - strand), 0.38 * width));
+
+    // A fork that leads nowhere. It is only there for the strike.
+    let forking = smoothstep(0.1, 0.5, strike);
+    if forking > 0.0 {
+        let one = vec2<i32>(shape.y, seed + 600);
+        let root = far * (0.25 + 0.4 * hash(one));
+        let side = select(-1.0, 1.0, hash(one + vec2<i32>(0, 50)) > 0.5);
+        let base = vec2<f32>(root, line(root, far, 0, shape, jolt));
+        let tip = base + vec2<f32>(0.40, side * (0.22 + 0.2 * hash(one + vec2<i32>(0, 90))));
+        let fork = bolt(p, base, tip, 0.22, 0.0, shape.y + 77);
+        light = max(light, plasma(fork.x, 0.42 * width * (1.0 - 0.8 * fork.y)) * forking);
+    }
+    return light;
+}
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.at;
+    // Gone before the edges of the quad.
+    let beyond = max(max(-p.x, p.x - in.far), 0.0);
+    let inside = (1.0 - smoothstep(0.75, 0.98, abs(p.y))) * (1.0 - smoothstep(0.75, 0.98, beyond));
+    if inside <= 0.0 {
+        return vec4<f32>(0.0);
+    }
     // Of the bolt, and then of the flash of the gem as it breaks.
     let left = 1.0 - saturate(in.age / timing.z);
     let after = saturate((in.age - timing.x) / timing.y);
@@ -122,32 +173,13 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     // Creeps up, and is at its height just before the gem breaks.
     let tension = pow(saturate(in.age / timing.x), 3.0);
 
-    // The shape it had and the one it takes. Mostly at rest.
-    let beat = in.age / SHAPE;
-    let step = i32(floor(beat));
-    let shape = vec2<i32>(step - 1, step) * 1009 + in.seed * 40;
-    // It has no shape to come from when it strikes.
-    let jolt = select(smoothstep(0.0, JOLT, fract(beat)), 1.0, beat < 1.0);
-
-    // Thinner as it dies, as a grey bolt would look like smoke.
-    let width = WIDTH * (CALM + STRIKE * strike) * (0.25 + 0.75 * left);
-    let off = to_line(p, in.far, shape, jolt);
-    var light = plasma(off, width);
-    // A thinner strand that parts from it and joins it again.
-    let strand = line(p.x, in.far, 0, shape, jolt) + 0.45 * line(p.x, in.far, 300, shape, jolt);
-    light = max(light, plasma(abs(p.y - strand), 0.38 * width));
-    // A fork that leads nowhere.
-    let one = vec2<i32>(shape.y, in.seed + 600);
-    let root = in.far * (0.25 + 0.4 * hash(one));
-    let side = select(-1.0, 1.0, hash(one + vec2<i32>(0, 50)) > 0.5);
-    let base = vec2<f32>(root, line(root, in.far, 0, shape, jolt));
-    let tip_of_fork = base + vec2<f32>(0.40, side * (0.22 + 0.2 * hash(one + vec2<i32>(0, 90))));
-    let fork = bolt(p, base, tip_of_fork, 0.22, 0.0, shape.y + 77);
-    let forked = plasma(fork.x, 0.42 * width * (1.0 - 0.8 * fork.y));
-
-    // Only between the two gems. The fork is only there for the strike.
+    // Only between the two gems, and gone before the gem breaks.
     let ends = smoothstep(-0.10, 0.04, p.x) * (1.0 - smoothstep(in.far - 0.04, in.far + 0.10, p.x));
-    light = max(light, forked * smoothstep(0.1, 0.5, strike)) * ends * smoothstep(0.0, 0.5, left);
+    let shown = ends * smoothstep(0.0, 0.5, left);
+    var light = vec4<f32>(0.0);
+    if shown > 0.0 {
+        light = lightning(p, in.far, in.age, in.seed, left, strike) * shown;
+    }
 
     // The gem, lit up as it is struck, and then charging.
     let to_gem = vec2<f32>(p.x - in.far, p.y);
@@ -163,9 +195,5 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         glow += (0.4 + tint.rgb) * (2.5 * star + 1.1 * exp(-9.0 * r * r)) * (1.0 - after) * (1.0 - after);
     }
     light += vec4<f32>(glow, 0.0);
-
-    // Gone before the edges of the quad.
-    let beyond = max(max(-p.x, p.x - in.far), 0.0);
-    let inside = (1.0 - smoothstep(0.75, 0.98, abs(p.y))) * (1.0 - smoothstep(0.75, 0.98, beyond));
     return to_output(light * inside * tint.w);
 }

@@ -287,7 +287,8 @@ fn draw_gems(
             &mut view.sparks,
             gem.is_lightning(),
         );
-        cubes.replace(&mut commands, &art, &turned, view, pose.alpha);
+        let clock = time.elapsed_secs_wrapped();
+        cubes.replace(&mut commands, &art, &turned, view, pose.alpha, clock);
         if parts.transform.translation.z != pose.depth {
             // Bevy only looks at the depth of a 2D mesh when it is queued,
             // which a change of material causes and a move does not.
@@ -423,7 +424,8 @@ struct Cubes<'w, 's> {
 }
 
 impl Cubes<'_, '_> {
-    /// Draw a hypercube in place of the gem if it is one, as it is turned at this moment.
+    /// Draw a hypercube in place of the gem if it is one, as it is turned at this moment. `clock` is
+    /// the time of the shaders.
     fn replace(
         &mut self,
         commands: &mut Commands,
@@ -431,6 +433,7 @@ impl Cubes<'_, '_> {
         turned: &Turned,
         view: &mut GemView,
         alpha: f32,
+        clock: f32,
     ) {
         if !turned.gem.is_hypercube() {
             if let Some(cube) = view.cube.take() {
@@ -449,7 +452,7 @@ impl Cubes<'_, '_> {
             charge,
             phase: gem::phase(turned.gem.id),
         };
-        let look = HypercubeMaterial::new(&pose, art.top);
+        let look = HypercubeMaterial::new(&pose, art.top, clock);
         if let Some(cube) = &view.cube {
             if let Some(mut material) = self.materials.get_mut(&cube.material) {
                 *material = look;

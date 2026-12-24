@@ -37,6 +37,8 @@ const GROWN: f32 = 0.16;
 const COLLAPSE: f32 = 0.50;
 /// How much longer they get for a moment before they shrink: 1.7 is a tenth.
 const BREATH: f32 = 1.7;
+/// Nothing is drawn farther from the middle than this.
+const LIMIT: f32 = 2.95;
 
 const BLUE: vec3<f32> = vec3<f32>(0.04, 0.28, 1.0);
 const ICE: vec3<f32> = vec3<f32>(0.55, 0.88, 1.0);
@@ -104,7 +106,11 @@ fn flares(p: vec2<f32>, progress: f32, seed: i32) -> vec3<f32> {
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.local;
+    let r = length(p);
+    if r >= LIMIT {
+        return vec4<f32>(0.0);
+    }
     let seed = i32(in.seed);
     let light = ring(p, in.progress) + flares(p, in.progress, seed);
-    return to_output(vec4<f32>(light * (1.0 - smoothstep(2.7, 2.95, length(p))), 0.0));
+    return to_output(vec4<f32>(light * (1.0 - smoothstep(2.7, LIMIT, r)), 0.0));
 }

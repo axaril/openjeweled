@@ -77,7 +77,12 @@ fn shape_at(t: f32, seed: f32) -> Shape {
 
 /// A jagged line that jolts from shape to shape. Each `salt` gives a different one.
 fn jolting(x: f32, shape: Shape, salt: i32) -> f32 {
-    return mix(zigzag(x, shape.before + salt), zigzag(x, shape.now + salt), shape.jolt);
+    let now = zigzag(x, shape.now + salt);
+    // At rest for about half the time.
+    if shape.jolt == 1.0 {
+        return now;
+    }
+    return mix(zigzag(x, shape.before + salt), now, shape.jolt);
 }
 
 /// Where the middle of the beam is, to the side of the straight line. It stays in the gem.
@@ -145,23 +150,22 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
     return light;
 }
 
-@fragment
-fn fragment(in: Varyings) -> @location(0) vec4<f32> {
-    let p = in.local;
-    let world = in.world / CELL;
-    let age = in.progress * timing.x;
-    let shape = shape_at(age, in.seed);
-    // World space has y up, the screen has it down.
-    let along = normalize(vec2<f32>(dpdx(p.x), -dpdy(p.x)));
-
-    // The beam and its bolts bend together.
-    let q = vec2<f32>(p.x, p.y - bend(p.x, shape));
-
+/// The beam and its bolts, premultiplied.
+fn beam(p: vec2<f32>, age: f32, shape: Shape) -> vec4<f32> {
     // How strong it is: it dies away, first where gems break first, and flares up with each new shape.
     let since = age - abs(p.x) * timing.y;
     let fading = 1.0 - smoothstep(STEADY, 1.0, since / BEAM_LIFE);
+    // Not yet there.
+    let tip = FARTHEST * min(age / CROSSING, 1.0);
+    let arrived = 1.0 - smoothstep(tip - 0.3, tip + 0.05, abs(p.x));
+    if fading <= 0.0 || arrived <= 0.0 {
+        return vec4<f32>(0.0);
+    }
     let flare = 1.0 - FLICKER * hash(vec2<i32>(shape.now, 1700));
     let power = fading * flare * (1.0 - DECAY * fract(age * SHAPES));
+
+    // The beam and its bolts bend together.
+    let q = vec2<f32>(p.x, p.y - bend(p.x, shape));
 
     // The bolts get thinner as they die, as grey ones would look like smoke.
     let thin = 0.25 + 0.75 * fading;
@@ -177,10 +181,17 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     light *= smoothstep(0.0, 0.35, power);
 
     // The beam, with a white haze around the bolts. Its two edges are uneven, each in its own way.
-    // They blend in the middle, or there would be a seam.
-    let above = jolting(p.x * 1.9, shape, 1900);
-    let below = jolting(p.x * 1.9, shape, 2300);
-    let uneven = RAGGED * mix(below, above, smoothstep(-0.15, 0.15, q.y));
+    // They blend in the middle, or there would be a seam. Elsewhere only one of them counts.
+    let upper = smoothstep(-0.15, 0.15, q.y);
+    var above = 0.0;
+    var below = 0.0;
+    if upper > 0.0 {
+        above = jolting(p.x * 1.9, shape, 1900);
+    }
+    if upper < 1.0 {
+        below = jolting(p.x * 1.9, shape, 2300);
+    }
+    let uneven = RAGGED * mix(below, above, upper);
     let beam = 1.0 - smoothstep(BEAM.x, BEAM.y, abs(q.y) - uneven * smoothstep(0.0, 0.2, abs(q.y)));
     let clouds = noise(vec2<f32>(p.x * 3.0, p.y * 5.0 + f32(shape.now % 997)));
     let haze = 0.4 * exp(-nearest * 11.0) * clouds * beam;
@@ -189,20 +200,32 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let gain = 1.0 / (1.0 + 0.9 * max(paleness, 0.0));
     let filled = (tint.rgb * BEAM_LIGHT * beam + vec3<f32>(haze)) * gain * power;
     light += vec4<f32>(filled, 0.25 * beam * power) * (1.0 - light.a);
+    return light * arrived;
+}
 
-    // Not yet there.
-    let tip = FARTHEST * min(age / CROSSING, 1.0);
-    light *= 1.0 - smoothstep(tip - 0.3, tip + 0.05, abs(p.x));
+@fragment
+fn fragment(in: Varyings) -> @location(0) vec4<f32> {
+    let p = in.local;
+    let world = in.world / CELL;
+    // World space has y up, the screen has it down.
+    let along = normalize(vec2<f32>(dpdx(p.x), -dpdy(p.x)));
+    let inside = min(world - board.xy, board.zw - world);
+    // A sharp edge, softened by no more than a pixel.
+    let on_board = cover(-min(inside.x, inside.y), fwidth(world.x));
+    let sides = 1.0 - smoothstep(1.0, 1.18, abs(p.y));
+    // The strip crosses the board from any cell, so about half of it is beyond the edge.
+    let shown = on_board * sides;
+    if shown <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+
+    let age = in.progress * timing.x;
+    var light = beam(p, age, shape_at(age, in.seed));
 
     // The gem flares up. The other copy adds the same again.
     let r = length(p);
     let burst = (1.0 - smoothstep(0.0, timing.x - timing.w, age)) * (1.0 - smoothstep(0.7, 1.15, r));
     light += vec4<f32>(vec3<f32>(0.6 * exp(-9.0 * r * r)) + tint.rgb * 0.5 * exp(-3.0 * r * r), 0.0) * burst;
     light += vec4<f32>(charges(p, age, world, along), 0.0);
-
-    let inside = min(world - board.xy, board.zw - world);
-    // A sharp edge, softened by no more than a pixel.
-    let on_board = cover(-min(inside.x, inside.y), fwidth(world.x));
-    let sides = 1.0 - smoothstep(1.0, 1.18, abs(p.y));
-    return to_output(light * on_board * sides);
+    return to_output(light * shown);
 }

@@ -70,10 +70,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let edge = rectangle(p, look.half_size);
     let outer = look.half_size + BORDER;
 
-    // The shadow is not under the panel, where it would show through.
-    let caster = rectangle(p - SHADOW_OFFSET, outer);
-    var color = over(vec4<f32>(0.0), INK, SHADOW * cover(caster, pixel));
-
     var ground = vec4<f32>(0.0);
     ground = over(ground, GROUND, look.opacity);
     // From the top left corner.
@@ -85,6 +81,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let at = place / vec2<f32>(width, size.y);
         ground = over(ground, tint(at), TINT);
     }
+    // Most of the panel, where there is no border, bracket or shadow.
+    if edge < -BRACKET - pixel {
+        return to_output(ground);
+    }
+
+    // The shadow is not under the panel, where it would show through.
+    let caster = rectangle(p - SHADOW_OFFSET, outer);
+    var color = over(vec4<f32>(0.0), INK, SHADOW * cover(caster, pixel));
     color = mix(color, ground, cover(edge, pixel));
     // Outside the ground, so that no gem is behind it.
     color = over(color, RULE, cover(edge - BORDER, pixel) - cover(edge, pixel));

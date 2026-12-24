@@ -48,7 +48,17 @@ fn heat_ring(r: f32, gather: f32, after: f32) -> vec4<f32> {
 /// Embers that are drawn straight in to the gem.
 fn embers(p: vec2<f32>, gather: f32, seed: f32) -> vec4<f32> {
     var ember = 0.0;
-    for (var i = 0; i < EMBERS; i++) {
+    // Each stays in its own slice, so only those near this one can be seen here. They are at most 0.065
+    // wide, and end 0.235 from the middle.
+    let r_here = length(p);
+    if r_here < 0.23 {
+        return vec4<f32>(0.0);
+    }
+    let here = atan2(p.y, p.x) / TAU * f32(EMBERS);
+    let aside = 0.12 / r_here / TAU * f32(EMBERS);
+    let last = i32(floor(here + aside));
+    for (var slice = i32(floor(here - aside)); slice <= last; slice++) {
+        let i = (slice + EMBERS) % EMBERS;
         let one = vec2<i32>(i, i32(seed) + 11);
         let late = 0.45 * hash(one + vec2<i32>(0, 23));
         let way = saturate((gather - late) / (1.0 - late));
@@ -148,9 +158,15 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
 
     // From back to front.
     var color = heat_ring(r, gather, after);
-    color = over(embers(p, gather, in.seed), color);
-    color = over(flame_ring(p, after, in.seed), color);
-    color = over(sparks(p, after, in.seed), color);
+    if after <= 0.0 {
+        color = over(embers(p, gather, in.seed), color);
+    } else {
+        // Nothing of the ring gets farther than this.
+        if r < 1.7 {
+            color = over(flame_ring(p, after, in.seed), color);
+        }
+        color = over(sparks(p, after, in.seed), color);
+    }
     color += flash(r, gather, after);
     return to_output(color);
 }

@@ -66,6 +66,9 @@ struct GemUniform {
     /// See [`Lamp::packed`].
     behind: [Vec4; 3],
     front: [Vec4; 4],
+    /// The lengths of the directions in those.
+    behind_lengths: Vec4,
+    front_lengths: Vec4,
     /// The flame gems and the lightning gems. See [`light`].
     fires: [Vec4; MAX_LIGHTS],
     storms: [Vec4; MAX_LIGHTS],
@@ -218,14 +221,19 @@ pub fn corners() -> [Vec<Vec3>; COLORS] {
 
 fn material(facets: &[Facet], look: &Look, top: f32) -> GemMaterial {
     let [dark, mid, pale, rim] = look.colors.map(|hex| Srgba::hex(hex).unwrap().into());
+    let behind = look.behind.map(Lamp::packed);
+    let front = look.front.map(Lamp::packed);
+    let length = |lamp: Vec4| lamp.truncate().length();
     let mut uniform = GemUniform {
         facets: [Vec4::ZERO; MAX_FACETS],
         dark,
         mid,
         pale,
         rim,
-        behind: look.behind.map(Lamp::packed),
-        front: look.front.map(Lamp::packed),
+        behind,
+        front,
+        behind_lengths: Vec3::from_array(behind.map(length)).extend(0.0),
+        front_lengths: Vec4::from_array(front.map(length)),
         rim_start: look.rim.0,
         rim_width: look.rim.1,
         refraction: look.refraction,

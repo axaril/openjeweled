@@ -15,10 +15,14 @@ const CHARGED: f32 = 0.35;
 const SHAPES: f32 = 14.0;
 const BOLTS_IN: i32 = 7;
 const BOLTS_OUT: i32 = 9;
+/// When the bolts that shoot out are gone, as a part of the time after it is charged.
+const BOLTS_GONE: f32 = 0.6;
 /// How far the ring gets.
 const RING: f32 = 1.2;
 const RING_CORNERS: i32 = 22;
 const WIDTH: f32 = 0.028;
+/// Nothing is drawn farther from the middle than this.
+const LIMIT: f32 = 1.75;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
@@ -50,7 +54,7 @@ fn bolts_out(p: vec2<f32>, after: f32, shape: i32) -> vec4<f32> {
         let arc = bolt(p, out * 0.35, out * far, 0.35, 0.0, shape + 17 * i);
         light = max(light, electric(arc.x, WIDTH * (1.0 - 0.8 * arc.y)));
     }
-    return dim(light, 1.0 - smoothstep(0.1, 0.6, after));
+    return dim(light, 1.0 - smoothstep(0.1, BOLTS_GONE, after));
 }
 
 fn ring(p: vec2<f32>, after: f32, shape: i32) -> vec4<f32> {
@@ -67,6 +71,9 @@ fn ring(p: vec2<f32>, after: f32, shape: i32) -> vec4<f32> {
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.local;
     let r = length(p);
+    if r >= LIMIT {
+        return vec4<f32>(0.0);
+    }
     let gather = min(in.progress / CHARGED, 1.0);
     let after = max((in.progress - CHARGED) / (1.0 - CHARGED), 0.0);
     let shape = i32(in.seed) * 40 + i32(floor(in.progress * SHAPES)) * 1009;
@@ -75,10 +82,13 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if after <= 0.0 {
         light = bolts_in(p, gather, shape);
     } else {
-        light = max(bolts_out(p, after, shape), ring(p, after, shape));
+        light = ring(p, after, shape);
+        if after < BOLTS_GONE {
+            light = max(light, bolts_out(p, after, shape));
+        }
     }
     // It lights up as it is charged.
     let flash = gather * gather * gather * (1.0 - smoothstep(0.0, 0.5, after));
     light += vec4<f32>(CORE * 1.1 * exp(-9.0 * r * r) + HALO * 0.7 * exp(-3.2 * r * r), 0.0) * flash;
-    return to_output(light * (1.0 - smoothstep(1.5, 1.75, r)));
+    return to_output(light * (1.0 - smoothstep(1.5, LIMIT, r)));
 }

@@ -38,10 +38,33 @@ fn over(under: vec4<f32>, color: vec3<f32>, amount: f32) -> vec4<f32> {
 /// A random number from 0 to 1 for each cell. In whole numbers, as rounding errors would
 /// show up as cuts in the flames.
 fn hash(cell: vec2<i32>) -> f32 {
-    var h = (bitcast<u32>(cell.x) * 0x8da6b343u) ^ (bitcast<u32>(cell.y) * 0xd8163841u);
+    var h = (bitcast<u32>(cell.x) * HASH_X) ^ (bitcast<u32>(cell.y) * HASH_Y);
     h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
     h = (h ^ (h >> 12u)) * 0x297a2d39u;
     return f32((h ^ (h >> 15u)) & 0xffffu) / 65535.0;
+}
+
+const HASH_X: u32 = 0x8da6b343u;
+const HASH_Y: u32 = 0xd8163841u;
+
+/// `hash` of a cell and of the one to the right of it. The step to a neighbour is an addition, which
+/// is quicker than multiplying again.
+fn hash_pair(cell: vec2<i32>) -> vec2<f32> {
+    let x = bitcast<u32>(cell.x) * HASH_X;
+    var h = vec2<u32>(x, x + HASH_X) ^ vec2<u32>(bitcast<u32>(cell.y) * HASH_Y);
+    h = (h ^ (h >> vec2<u32>(15u))) * 0x2c1b3c6du;
+    h = (h ^ (h >> vec2<u32>(12u))) * 0x297a2d39u;
+    return vec2<f32>((h ^ (h >> vec2<u32>(15u))) & vec2<u32>(0xffffu)) / 65535.0;
+}
+
+/// The same for four cells: this one, the one to the right, and the two above those.
+fn hash_square(cell: vec2<i32>) -> vec4<f32> {
+    let x = bitcast<u32>(cell.x) * HASH_X;
+    let y = bitcast<u32>(cell.y) * HASH_Y;
+    var h = vec4<u32>(x, x + HASH_X, x, x + HASH_X) ^ vec4<u32>(y, y, y + HASH_Y, y + HASH_Y);
+    h = (h ^ (h >> vec4<u32>(15u))) * 0x2c1b3c6du;
+    h = (h ^ (h >> vec4<u32>(12u))) * 0x297a2d39u;
+    return vec4<f32>((h ^ (h >> vec4<u32>(15u))) & vec4<u32>(0xffffu)) / 65535.0;
 }
 
 /// Smooth noise from 0 to 1, with features about 1 unit in size.
@@ -49,11 +72,9 @@ fn noise(p: vec2<f32>) -> f32 {
     let cell = vec2<i32>(floor(p));
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash(cell), hash(cell + vec2<i32>(1, 0)), u.x),
-        mix(hash(cell + vec2<i32>(0, 1)), hash(cell + vec2<i32>(1, 1)), u.x),
-        u.y,
-    );
+    let corners = hash_square(cell);
+    let sides = mix(corners.xz, corners.yw, u.x);
+    return mix(sides.x, sides.y, u.y);
 }
 
 /// The brightness of a flame gem's fire over time. `phase` keeps fires from flickering in

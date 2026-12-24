@@ -71,13 +71,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let pixel = max(fwidth(place.x), 0.001);
     // The whole dot shows the paint at its middle.
     let dot_middle = (floor(place / GAP) + 0.5) * GAP;
+    let away = abs(place - dot_middle);
+    // Nearly all of the picture is between the dots, however large they are.
+    if max(away.x, away.y) - LARGE >= 0.5 * pixel {
+        return to_output(vec4<f32>(0.0, 0.0, 0.0, 1.0));
+    }
     let p = dot_middle / UNIT;
     let twist = TWIST * exp(-TWIST_FALLOFF * length(p));
     let tone = paint(DETAIL * turned(p, twist + TURN_SPEED * clock), FLOW_SPEED * clock);
 
     let strength = smoothstep(FAINT, FULL, abs(tone));
     let color = mix(SHADE, select(SLATE, TEAL, tone > 0.0), strength);
-    let away = abs(place - dot_middle);
     let edge = max(away.x, away.y) - mix(SMALL, LARGE, strength);
     return to_output(over(vec4<f32>(0.0, 0.0, 0.0, 1.0), color, cover(edge, pixel)));
 }
