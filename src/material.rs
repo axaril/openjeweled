@@ -10,6 +10,37 @@ use bevy::{
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "common.wesl");
     load_shader_library!(app, "bolt.wesl");
+    #[cfg(windows)]
+    app.add_systems(PreUpdate, fix_sprites_on_directx);
+}
+
+/// Works around a bug that draws sprites in the wrong places on DirectX 12. The shader compiler adds the
+/// number of the first instance wherever a shader reads `instance_index`. Bevy's shader for sprites gives
+/// it a name with `let`, and then it is added again wherever that name is used. A `var` is spared this.
+/// If a later version of Bevy has another shader, this does nothing.
+#[cfg(windows)]
+fn fix_sprites_on_directx(
+    mut events: MessageReader<AssetEvent<Shader>>,
+    mut shaders: ResMut<Assets<Shader>>,
+) {
+    use bevy::shader::Source;
+
+    const NAMED: &str = "let instance_index = vertex.instance_index;";
+    for event in events.read() {
+        let AssetEvent::Added { id } = event else {
+            continue;
+        };
+        let is_affected = |shader: &Shader| {
+            shader.path.ends_with("sprite_mesh/sprite_material.wesl")
+                && matches!(&shader.source, Source::Wesl(text) if text.contains(NAMED))
+        };
+        if shaders.get(*id).is_some_and(is_affected)
+            && let Some(mut shader) = shaders.get_mut(*id)
+            && let Source::Wesl(text) = &mut shader.source
+        {
+            *text = text.replace(NAMED, &NAMED.replacen("let", "var", 1)).into();
+        }
+    }
 }
 
 /// Where Bevy finds a shader that is compiled into the program, by its path in `src/`. A file that
