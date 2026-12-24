@@ -5,7 +5,7 @@
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
 import openjeweled::common::{flicker, noise, to_output};
-import openjeweled::gem::aura::{Varyings, aura_vertex, edge, from_gem};
+import openjeweled::gem::aura::{Varyings, aura_vertex_within, edge, from_gem};
 
 /// How far the flames reach from the gem, at the sides and at the top.
 const REACH: f32 = 0.13;
@@ -15,7 +15,7 @@ const GLOW_REACH: f32 = 0.42;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return aura_vertex(vertex);
+    return aura_vertex_within(vertex, GLOW_REACH);
 }
 
 /// Noise that rises, the finer parts faster.

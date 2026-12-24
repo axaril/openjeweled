@@ -75,6 +75,9 @@ struct Gem {
     /// is the power.
     behind: array<vec4<f32>, 3>,
     front: array<vec4<f32>, 4>,
+    /// The lengths of those directions.
+    behind_lengths: vec4<f32>,
+    front_lengths: vec4<f32>,
     /// The flame gems on the board: x and y in half cells, brightness, and a phase that
     /// keeps them from flickering in step.
     fires: array<vec4<f32>, MAX_LIGHTS>,
@@ -166,12 +169,16 @@ fn vertex(vertex: Vertex) -> Varyings {
     out.position = mesh_functions::mesh2d_position_world_to_clip(world) * w;
     out.world = world.xy;
     out.middle = middle.xy / HALF_CELL;
+    // Nothing to see, as with a gem under a hypercube, and a shard while it does not sparkle.
+    if out.alpha <= 0.0 || (out.layer == SPARKLE && out.glow <= 0.0) {
+        out.position = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
     return out;
 }
 
-/// Brightness that a lamp gives a facet facing this way.
-fn lit(facing: vec3<f32>, lamp: vec4<f32>) -> f32 {
-    return lamp.w * exp(dot(facing, lamp.xyz) - length(lamp.xyz));
+/// Brightness that a lamp gives a facet facing this way. `long` is the length of its direction.
+fn lit(facing: vec3<f32>, lamp: vec4<f32>, long: f32) -> f32 {
+    return lamp.w * exp(dot(facing, lamp.xyz) - long);
 }
 
 /// Where a ray from inside the gem leaves it.
@@ -190,24 +197,27 @@ fn exit(origin: vec3<f32>, direction: vec3<f32>) -> Exit {
     var out: Exit;
     var nearest = 100.0;
     var second = 100.0;
+    // Each facet is weighted by how much farther it is than the nearest. The plain distance would
+    // make all the weights round to zero in the thick parts of a gem. The nearest is only known at
+    // the end, so whenever there is a nearer one, the sum so far is scaled down to match.
+    var blend = vec3<f32>(0.0);
     for (var i = 0u; i < gem.facet_count; i++) {
-        let far = distance_to(gem.facets[i], origin, direction);
+        let facet = gem.facets[i];
+        let far = distance_to(facet, origin, direction);
+        let weight = exp(-abs(far - nearest) / SOFTNESS);
         if far < nearest {
+            blend = blend * weight + facet.xyz;
             second = nearest;
             out.next = out.facet;
             nearest = far;
             out.facet = i;
-        } else if far < second {
-            second = far;
-            out.next = i;
+        } else {
+            blend += weight * facet.xyz;
+            if far < second {
+                second = far;
+                out.next = i;
+            }
         }
-    }
-    // Weighted by how much farther each is than the nearest. The plain distance would
-    // make all the weights round to zero in the thick parts of a gem.
-    var blend = vec3<f32>(0.0);
-    for (var i = 0u; i < gem.facet_count; i++) {
-        let farther = distance_to(gem.facets[i], origin, direction) - nearest;
-        blend += gem.facets[i].xyz * exp(-farther / SOFTNESS);
     }
     out.normal = normalize(blend);
     let weight = exp(-(second - nearest) / SOFTNESS);
@@ -431,10 +441,10 @@ fn shade(
     var light = gem.base + 0.15 * glow;
     var highlights = 0.0;
     for (var i = 0u; i < 3u; i++) {
-        highlights += lit(far, gem.behind[i]);
+        highlights += lit(far, gem.behind[i], gem.behind_lengths[i]);
     }
     for (var i = 0u; i < 4u; i++) {
-        highlights += lit(near, gem.front[i]);
+        highlights += lit(near, gem.front[i], gem.front_lengths[i]);
     }
     let own = own_fire(middle);
     let others = firelight(world / HALF_CELL, middle, near, far, facet, behind);

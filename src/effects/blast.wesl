@@ -24,6 +24,8 @@ const CURL: f32 = 0.45;
 const CHIPS: i32 = 54;
 /// The chips fly in this many bunches.
 const BUNCHES: i32 = 9;
+/// Nothing is drawn farther from the middle than this.
+const LIMIT: f32 = 2.95;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
@@ -44,11 +46,29 @@ fn clouds(p: vec2<f32>) -> f32 {
     return sum / 0.9375;
 }
 
+/// How much of the fire is left.
+fn burning_on(t: f32) -> f32 {
+    return 1.0 - smoothstep(0.25, 0.85, t);
+}
+
+/// The light of the fire on what is around it.
+fn firelight(r: f32, t: f32) -> vec4<f32> {
+    let glow = 0.22 * exp(-0.9 * r * r) * burning_on(t);
+    return vec4<f32>(vec3<f32>(1.0, 0.30, 0.08) * glow, 0.0);
+}
+
 /// The cloud of fire and smoke. `r` is the distance from the middle.
 fn cloud(p: vec2<f32>, r: f32, t: f32, seed: f32) -> vec4<f32> {
     let shift = vec2<f32>(seed, seed * 0.7);
     // Quick at first, then it drifts.
     let grown = 1.0 - pow(1.0 - t, 5.0) + 0.06 * t;
+    // How far out this is, compared with how far the fire and the smoke can get. The noise below pushes
+    // their rims out by a part of that at most.
+    let fire_reach = r / (FIRE * grown + 0.01);
+    let smoke_reach = r / (SMOKE * grown + 0.01);
+    if fire_reach > 1.15 + 0.55 * 0.5 && smoke_reach > 1.1 + 0.8 * 0.5 {
+        return firelight(r, t);
+    }
     // The puffs travel outwards with it, and keep churning.
     let q = p / (0.25 + 0.75 * grown) * PUFFS;
     let bent = q + CURL * (vec2<f32>(
@@ -59,9 +79,9 @@ fn cloud(p: vec2<f32>, r: f32, t: f32, seed: f32) -> vec4<f32> {
     let other = clouds(bent * 1.15 - shift.yx + 31.0) - 0.5;
 
     // Ragged at the rim, and hollow in the middle after a while.
-    let rim = 1.0 - smoothstep(0.6, 1.15, r / (FIRE * grown + 0.01) - 0.55 * puffs);
+    let rim = 1.0 - smoothstep(0.6, 1.15, fire_reach - 0.55 * puffs);
     let hollow = 0.5 * smoothstep(0.1, 0.6, t) * (1.0 - smoothstep(0.0, 1.1, r));
-    let left = 1.0 - smoothstep(0.25, 0.85, t);
+    let left = burning_on(t);
     let density = rim * (0.5 + 0.35 * (1.0 - t)) + 2.3 * puffs - hollow - 0.95 * (1.0 - left);
     // Torn open where the smoke comes through, once the first flash is over.
     let torn = mix(1.0, smoothstep(-0.2, 0.06, other), 0.9 * smoothstep(0.08, 0.3, t));
@@ -75,23 +95,38 @@ fn cloud(p: vec2<f32>, r: f32, t: f32, seed: f32) -> vec4<f32> {
     let fire = vec4<f32>(srgb_to_linear(color), 1.0) * burning * FIRE_COVER;
 
     // Smoke wherever there is no fire, thinner and farther out.
-    let haze = 1.0 - smoothstep(0.5, 1.1, r / (SMOKE * grown + 0.01) - 0.8 * other);
+    let haze = 1.0 - smoothstep(0.5, 1.1, smoke_reach - 0.8 * other);
     let smoky = haze * smoothstep(-0.3, 0.2, puffs - 0.4 * other)
         * smoothstep(0.04, 0.2, t) * (1.0 - smoothstep(0.5, 1.0, t));
     let grey = vec3<f32>(0.47, 0.44, 0.42) + 0.7 * puffs;
     let smoke = vec4<f32>(srgb_to_linear(max(grey, vec3<f32>(0.05))), 1.0) * smoky * SMOKE_COVER;
-
-    // The light of the fire on what is around it.
-    let glow = 0.22 * exp(-0.9 * r * r) * left;
-    return over(fire, smoke) + vec4<f32>(vec3<f32>(1.0, 0.30, 0.08) * glow, 0.0);
+    return over(fire, smoke) + firelight(r, t);
 }
 
 /// Small triangles of light that fly off in bunches, turning.
-fn chips(p: vec2<f32>, t: f32, seed: f32) -> vec4<f32> {
+fn chips(p: vec2<f32>, t: f32, seed: f32, pixel: f32) -> vec4<f32> {
     var light = vec4<f32>(0.0);
     let out = 1.0 - pow(1.0 - t, 3.5);
-    let pixel = fwidth(p.x);
+    // All are in a ring around a middle that sinks, so most pixels need not look at any.
+    let fallen = p + vec2<f32>(0.0, 0.35 * t * t);
+    let from_middle = length(fallen);
+    // The largest is 0.036, and its points are less than 2.3 times that from its middle.
+    let near = 0.036 * 2.3 + pixel;
+    if from_middle < 1.70 * out - near || from_middle > 2.55 * out + near {
+        return light;
+    }
+    // Of the bunches, only those that fly this way. Each fills less than 0.5 radians to either side.
+    let way = atan2(fallen.y, fallen.x);
+    let aside = 0.5 + 1.6 * near / max(from_middle, 0.0001);
+    var bunches: array<bool, BUNCHES>;
+    for (var i = 0; i < BUNCHES; i++) {
+        let off = way - (f32(i) + 0.35) / f32(BUNCHES) * TAU;
+        bunches[i] = abs(off - TAU * round(off / TAU)) < aside;
+    }
     for (var i = 0; i < CHIPS; i++) {
+        if !bunches[i % BUNCHES] {
+            continue;
+        }
         let one = vec2<i32>(i, i32(seed) + 5);
         let bunch = vec2<i32>(i % BUNCHES, i32(seed) + 900);
         let angle = (f32(i % BUNCHES) + 0.7 * hash(bunch)) / f32(BUNCHES) * TAU
@@ -128,6 +163,10 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.local;
     let t = in.progress;
     let r = length(p);
-    let color = over(chips(p, t, in.seed), cloud(p, r, t, in.seed)) + flash(r, t);
-    return to_output(color * (1.0 - smoothstep(2.6, 2.95, r)));
+    let pixel = fwidth(p.x);
+    if r >= LIMIT {
+        return vec4<f32>(0.0);
+    }
+    let color = over(chips(p, t, in.seed, pixel), cloud(p, r, t, in.seed)) + flash(r, t);
+    return to_output(color * (1.0 - smoothstep(2.6, LIMIT, r)));
 }

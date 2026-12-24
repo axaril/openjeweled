@@ -34,13 +34,30 @@ struct Varyings {
 /// The vertex shader of these.
 fn aura_vertex(vertex: Vertex) -> Varyings {
     let v = decompress_vertex(vertex, vertex.instance_index);
+    return aura_corner(vertex, v.position.xy);
+}
+
+/// The same for what reaches no farther than `reach` from the gem, on a rectangle that just fits.
+fn aura_vertex_within(vertex: Vertex, reach: f32) -> Varyings {
+    let v = decompress_vertex(vertex, vertex.instance_index);
+    var low = edge.corners[0].xy;
+    var high = low;
+    for (var i = 1u; i < edge.corner_count; i++) {
+        low = min(low, edge.corners[i].xy);
+        high = max(high, edge.corners[i].xy);
+    }
+    return aura_corner(vertex, select(low - reach, high + reach, v.position.xy > vec2<f32>(0.0)));
+}
+
+/// A corner of the rectangle that it is drawn on, at `local`.
+fn aura_corner(vertex: Vertex, local: vec2<f32>) -> Varyings {
     let world = mesh_functions::mesh2d_position_local_to_world(
         mesh_functions::get_world_from_local(vertex.instance_index),
-        vec4<f32>(v.position, 1.0),
+        vec4<f32>(local, 0.0, 1.0),
     );
     var out: Varyings;
     out.position = mesh_functions::mesh2d_position_world_to_clip(world);
-    out.local = v.position.xy;
+    out.local = local;
     out.gem = mesh_functions::get_tag(vertex.instance_index);
     out.world_y = world.y;
     return out;
@@ -49,18 +66,23 @@ fn aura_vertex(vertex: Vertex) -> Varyings {
 /// The way from the nearest point of the gem to `p`. Zero inside the gem.
 fn from_gem(p: vec2<f32>) -> vec2<f32> {
     var nearest = vec2<f32>(100.0);
+    var least = 20000.0;
     var inside = true;
-    for (var i = 0u; i < edge.corner_count; i++) {
-        let a = edge.corners[i].xy;
-        let side = edge.corners[(i + 1u) % edge.corner_count].xy - a;
+    var a = edge.corners[0].xy;
+    for (var i = 1u; i <= edge.corner_count; i++) {
+        let b = edge.corners[select(i, 0u, i == edge.corner_count)].xy;
+        let side = b - a;
         let to = p - a;
         if side.x * to.y - side.y * to.x < 0.0 {
             inside = false;
         }
         let away = to - side * saturate(dot(to, side) / dot(side, side));
-        if dot(away, away) < dot(nearest, nearest) {
+        let far = dot(away, away);
+        if far < least {
+            least = far;
             nearest = away;
         }
+        a = b;
     }
     return select(nearest, vec2<f32>(0.0), inside);
 }
@@ -70,18 +92,20 @@ fn from_gem(p: vec2<f32>) -> vec2<f32> {
 fn edge_toward(direction: vec2<f32>) -> vec4<f32> {
     var nearest = 4.0;
     var out = direction;
-    for (var i = 0u; i < edge.corner_count; i++) {
-        let a = edge.corners[i].xy;
-        let side = edge.corners[(i + 1u) % edge.corner_count].xy - a;
+    var a = edge.corners[0].xy;
+    for (var i = 1u; i <= edge.corner_count; i++) {
+        let b = edge.corners[select(i, 0u, i == edge.corner_count)].xy;
+        let side = b - a;
         let outwards = vec2<f32>(side.y, -side.x);
         let speed = dot(direction, outwards);
         if speed > 0.0001 {
             let far = dot(a - edge.middle, outwards) / speed;
             if far < nearest {
                 nearest = far;
-                out = normalize(outwards);
+                out = outwards;
             }
         }
+        a = b;
     }
-    return vec4<f32>(edge.middle + nearest * direction, out);
+    return vec4<f32>(edge.middle + nearest * direction, normalize(out));
 }

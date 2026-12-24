@@ -12,6 +12,8 @@ use bevy::{
     render::render_resource::ShaderType, sprite_render::Material2dPlugin,
 };
 
+use std::f32::consts::TAU;
+
 const CORNERS: usize = 16;
 /// The bits of the number of a corner. See [`corners`].
 const X: usize = 1;
@@ -40,6 +42,8 @@ struct Cube {
     /// For each face, its normal and distance from the middle, and then for each of its sides
     /// the way inwards and the distance.
     faces: [Vec4; FACES * PARTS],
+    /// See [`face_colors`].
+    colors: [Vec4; FACES],
     alpha: f32,
     glow: f32,
     charge: f32,
@@ -71,14 +75,15 @@ impl HypercubeMaterial {
     /// Its depth compared with the gem that it takes the place of.
     pub const DEPTH: f32 = 0.05;
 
-    /// Nothing is drawn above `top`, a height in the world.
-    pub fn new(pose: &Pose, top: f32) -> Self {
+    /// Nothing is drawn above `top`, a height in the world. `time` is that of the shaders, in seconds.
+    pub fn new(pose: &Pose, top: f32, time: f32) -> Self {
         // Each starts at another moment.
         let corners = corners(pose.turn + 5.0 * pose.phase);
         Self {
             edge: Edge::new(&silhouette(&corners, 0.0), top),
             cube: Cube {
                 faces: faces(&corners),
+                colors: face_colors(0.03 * time + 0.16 * pose.phase),
                 alpha: pose.alpha,
                 glow: pose.glow,
                 charge: pose.charge,
@@ -118,6 +123,28 @@ fn face_corners() -> impl Iterator<Item = [usize; 4]> {
         .into_iter()
         .flat_map(move |(a, b, c)| [0, b, c, b | c].map(|start| face(a, W, start)));
     cube(W).chain(cube(0)).chain(joins)
+}
+
+/// Where in the rainbow each six faces start, in 24ths: the outer cube, the inner one, and the faces
+/// between them. Their remainders by 4 differ, so no two faces are alike. The inner cube is near the
+/// outer one, as colours far apart turn grey when seen through each other.
+const STARTS: [f32; FACES / 6] = [0.0, 3.0, 13.0, 10.0];
+
+/// Each face has a colour of its own, and neighbours differ: the most alike of a cube are on
+/// opposite sides. All move through the rainbow with `drift`. The order is that of [`face_corners`].
+fn face_colors(drift: f32) -> [Vec4; FACES] {
+    std::array::from_fn(|face| {
+        let place = (face % 6) as f32 / 6.0 + STARTS[face / 6] / 24.0;
+        // Never quite black, or nothing would shine through it.
+        (0.035 + 0.965 * rainbow(place + drift)).extend(1.0)
+    })
+}
+
+/// The colours of the rainbow, from red over green and blue to red again as `turn` goes from 0
+/// to 1. Linear.
+fn rainbow(turn: f32) -> Vec3 {
+    let wave = Vec3::new(0.0, 0.333, 0.667).map(|start| 0.5 + 0.5 * (TAU * (turn - start)).cos());
+    wave * wave
 }
 
 fn faces(corners: &[Vec3; CORNERS]) -> [Vec4; FACES * PARTS] {

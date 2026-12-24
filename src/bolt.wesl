@@ -1,6 +1,6 @@
 // Lightning, shared by the other shaders, which import it as `openjeweled::bolt`.
 
-import openjeweled::common::{hash, noise};
+import openjeweled::common::{hash, hash_pair, noise};
 
 const CORE: vec3<f32> = vec3<f32>(0.90, 0.97, 1.0);
 const HALO: vec3<f32> = vec3<f32>(0.10, 0.36, 1.0);
@@ -12,9 +12,44 @@ fn zigzag(x: f32, seed: i32) -> f32 {
         + 0.11 * corners(x * 6.1, seed + 211);
 }
 
+/// The corners on either side of where `zigzag_along` last was, for each of its three sizes.
+struct Corners {
+    at: vec3<i32>,
+    before: vec3<f32>,
+    after: vec3<f32>,
+}
+
+/// None yet.
+const NO_CORNERS: Corners = Corners(vec3<i32>(-0x7fffffff), vec3<f32>(0.0), vec3<f32>(0.0));
+
+/// The same as `zigzag`, but quicker for several places in a row, as it only works out the corners that
+/// it has not just used. Each `seed` needs its own `memory`, which starts as NO_CORNERS.
+fn zigzag_along(memory: ptr<function, Corners>, x: f32, seed: i32) -> f32 {
+    let places = vec3<f32>(x, x * 2.7, x * 6.1);
+    let at = vec3<i32>(floor(places));
+    if at.x != (*memory).at.x {
+        let ends = hash_pair(vec2<i32>(at.x, seed));
+        (*memory).before.x = ends.x;
+        (*memory).after.x = ends.y;
+    }
+    if at.y != (*memory).at.y {
+        let ends = hash_pair(vec2<i32>(at.y, seed + 101));
+        (*memory).before.y = ends.x;
+        (*memory).after.y = ends.y;
+    }
+    if at.z != (*memory).at.z {
+        let ends = hash_pair(vec2<i32>(at.z, seed + 211));
+        (*memory).before.z = ends.x;
+        (*memory).after.z = ends.y;
+    }
+    (*memory).at = at;
+    let heights = mix((*memory).before, (*memory).after, fract(places)) - 0.5;
+    return 0.62 * heights.x + 0.27 * heights.y + 0.11 * heights.z;
+}
+
 fn corners(x: f32, seed: i32) -> f32 {
-    let at = i32(floor(x));
-    return mix(hash(vec2<i32>(at, seed)), hash(vec2<i32>(at + 1, seed)), fract(x)) - 0.5;
+    let ends = hash_pair(vec2<i32>(i32(floor(x)), seed));
+    return mix(ends.x, ends.y, fract(x)) - 0.5;
 }
 
 /// A jagged ring around 0, -0.5 to 0.5, with `count` corners. `turn` goes round it from 0 to

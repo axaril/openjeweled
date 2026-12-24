@@ -91,6 +91,11 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if dot(shift, shift) + dot(split, split) < 0.000001 {
         return textureLoad(picture, vec2<i32>(in.position.xy), 0);
     }
+    // Hot air bends all colours alike.
+    let apart = split / warp.size * vec2<f32>(textureDimensions(picture));
+    if dot(apart, apart) < 0.0004 {
+        return sample(in.uv + shift / warp.size);
+    }
     // Each colour is a little farther along than the one before.
     var color = vec4<f32>(0.0);
     var total = vec4<f32>(0.0);
