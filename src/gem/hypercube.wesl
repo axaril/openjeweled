@@ -1,4 +1,4 @@
-// A hypercube: the shadow of a tesseract, as if cut from tinted glass. A ray is bent where it
+// A hypercube: a cube with a smaller one inside, as if cut from tinted glass. A ray is bent where it
 // enters, by a different amount for red, green and blue, and picks up light and colour from every
 // face it goes through on its way out.
 //
@@ -11,6 +11,8 @@ import openjeweled::gem::aura::{Varyings, aura_vertex, edge, from_gem};
 // Must match FACES and PARTS in hypercube.rs.
 const FACES: u32 = 24u;
 const PARTS: u32 = 5u;
+/// The faces of the outer cube come first. See `face_corners` in hypercube.rs.
+const OUTER_FACES: u32 = 6u;
 /// Distance of the eye. Must match EYE in solid.rs.
 const EYE: f32 = 5.0;
 
@@ -26,12 +28,15 @@ const CLARITY: f32 = 0.42;
 const REFLECTION: f32 = 0.75;
 /// How much deeper the colours are than plain glass would show them.
 const SATURATION: f32 = 1.45;
-/// How deep below another a face has to sink to look like one inside. The larger, the more gently
-/// faces change places as the hypercube turns inside out.
-const BLEND: f32 = 0.20;
-/// How thick and how bright the edges are.
+/// How blurred the faces inside look, as SOFTNESS in gem.wesl. Towards 0 they become sharp.
+const SOFTNESS: f32 = 0.05;
+/// How far a ray goes before the faces it meets count in full, or the one it starts on would too.
+const CLEARANCE: f32 = 0.08;
+/// How thick and how bright the edges in front are, and those inside, which are blurred.
 const EDGE_WIDTH: f32 = 0.016;
 const EDGE_LIGHT: f32 = 0.42;
+const INNER_EDGE_WIDTH: f32 = 0.035;
+const INNER_EDGE_LIGHT: f32 = 0.2;
 /// The ring of colours around it, which swells and shrinks: how bright it is, how far from the
 /// middle, how thick, how far it moves in and out, and how fast, in radians per second.
 const RING_LIGHT: f32 = 0.025;
@@ -70,28 +75,47 @@ fn rainbow(turn: f32) -> vec3<f32> {
     return wave * wave;
 }
 
-/// Each face has a colour of its own, and neighbours differ. It drifts slowly.
+/// Where in the rainbow each six faces start, in 24ths: the outer cube, the inner one, and the faces
+/// between them. Their remainders by 4 differ, so no two faces are alike. The inner cube is near the
+/// outer one, as colours far apart turn grey when seen through each other.
+const STARTS: vec4<f32> = vec4<f32>(0.0, 3.0, 13.0, 10.0);
+
+/// Each face has a colour of its own, and neighbours differ: the most alike of a cube are on
+/// opposite sides. All drift slowly. The order is that of `face_corners` in hypercube.rs.
 fn face_color(face: u32) -> vec3<f32> {
-    let turn = f32(face) * 0.381966 + 0.03 * globals.time + 0.16 * cube.phase;
+    let place = f32(face % 6u) / 6.0 + STARTS[face / 6u] / 24.0;
+    let turn = place + 0.03 * globals.time + 0.16 * cube.phase;
     return mix(vec3<f32>(0.035), vec3<f32>(1.0), rainbow(turn));
 }
 
-/// Where a ray meets a face: how far away, and how far from the nearest side of the face. The
-/// first is negative if it misses.
-fn meet(face: u32, origin: vec3<f32>, direction: vec3<f32>) -> vec2<f32> {
+/// Where a ray meets the plane of a face.
+struct Hit {
+    /// How far away. Negative if it does not.
+    far: f32,
+    /// How far inside the nearest side of the face. Negative if it misses the face.
+    side: f32,
+    /// The same, but measured across the ray. Two faces that share a side agree on this, except that
+    /// one is hit where the other is missed.
+    across: f32,
+}
+
+fn meet(face: u32, origin: vec3<f32>, direction: vec3<f32>) -> Hit {
     let plane = cube.faces[face * PARTS];
     let speed = dot(plane.xyz, direction);
     if abs(speed) < 0.0001 {
-        return vec2<f32>(-1.0);
+        return Hit(-1.0, -1.0, -1.0);
     }
     let far = (plane.w - dot(plane.xyz, origin)) / speed;
     let p = origin + far * direction;
-    var inside = 10.0;
+    var hit = Hit(far, 10.0, 10.0);
     for (var i = 1u; i < PARTS; i++) {
         let side = cube.faces[face * PARTS + i];
-        inside = min(inside, dot(side.xyz, p) - side.w);
+        let inside = dot(side.xyz, p) - side.w;
+        let slant = dot(side.xyz, direction) / speed;
+        hit.side = min(hit.side, inside);
+        hit.across = min(hit.across, inside / sqrt(1.0 + slant * slant));
     }
-    return vec2<f32>(select(-1.0, far, inside >= 0.0), inside);
+    return hit;
 }
 
 /// Lamps around the hypercube, by the way a face is turned. They are small, so faces flash as
@@ -107,66 +131,58 @@ fn room(facing: vec3<f32>) -> f32 {
     return 0.35 + 1.5 * smoothstep(-0.6, 1.0, dot(facing, vec3<f32>(-0.45, 0.72, 0.53)));
 }
 
-/// How nearly two faces are one, from 0 to 1, by how far apart a ray meets them. When a part of the
-/// hypercube turns inside out, it is flat for a moment, and the faces on either side of it change
-/// places. Only then are they parallel as well as close.
-fn flush(a: u32, b: u32, apart: f32) -> f32 {
-    let parallel = abs(dot(cube.faces[a * PARTS].xyz, cube.faces[b * PARTS].xyz));
-    return smoothstep(0.70, 0.97, parallel) * exp(-apart / BLEND);
-}
-
 /// What one of the three colours of light shows along a ray inside the glass.
 struct Path {
     light: f32,
     /// How much of what is behind comes through.
     through: f32,
-    /// Where it leaves, by which face, and the way out there.
+    /// Where it leaves, and the way out there. Near an edge this is a blend of the faces that meet
+    /// there, which keeps what is reflected soft.
     end: vec3<f32>,
-    face: u32,
     out: vec3<f32>,
 }
 
-/// `skip` is the face that the ray starts on.
-fn trace(origin: vec3<f32>, direction: vec3<f32>, skip: u32, channel: u32) -> Path {
+fn trace(origin: vec3<f32>, direction: vec3<f32>, channel: u32) -> Path {
     var through = 1.0;
     var light = 0.0;
-    var farthest = 0.0;
-    var out = direction;
-    var face = skip;
+    // Sums over the faces it leaves by. The first keeps them from being 0.
+    var total = 0.0001;
+    var far = 0.0;
+    var out = 0.0001 * direction;
     for (var i = 0u; i < FACES; i++) {
-        if i == skip {
-            continue;
-        }
         let hit = meet(i, origin, direction);
-        if hit.x <= 0.0005 {
+        // Goes over from one face to the next, and adds up to 1 where two meet.
+        let covered = smoothstep(-SOFTNESS, SOFTNESS, hit.across);
+        if hit.far <= 0.0 || covered <= 0.0 {
             continue;
         }
-        let normal = cube.faces[i * PARTS].xyz;
-        let away = normal * sign(dot(normal, direction));
-        let tint = face_color(i)[channel];
-        // One that is about to change places with the face the ray starts on fades in or out.
-        let share = 1.0 - flush(i, skip, hit.x);
-        // Light gathers near the sides, as in a facet that is polished.
-        let rounded = normalize(-away + BULGE * (origin + hit.x * direction));
-        light += share * tint * (FACE_LIGHT * room(rounded) + 1.6 * lamps(rounded));
-        light += share * EDGE_LIGHT * (0.35 + 0.65 * tint) * exp(-hit.y / EDGE_WIDTH);
-        through *= mix(1.0, mix(CLARITY, 1.0, tint), share);
-        if hit.x > farthest {
-            farthest = hit.x;
-            out = away;
-            face = i;
+        let plane = cube.faces[i * PARTS];
+        let away = plane.xyz * sign(dot(plane.xyz, direction));
+        // On the outer cube, a ray leaves where the way out is also the way away from the middle.
+        if i < OUTER_FACES && dot(away, plane.xyz) * plane.w > 0.0 {
+            total += covered;
+            far += covered * hit.far;
+            out += covered * away;
         }
+        let share = covered * smoothstep(0.0, CLEARANCE, hit.far);
+        let tint = face_color(i)[channel];
+        // Light gathers near the sides, as in a facet that is polished.
+        let rounded = normalize(-away + BULGE * (origin + hit.far * direction));
+        light += share * tint * (FACE_LIGHT * room(rounded) + 1.6 * lamps(rounded));
+        light += share * INNER_EDGE_LIGHT * (0.35 + 0.65 * tint)
+            * exp(-abs(hit.across) / INNER_EDGE_WIDTH);
+        through *= mix(1.0, mix(CLARITY, 1.0, tint), share);
     }
-    let end = origin + farthest * direction;
-    return Path(light * (0.45 + 0.55 * through), through, end, face, out);
+    let end = origin + far / total * direction;
+    return Path(light * (0.45 + 0.55 * through), through, end, normalize(out));
 }
 
 /// The same, with what is seen where it leaves, and what is reflected there.
-fn look_through(origin: vec3<f32>, direction: vec3<f32>, skip: u32, channel: u32) -> f32 {
-    let first = trace(origin, direction, skip, channel);
+fn look_through(origin: vec3<f32>, direction: vec3<f32>, channel: u32) -> f32 {
+    let first = trace(origin, direction, channel);
     // Bulging as well, so that the reflection is not flat.
     let out = normalize(first.out + BULGE * first.end);
-    let back = trace(first.end, reflect(direction, -out), first.face, channel);
+    let back = trace(first.end, reflect(direction, -out), channel);
     let sky = 0.16 * room(-first.out);
     let again = 0.16 * room(back.out) + 1.2 * lamps(back.out);
     return first.light + first.through * (sky + REFLECTION * (back.light + back.through * again));
@@ -189,29 +205,16 @@ fn film(color: vec3<f32>, face: u32, side: f32, entry: vec3<f32>, ray: vec3<f32>
 fn glass(p: vec2<f32>) -> vec3<f32> {
     let eye = vec3<f32>(0.0, 0.0, EYE);
     let ray = normalize(vec3<f32>(p, 0.0) - eye);
-    // The face in front, and the one behind it.
+    // The face in front.
     var nearest = 100.0;
     var side = 0.0;
     var face = 0u;
-    var second = 100.0;
-    var second_side = 0.0;
-    var second_face = 0u;
     for (var i = 0u; i < FACES; i++) {
         let hit = meet(i, eye, ray);
-        if hit.x <= 0.0 {
-            continue;
-        }
-        if hit.x < nearest {
-            second = nearest;
-            second_side = side;
-            second_face = face;
-            nearest = hit.x;
-            side = hit.y;
+        if hit.far > 0.0 && hit.side >= 0.0 && hit.far < nearest {
+            nearest = hit.far;
+            side = hit.side;
             face = i;
-        } else if hit.x < second {
-            second = hit.x;
-            second_side = hit.y;
-            second_face = i;
         }
     }
     if nearest > 99.0 {
@@ -225,16 +228,9 @@ fn glass(p: vec2<f32>) -> vec3<f32> {
     var color = vec3<f32>(0.0);
     for (var channel = 0u; channel < 3u; channel++) {
         let bend = 1.0 / (REFRACTION + DISPERSION * f32(channel));
-        color[channel] = look_through(entry, refract(ray, near, bend), face, channel);
+        color[channel] = look_through(entry, refract(ray, near, bend), channel);
     }
-    // Where the two are about to change places, or just have, both are seen as the one in front:
-    // equally at the moment that they do, so nothing jumps.
-    let other = 0.5 * flush(face, second_face, second - nearest);
-    color = mix(
-        film(color, face, side, entry, ray),
-        film(color, second_face, second_side, entry, ray),
-        other,
-    );
+    color = film(color, face, side, entry, ray);
 
     let gray = dot(color, vec3<f32>(0.3, 0.55, 0.15));
     color = max(mix(vec3<f32>(gray), color, SATURATION), vec3<f32>(0.0));

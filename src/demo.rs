@@ -442,7 +442,7 @@ fn cube() -> Vec<Step> {
         Wait(2.5),
         Check("there is a hypercube", has_cube),
         Shot("15b-cube"),
-        // Far enough apart to see it turn inside out.
+        // Far enough apart to see it turn.
         Wait(0.8),
         Shot("15b-cube-b"),
         Wait(0.8),
