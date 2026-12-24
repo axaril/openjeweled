@@ -70,7 +70,7 @@ struct Cube {
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return aura_vertex(vertex);
+    return aura_vertex(vertex, vertex.instance_index);
 }
 
 /// How far away a ray meets the plane of a face, by `speed`, which is how directly it goes towards it.
@@ -119,20 +119,20 @@ fn room(facing: vec3<f32>) -> f32 {
     return 0.35 + 1.5 * smoothstep(-0.6, 1.0, dot(facing, vec3<f32>(-0.45, 0.72, 0.53)));
 }
 
-/// What one of the three colours of light shows along a ray inside the glass.
+/// What light of all three colours shows along a ray inside the glass.
 struct Path {
-    light: f32,
+    light: vec3<f32>,
     /// How much of what is behind comes through.
-    through: f32,
+    through: vec3<f32>,
     /// Where it leaves, and the way out there. Near an edge this is a blend of the faces that meet
     /// there, which keeps what is reflected soft.
     end: vec3<f32>,
     out: vec3<f32>,
 }
 
-fn trace(origin: vec3<f32>, direction: vec3<f32>, channel: u32) -> Path {
-    var through = 1.0;
-    var light = 0.0;
+fn trace(origin: vec3<f32>, direction: vec3<f32>) -> Path {
+    var through = vec3<f32>(1.0);
+    var light = vec3<f32>(0.0);
     // Sums over the faces it leaves by. The first keeps them from being 0.
     var total = 0.0001;
     var far = 0.0;
@@ -160,27 +160,32 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>, channel: u32) -> Path {
             out += covered * away;
         }
         let share = covered * smoothstep(0.0, CLEARANCE, distance);
-        let tint = cube.colors[i][channel];
+        let tint = cube.colors[i].rgb;
         // Light gathers near the sides, as in a facet that is polished.
         let rounded = normalize(-away + BULGE * p);
         light += share * tint * (FACE_LIGHT * room(rounded) + 1.6 * lamps(rounded));
         light += share * INNER_EDGE_LIGHT * (0.35 + 0.65 * tint)
             * exp(-abs(across) / INNER_EDGE_WIDTH);
-        through *= mix(1.0, mix(CLARITY, 1.0, tint), share);
+        through *= mix(vec3<f32>(1.0), mix(vec3<f32>(CLARITY), vec3<f32>(1.0), tint), share);
     }
     let end = origin + far / total * direction;
     return Path(light * (0.45 + 0.55 * through), through, end, normalize(out));
 }
 
-/// The same, with what is seen where it leaves, and what is reflected there.
-fn look_through(origin: vec3<f32>, direction: vec3<f32>, channel: u32) -> f32 {
-    let first = trace(origin, direction, channel);
-    // Bulging as well, so that the reflection is not flat.
-    let out = normalize(first.out + BULGE * first.end);
-    let back = trace(first.end, reflect(direction, -out), channel);
-    let sky = 0.16 * room(-first.out);
+/// What is seen through a point of the face in front. Each colour of light goes its own way to where it
+/// leaves. What is reflected there comes from the way of green alone, which is hard to tell apart.
+fn look_through(entry: vec3<f32>, ray: vec3<f32>, near: vec3<f32>) -> vec3<f32> {
+    let red = trace(entry, refract(ray, near, 1.0 / REFRACTION));
+    let direction = refract(ray, near, 1.0 / (REFRACTION + DISPERSION));
+    let green = trace(entry, direction);
+    let blue = trace(entry, refract(ray, near, 1.0 / (REFRACTION + 2.0 * DISPERSION)));
+    let light = vec3<f32>(red.light.r, green.light.g, blue.light.b);
+    let through = vec3<f32>(red.through.r, green.through.g, blue.through.b);
+    let out = normalize(green.out + BULGE * green.end);
+    let back = trace(green.end, reflect(direction, -out));
+    let sky = 0.16 * vec3<f32>(room(-red.out), room(-green.out), room(-blue.out));
     let again = 0.16 * room(back.out) + 1.2 * lamps(back.out);
-    return first.light + first.through * (sky + REFLECTION * (back.light + back.through * again));
+    return light + through * (sky + REFLECTION * (back.light + back.through * again));
 }
 
 /// `color` as seen through the face in front: a film of its own colour, reflections, a rim where
@@ -224,11 +229,7 @@ fn glass(p: vec2<f32>) -> vec3<f32> {
     let normal = -plane * sign(dot(plane, ray));
     let near = normalize(normal + BULGE * entry);
 
-    var color = vec3<f32>(0.0);
-    for (var channel = 0u; channel < 3u; channel++) {
-        let bend = 1.0 / (REFRACTION + DISPERSION * f32(channel));
-        color[channel] = look_through(entry, refract(ray, near, bend), channel);
-    }
+    var color = look_through(entry, ray, near);
     color = film(color, face, side, entry, ray);
 
     let gray = dot(color, vec3<f32>(0.3, 0.55, 0.15));

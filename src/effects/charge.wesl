@@ -26,7 +26,7 @@ const LIMIT: f32 = 1.75;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return burst_vertex(vertex);
+    return burst_vertex(vertex, vertex.instance_index);
 }
 
 /// Bolts that strike the gem from outside, closer by as `gather` runs from 0 to 1.

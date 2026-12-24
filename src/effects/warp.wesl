@@ -18,7 +18,7 @@ const HAZE: f32 = 0.016;
 const FRINGE: f32 = 0.18;
 const FRINGE_WIDTH: f32 = 1.5;
 /// In how many steps it goes from red to blue. Few would show as separate copies.
-const COLORS: i32 = 9;
+const COLORS: i32 = 5;
 /// Beyond this an explosion bends nothing that can be seen.
 const LIMIT: f32 = 3.5;
 

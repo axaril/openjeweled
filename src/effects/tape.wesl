@@ -88,10 +88,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         0.5 * sample(x, pixel.y) + 0.25 * (sample(x - blur, pixel.y) + sample(x + blur, pixel.y))
     );
     var tint = vec3<f32>(0.0);
-    for (var i = -2; i <= 2; i++) {
-        let by = (f32(i) / 2.0 * SMEAR - LAG) * amount * height;
+    for (var i = -1; i <= 1; i++) {
+        let by = (f32(i) * SMEAR - LAG) * amount * height;
         let color = sample(x + by, pixel.y);
-        tint += (color - luma(color)) / 5.0;
+        tint += (color - luma(color)) / 3.0;
     }
     var color = bright + tint * mix(1.0, SATURATION, amount);
 

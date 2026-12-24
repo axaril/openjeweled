@@ -19,14 +19,16 @@ struct Varyings {
 }
 
 /// The vertex shader of these effects.
-fn burst_vertex(vertex: Vertex) -> Varyings {
-    let v = decompress_vertex(vertex, vertex.instance_index);
+/// `index` must be `vertex.instance_index`, read in the entry point itself. In a function that is given all
+/// of `vertex` it is wrong on DirectX 12, see https://github.com/gfx-rs/naga/issues/2416.
+fn burst_vertex(vertex: Vertex, index: u32) -> Varyings {
+    let v = decompress_vertex(vertex, index);
     let world = mesh_functions::mesh2d_position_local_to_world(
-        mesh_functions::get_world_from_local(vertex.instance_index),
+        mesh_functions::get_world_from_local(index),
         vec4<f32>(v.position, 1.0),
     );
     // Packed by `pack` in burst.rs.
-    let tag = mesh_functions::get_tag(vertex.instance_index);
+    let tag = mesh_functions::get_tag(index);
     var out: Varyings;
     out.position = mesh_functions::mesh2d_position_world_to_clip(world);
     out.local = v.position.xy;

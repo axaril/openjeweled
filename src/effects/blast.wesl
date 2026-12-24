@@ -29,7 +29,7 @@ const LIMIT: f32 = 2.95;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return burst_vertex(vertex);
+    return burst_vertex(vertex, vertex.instance_index);
 }
 
 /// Cloudy noise, 0 to 1, mostly near the middle. Each layer is turned, to hide the grid.
@@ -38,12 +38,12 @@ fn clouds(p: vec2<f32>) -> f32 {
     var q = p;
     var sum = 0.0;
     var weight = 0.5;
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 3; i++) {
         sum += weight * noise(q);
         q = turn * q + 17.3;
         weight *= 0.5;
     }
-    return sum / 0.9375;
+    return sum / 0.875;
 }
 
 /// How much of the fire is left.

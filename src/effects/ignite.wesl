@@ -23,7 +23,7 @@ const SPARKS: i32 = 12;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return burst_vertex(vertex);
+    return burst_vertex(vertex, vertex.instance_index);
 }
 
 /// A drop at `at` that points along `forward`, with a tail `tail` times as long as it is

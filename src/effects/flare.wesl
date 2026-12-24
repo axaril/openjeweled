@@ -46,7 +46,7 @@ const PINK: vec3<f32> = vec3<f32>(1.0, 0.10, 0.28);
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return burst_vertex(vertex);
+    return burst_vertex(vertex, vertex.instance_index);
 }
 
 fn ring(p: vec2<f32>, progress: f32) -> vec3<f32> {

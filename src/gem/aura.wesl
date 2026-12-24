@@ -32,33 +32,35 @@ struct Varyings {
 }
 
 /// The vertex shader of these.
-fn aura_vertex(vertex: Vertex) -> Varyings {
-    let v = decompress_vertex(vertex, vertex.instance_index);
-    return aura_corner(vertex, v.position.xy);
+/// `index` must be `vertex.instance_index`, read in the entry point itself. In a function that is given all
+/// of `vertex` it is wrong on DirectX 12, see https://github.com/gfx-rs/naga/issues/2416.
+fn aura_vertex(vertex: Vertex, index: u32) -> Varyings {
+    let v = decompress_vertex(vertex, index);
+    return aura_corner(index, v.position.xy);
 }
 
 /// The same for what reaches no farther than `reach` from the gem, on a rectangle that just fits.
-fn aura_vertex_within(vertex: Vertex, reach: f32) -> Varyings {
-    let v = decompress_vertex(vertex, vertex.instance_index);
+fn aura_vertex_within(vertex: Vertex, index: u32, reach: f32) -> Varyings {
+    let v = decompress_vertex(vertex, index);
     var low = edge.corners[0].xy;
     var high = low;
     for (var i = 1u; i < edge.corner_count; i++) {
         low = min(low, edge.corners[i].xy);
         high = max(high, edge.corners[i].xy);
     }
-    return aura_corner(vertex, select(low - reach, high + reach, v.position.xy > vec2<f32>(0.0)));
+    return aura_corner(index, select(low - reach, high + reach, v.position.xy > vec2<f32>(0.0)));
 }
 
 /// A corner of the rectangle that it is drawn on, at `local`.
-fn aura_corner(vertex: Vertex, local: vec2<f32>) -> Varyings {
+fn aura_corner(index: u32, local: vec2<f32>) -> Varyings {
     let world = mesh_functions::mesh2d_position_local_to_world(
-        mesh_functions::get_world_from_local(vertex.instance_index),
+        mesh_functions::get_world_from_local(index),
         vec4<f32>(local, 0.0, 1.0),
     );
     var out: Varyings;
     out.position = mesh_functions::mesh2d_position_world_to_clip(world);
     out.local = local;
-    out.gem = mesh_functions::get_tag(vertex.instance_index);
+    out.gem = mesh_functions::get_tag(index);
     out.world_y = world.y;
     return out;
 }

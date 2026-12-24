@@ -28,7 +28,7 @@ const CROSSING: f32 = 0.11;
 const FARTHEST: f32 = 8.5;
 /// How fast a gem calms down once it is struck, in seconds.
 const CALMING: f32 = 0.06;
-const STRANDS: i32 = 4;
+const STRANDS: i32 = 3;
 /// Width of the thickest strand.
 const WIDTH: f32 = 0.05;
 /// From the middle of the beam to where it starts to fade, and to where it is gone, in cells.
@@ -54,7 +54,7 @@ const BEAM_LIGHT: f32 = 0.85;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return burst_vertex(vertex);
+    return burst_vertex(vertex, vertex.instance_index);
 }
 
 /// The shape it is taking, and the one it had before.

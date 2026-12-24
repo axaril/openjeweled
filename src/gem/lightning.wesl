@@ -69,7 +69,7 @@ struct Varyings {
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    let aura = aura_vertex(vertex);
+    let aura = aura_vertex(vertex, vertex.instance_index);
     var out: Varyings;
     out.position = aura.position;
     out.local = aura.local;

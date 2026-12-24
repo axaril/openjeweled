@@ -15,7 +15,7 @@ const GLOW_REACH: f32 = 0.42;
 
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
-    return aura_vertex_within(vertex, GLOW_REACH);
+    return aura_vertex_within(vertex, vertex.instance_index, GLOW_REACH);
 }
 
 /// Noise that rises, the finer parts faster.

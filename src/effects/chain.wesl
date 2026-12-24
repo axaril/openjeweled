@@ -31,8 +31,8 @@ const MOST_SWAY: f32 = 0.75;
 /// How many corners it has in a cell.
 const CORNERS: f32 = 1.5;
 /// The bolt is made of straight pieces this long, and so many of them are looked at for a pixel.
-const PIECE: f32 = 0.06;
-const PIECES: i32 = 10;
+const PIECE: f32 = 0.12;
+const PIECES: i32 = 6;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tint: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> timing: vec4<f32>;
