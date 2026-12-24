@@ -4,11 +4,20 @@ version = "0.1.0"
 edition = "2024"
 description = "Openjeweled, a live match-3 prototype"
 
+# Only the parts of Bevy that are used, as the rest would still end up in the program. The
+# collections `default_app` and `2d_bevy_render` add animation, gizmos, post-processing, states
+# and image formats.
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = [
-    "default_app",
-    "2d_bevy_render",
     "std",
+    "async_executor",
+    "bevy_asset",
+    "bevy_log",
+    "bevy_core_pipeline",
+    "bevy_render",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_text",
     "bevy_audio",
     "wav",
     "multi_threaded",
@@ -21,6 +30,10 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "x11",
     "wayland",
 ] }
+
+# The demo saves screenshots.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["png"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
@@ -42,7 +55,7 @@ strip = true
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 
 [lints.clippy]
