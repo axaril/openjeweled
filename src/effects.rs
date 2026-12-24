@@ -211,7 +211,8 @@ fn spawn(mut stage: Stage, mut events: MessageReader<SimEvent>) {
             Event::Struck(gem) => stage.zap(gem),
             Event::MoveFinished { points, .. } => stage.show_compliment(*points),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
-            Event::Landed | Event::SwapRejected => {}
+            Event::TimeUp => stage.announce("Time's up!", 1.8),
+            Event::Landed | Event::SwapRejected | Event::GameOver => {}
         }
     }
 }
@@ -470,7 +471,7 @@ fn clear(
 ) {
     let is_new = actions
         .read()
-        .any(|action| matches!(action, Action::NewGame | Action::MainMenu));
+        .any(|action| matches!(action, Action::Play(_) | Action::NewGame | Action::MainMenu));
     let is_replaying = game.is_replaying();
     if is_new || is_replaying != *was_replaying {
         for effect in &effects {

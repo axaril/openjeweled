@@ -5,7 +5,7 @@ use crate::{
     input::Pointer,
     layout::{BOARD, CELL},
     replay::{AWESOME_POINTS, Replay, Session},
-    sim::{Event, Pos, SIZE, Setup, Sim, SpecialKind, Swap, TICK_HZ},
+    sim::{Event, Pos, SIZE, Setup, Sim, SpecialKind, Swap, TICK_HZ, Variant, level_for},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -26,6 +26,8 @@ pub enum Mode {
     Debugging,
     /// The live game waits while this runs.
     Replaying(Box<Replay>),
+    /// The time was up, and the result is shown.
+    Over,
 }
 
 /// A suggested swap, on show for a while.
@@ -68,9 +70,9 @@ struct Drag {
 }
 
 impl Game {
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: u64, variant: Variant) -> Self {
         Self {
-            session: Session::new(seed),
+            session: Session::new(seed, variant),
             mode: Mode::Playing,
             selected: None,
             drag: None,
@@ -85,7 +87,7 @@ impl Game {
     pub fn at_title(seed: u64) -> Self {
         Self {
             mode: Mode::Title,
-            ..Self::new(seed)
+            ..Self::new(seed, Variant::Classic)
         }
     }
 
@@ -109,6 +111,10 @@ impl Game {
         matches!(self.mode, Mode::Paused)
     }
 
+    pub fn is_over(&self) -> bool {
+        matches!(self.mode, Mode::Over)
+    }
+
     pub fn is_debugging(&self) -> bool {
         matches!(self.mode, Mode::Debugging)
     }
@@ -129,6 +135,21 @@ impl Game {
 
     pub fn score(&self) -> u32 {
         self.session.sim().score
+    }
+
+    pub fn variant(&self) -> Variant {
+        self.session.sim().variant()
+    }
+
+    /// Only classic has levels.
+    pub fn level(&self) -> Option<u32> {
+        (self.variant() == Variant::Classic).then(|| level_for(self.score()))
+    }
+
+    /// What the clock shows, if there is a time limit. 0 only once the time is up.
+    pub fn seconds_left(&self) -> Option<u32> {
+        let ticks = self.session.sim().time_left()?;
+        Some(ticks.div_ceil(TICK_HZ as u32))
     }
 
     /// 0 just after a hint, 1 when the next is ready.
@@ -175,7 +196,7 @@ impl Game {
     /// Advance what is on screen by one tick.
     fn step(&mut self) -> Vec<Event> {
         match &mut self.mode {
-            Mode::Title | Mode::Paused | Mode::Debugging => Vec::new(),
+            Mode::Title | Mode::Paused | Mode::Debugging | Mode::Over => Vec::new(),
             Mode::Replaying(replay) => {
                 let events = replay.step();
                 if replay.is_finished() {
@@ -208,13 +229,16 @@ impl Game {
         let events = self.session.step();
         self.run_timers(1.0 / TICK_HZ as f32);
         for event in &events {
-            if let Event::MoveFinished { move_id, points } = *event
-                && points >= AWESOME_POINTS
-            {
-                self.offer = Some(Offer {
-                    replay: self.session.replay_of(move_id),
-                    remaining: REPLAY_OFFERED,
-                });
+            match *event {
+                Event::MoveFinished { move_id, points } if points >= AWESOME_POINTS => {
+                    self.offer = Some(Offer {
+                        replay: self.session.replay_of(move_id),
+                        remaining: REPLAY_OFFERED,
+                    });
+                }
+                Event::TimeUp => self.drop_gestures(),
+                Event::GameOver => self.mode = Mode::Over,
+                _ => {}
             }
         }
         let sim = self.session.sim();
@@ -243,6 +267,9 @@ impl Game {
 
     /// The pointer went down at `start`: swap with the selected gem, or pick one up.
     fn press(&mut self, start: Vec2) {
+        if !self.session.sim().accepts_moves() {
+            return;
+        }
         let pressed = cell_at(start).filter(|&p| self.session.sim().is_at_rest(p));
         match (self.selected, pressed) {
             (Some(selected), Some(pressed)) if selected.adjacent(pressed) => {
@@ -310,7 +337,9 @@ pub enum Action {
     SkipReplay,
     OpenMenu,
     Resume,
-    /// Start a classic game, the only kind so far.
+    /// Start a game of this kind.
+    Play(Variant),
+    /// Start another game of the same kind.
     NewGame,
     /// Give up the game and go back to the main menu.
     MainMenu,
@@ -404,8 +433,12 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
             actions.write(Action::Prepare(setup));
         }
     }
-    if keys.just_pressed(KeyCode::Enter) && game.is_at_title() {
-        actions.write(Action::NewGame);
+    if keys.just_pressed(KeyCode::Enter) {
+        actions.write_batch(match game.mode {
+            Mode::Title => Some(Action::Play(Variant::Classic)),
+            Mode::Over => Some(Action::NewGame),
+            _ => None,
+        });
     }
     if keys.just_pressed(KeyCode::Escape) {
         let action = match game.mode {
@@ -415,6 +448,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
             Mode::Paused => Some(Action::Resume),
             Mode::Debugging => Some(Action::ToggleDebug),
             Mode::Replaying(_) => Some(Action::SkipReplay),
+            Mode::Over => Some(Action::MainMenu),
         };
         actions.write_batch(action);
     }
@@ -446,8 +480,11 @@ fn handle_actions(
                 game.mode = Mode::Paused;
             }
             Action::Resume => game.mode = Mode::Playing,
+            Action::Play(variant) => {
+                *game = Game::new(clock_seed(), *variant);
+            }
             Action::NewGame => {
-                *game = Game::new(clock_seed());
+                *game = Game::new(clock_seed(), game.variant());
             }
             Action::MainMenu => {
                 *game = Game::at_title(clock_seed());
@@ -455,7 +492,7 @@ fn handle_actions(
             Action::ToggleDebug => {
                 if game.is_debugging() {
                     game.mode = Mode::Playing;
-                } else if !game.is_replaying() && !game.is_at_title() {
+                } else if game.is_playing() || game.is_paused() {
                     game.drop_gestures();
                     game.mode = Mode::Debugging;
                 }
@@ -555,7 +592,7 @@ mod tests {
     }
 
     fn settled_game() -> Game {
-        let mut game = Game::new(7);
+        let mut game = Game::new(7, Variant::Classic);
         while !game.visible_sim().is_settled() {
             game.step();
         }
@@ -624,9 +661,32 @@ mod tests {
         ] {
             assert_eq!(act(ignored), (true, false), "{ignored:?}");
         }
-        assert_eq!(act(Action::NewGame), (false, true));
+        assert_eq!(act(Action::Play(Variant::Classic)), (false, true));
         act(Action::OpenMenu);
         assert_eq!(act(Action::MainMenu), (true, false));
+    }
+
+    #[test]
+    fn blitz_ends_with_a_result_and_can_be_played_again() {
+        let mut game = Game::new(7, Variant::Blitz);
+        assert_eq!((game.seconds_left(), game.level()), (Some(60), None));
+        for _ in 0..70 * TICK_HZ as u32 {
+            game.step();
+        }
+        assert!(game.is_over() && game.seconds_left() == Some(0));
+        let mut app = App::new();
+        app.insert_resource(game)
+            .add_message::<Action>()
+            .add_systems(Update, handle_actions);
+        let mut act = |action| {
+            app.world_mut().write_message(action);
+            app.update();
+            let game = app.world().resource::<Game>();
+            (game.is_playing(), game.variant(), game.seconds_left())
+        };
+        let over = (false, Variant::Blitz, Some(0));
+        assert_eq!(act(Action::ToggleDebug), over, "ignored");
+        assert_eq!(act(Action::NewGame), (true, Variant::Blitz, Some(60)));
     }
 
     #[test]
@@ -634,7 +694,10 @@ mod tests {
         let corner = Pos::new(0, 0);
         assert_eq!(press_key(settled_game(), KeyCode::KeyW, corner), None);
         // The gems have yet to drop in.
-        assert_eq!(press_key(Game::new(7), KeyCode::KeyD, corner), None);
+        assert_eq!(
+            press_key(Game::new(7, Variant::Classic), KeyCode::KeyD, corner),
+            None
+        );
         let mut paused = settled_game();
         paused.mode = Mode::Paused;
         assert_eq!(press_key(paused, KeyCode::KeyD, corner), None);

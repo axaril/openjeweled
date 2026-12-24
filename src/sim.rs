@@ -7,6 +7,7 @@
 //! Everything that affects the outcome (including the RNG) lives in [`Sim`], so a clone
 //! of it plus the swaps (and debug setups) that followed reproduces the same game. Replays rely on this.
 
+mod blitz;
 mod event;
 mod explosions;
 mod falling;
@@ -18,6 +19,7 @@ mod rng;
 mod setup;
 #[cfg(test)]
 mod tests;
+mod variant;
 mod waiting;
 
 pub use event::*;
@@ -26,11 +28,13 @@ pub use gem::{Gem, GemState};
 pub use grid::*;
 pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
 pub use setup::Setup;
+pub use variant::Variant;
 
 use explosions::{Detonation, Storm};
 use gem::{CLEAR_TICKS, Cell, SWAP_TICKS};
 use matching::{Colors, crossing, earned_specials, has_move, makes_match, match_groups, moves_in};
 use rng::Rng;
+use variant::Rules;
 
 /// Rows and columns of the board.
 pub const SIZE: usize = 8;
@@ -69,12 +73,14 @@ pub struct Sim {
     swapped: Vec<Pos>,
     /// The cells of the matches that wait for more gems to land. See `waiting.rs`.
     waiting: Vec<Pos>,
+    /// What is special about this way to play.
+    rules: Rules,
     pub tick: u64,
     pub score: u32,
 }
 
 impl Sim {
-    pub fn new(seed: u64) -> Self {
+    pub fn new(seed: u64, variant: Variant) -> Self {
         let mut sim = Self {
             cells: [[Cell::Empty(None); SIZE]; SIZE],
             rng: Rng::new(seed),
@@ -85,6 +91,7 @@ impl Sim {
             storms: Vec::new(),
             swapped: Vec::new(),
             waiting: Vec::new(),
+            rules: Rules::new(variant),
             tick: 0,
             score: 0,
         };
@@ -166,7 +173,10 @@ impl Sim {
     }
 
     pub fn can_swap(&self, swap: Swap) -> bool {
-        swap.from.adjacent(swap.to) && self.is_ready(swap.from) && self.is_ready(swap.to)
+        self.accepts_moves()
+            && swap.from.adjacent(swap.to)
+            && self.is_ready(swap.from)
+            && self.is_ready(swap.to)
     }
 
     /// Whether every cell holds a gem at rest.
@@ -176,6 +186,9 @@ impl Sim {
 
     /// Swaps that would match right now, using only gems at rest.
     pub fn available_moves(&self) -> Vec<Swap> {
+        if !self.accepts_moves() {
+            return Vec::new();
+        }
         let mut moves = moves_in(&self.colors_where(|p| self.is_ready(p)));
         moves.extend(self.hypercube_moves());
         moves
@@ -228,7 +241,7 @@ impl Sim {
     }
 
     /// Start a swap. Returns false, changing nothing, unless both gems are at rest
-    /// and not in a match already.
+    /// and not in a match already, and there is time left.
     pub fn swap(&mut self, swap: Swap) -> bool {
         if !self.can_swap(swap) {
             return false;
@@ -278,6 +291,7 @@ impl Sim {
         self.move_falling_gems(&mut events);
         self.find_matches(&mut events);
         self.finish_moves(&mut events);
+        self.apply_variant(&mut events);
         self.shuffle_if_stuck(&mut events);
         events
     }
@@ -497,6 +511,10 @@ impl Sim {
 
     /// Recolour the board if it has come to rest without a move left.
     fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
+        if !self.accepts_moves() {
+            // None are needed.
+            return;
+        }
         if !self.is_settled() || self.has_hypercube() || has_move(&self.colors_at_rest()) {
             return;
         }

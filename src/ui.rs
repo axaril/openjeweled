@@ -16,10 +16,9 @@ use crate::{
         BOARD, BOARD_SIZE, DESIGN, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
         at, visible_if, z,
     },
-    sim::level_for,
 };
 use bevy::{prelude::*, sprite::Anchor};
-use widgets::{ACCENT, INK, Ink, LINE, MUTED, button, spawn_heading, spawn_rows, text};
+use widgets::{ACCENT, ALERT, INK, Ink, LINE, MUTED, button, spawn_heading, spawn_rows, text};
 
 /// Between the edge of a panel and its text.
 const PADDING: f32 = 44.0;
@@ -29,6 +28,10 @@ const GAP: f32 = 48.0;
 const NUMBER_BELOW: f32 = 58.0;
 /// The height of a button in a dialog, before scaling.
 const DIALOG_ROW: f32 = 72.0;
+/// The room for a number between the heading of a dialog and its buttons, before scaling.
+const DIALOG_NUMBER: f32 = 84.0;
+/// The clock changes colour for the last seconds.
+const HURRY: u32 = 10;
 
 /// Where buttons are. They fill one column after another.
 pub struct Grid {
@@ -62,13 +65,14 @@ pub struct Places {
     /// How much larger things are than in landscape. In portrait the view is narrower, and mostly
     /// that of a phone, where they must be large enough for a finger.
     scale: f32,
-    /// The panel at the top, with the title, the score and the level.
+    /// The panel at the top, with the title, the score and the level or the clock.
     status: Rect,
     /// The panel at the bottom, with the buttons.
     controls: Rect,
     title: Vec2,
     score: Vec2,
     score_width: f32,
+    /// The level, or the clock if there is a time limit.
     level: Vec2,
     level_width: f32,
     /// Hint and menu.
@@ -177,6 +181,17 @@ impl Places {
         self.dialog(self.middle, MENU.len())
     }
 
+    /// The result of a game that is over. It has the score above its buttons.
+    pub fn result(&self) -> Dialog {
+        let mut dialog = self.dialog(self.middle, RESULT.len());
+        let more = DIALOG_NUMBER * self.scale / 2.0;
+        dialog.area.min.y -= more;
+        dialog.area.max.y += more;
+        dialog.heading.y -= more;
+        dialog.buttons.first.y += more;
+        dialog
+    }
+
     /// The size of a dialog with room for so many buttons.
     fn dialog_size(&self, rows: usize) -> Vec2 {
         Vec2::new(460.0, 174.0 + DIALOG_ROW * rows as f32) * self.scale
@@ -215,9 +230,14 @@ enum When {
     Title,
     /// Visible outside the main menu, but only usable while playing.
     InGame,
+    /// The same, but only in games with levels, or with a time limit.
+    Leveled,
+    Timed,
     ReplayOffered,
     Replaying,
     Menu,
+    /// The result of a game.
+    Over,
     /// The dialog of debug mode.
     Debug,
 }
@@ -242,9 +262,12 @@ impl Shown {
             && match self.when {
                 When::Title => game.is_at_title(),
                 When::InGame => !game.is_at_title(),
+                When::Leveled => !game.is_at_title() && game.level().is_some(),
+                When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
                 When::ReplayOffered => game.replay_offered(),
                 When::Replaying => game.is_replaying(),
                 When::Menu => game.is_paused(),
+                When::Over => game.is_over(),
                 When::Debug => game.is_debugging(),
             }
     }
@@ -264,12 +287,22 @@ struct ScoreText {
 #[derive(Component)]
 struct LevelText;
 
+#[derive(Component)]
+struct ClockText;
+
 pub fn plugin(app: &mut App) {
     app.add_plugins((debug::plugin, panel::plugin, title::plugin, widgets::plugin))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (show_and_hide, show_hint_charge, update_score).in_set(Frame::Draw),
+            (
+                show_and_hide,
+                show_hint_charge,
+                update_score,
+                update_level,
+                update_clock,
+            )
+                .in_set(Frame::Draw),
         );
 }
 
@@ -279,10 +312,11 @@ fn setup(mut commands: Commands) {
         spawn_status(&mut commands, on, &places);
         spawn_replay_controls(&mut commands, on, &places);
         spawn_menu(&mut commands, on, &places);
+        spawn_result(&mut commands, on, &places);
     }
 }
 
-/// The title, the score, the level, and the buttons that are always there.
+/// The title, the score, the level or the clock, and the buttons that are always there.
 fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::InGame.on(on);
     let scale = places.scale;
@@ -292,9 +326,11 @@ fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         Anchor::CENTER_LEFT,
         at(places.title, z::HUD),
     ));
-    for (title, left, width) in [
-        ("SCORE", places.score, places.score_width),
-        ("LEVEL", places.level, places.level_width),
+    let (leveled, timed) = (When::Leveled.on(on), When::Timed.on(on));
+    for (shown, title, left, width) in [
+        (shown, "SCORE", places.score, places.score_width),
+        (leveled, "LEVEL", places.level, places.level_width),
+        (timed, "TIME", places.level, places.level_width),
     ] {
         spawn_heading(commands, shown, title, left, width, scale, z::HUD);
     }
@@ -307,9 +343,16 @@ fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         at(places.score + below, z::HUD),
     ));
     commands.spawn((
-        shown,
+        leveled,
         LevelText,
         text("1", 60.0 * scale, 0.02, INK),
+        Anchor::CENTER_LEFT,
+        at(places.level + below, z::HUD),
+    ));
+    commands.spawn((
+        timed,
+        ClockText,
+        text("", 60.0 * scale, 0.02, INK),
         Anchor::CENTER_LEFT,
         at(places.level + below, z::HUD),
     ));
@@ -401,6 +444,28 @@ fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
     spawn_dialog(commands, shown, "PAUSED", &MENU, &places.menu(), z);
 }
 
+/// The buttons below the result of a game.
+const RESULT: [(&str, &str, Action); 2] = [
+    ("PLAY AGAIN", "Enter", Action::NewGame),
+    ("MAIN MENU", "Esc", Action::MainMenu),
+];
+
+/// What is on the panel with the result of a game.
+fn spawn_result(commands: &mut Commands, on: Orientation, places: &Places) {
+    let shown = When::Over.on(on);
+    spawn_dimmer(commands, shown, places);
+    let z = z::DIALOG + 2.0;
+    let dialog = places.result();
+    spawn_dialog(commands, shown, "FINAL SCORE", &RESULT, &dialog, z);
+    commands.spawn((
+        shown,
+        ScoreText { shown: 0.0 },
+        text("0", 60.0 * places.scale, 0.02, INK),
+        Anchor::CENTER_LEFT,
+        at(dialog.heading + Vec2::Y * NUMBER_BELOW * places.scale, z),
+    ));
+}
+
 /// What is on the panel of a dialog.
 fn spawn_dialog(
     commands: &mut Commands,
@@ -444,8 +509,7 @@ fn show_and_hide(
 fn update_score(
     game: Res<Game>,
     time: Res<Time>,
-    mut scores: Query<(&mut Text2d, &mut ScoreText), Without<LevelText>>,
-    mut levels: Query<&mut Text2d, With<LevelText>>,
+    mut scores: Query<(&mut Text2d, &mut ScoreText)>,
 ) {
     let target = game.score() as f32;
     for (mut text, mut score) in &mut scores {
@@ -458,8 +522,26 @@ fn update_score(
         };
         set_text(&mut text, with_commas(score.shown as u32));
     }
-    for mut level in &mut levels {
-        set_text(&mut level, level_for(game.score()).to_string());
+}
+
+fn update_level(game: Res<Game>, mut levels: Query<&mut Text2d, With<LevelText>>) {
+    let Some(level) = game.level() else { return };
+    for mut text in &mut levels {
+        set_text(&mut text, level.to_string());
+    }
+}
+
+fn update_clock(
+    game: Res<Game>,
+    mut clocks: Query<(&mut Text2d, &mut TextColor), With<ClockText>>,
+) {
+    let Some(left) = game.seconds_left() else {
+        return;
+    };
+    let ink = if left <= HURRY { ALERT } else { INK };
+    for (mut text, mut color) in &mut clocks {
+        set_text(&mut text, format!("{}:{:02}", left / 60, left % 60));
+        color.set_if_neq(TextColor(ink));
     }
 }
 

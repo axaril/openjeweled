@@ -81,6 +81,7 @@ fn setup(
         commands.spawn((When::Title.on(on), panel(title, blobs, 0.78, z::PANEL)));
         for (when, dialog) in [
             (When::Menu, places.menu().area),
+            (When::Over, places.result().area),
             (
                 When::Debug,
                 Rect::from_center_size(places.middle, debug::size()),

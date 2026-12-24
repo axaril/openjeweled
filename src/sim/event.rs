@@ -137,4 +137,8 @@ pub enum Event {
     },
     /// There were no moves left, so the board was recoloured.
     Shuffled,
+    /// No more moves can be made, but what they have set off goes on.
+    TimeUp,
+    /// The time was up, and now everything has come to rest.
+    GameOver,
 }

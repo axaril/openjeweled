@@ -4,7 +4,7 @@
 //! for each recent second and a log of inputs, and a [`Replay`] re-runs the simulation
 //! from a snapshot taken shortly before the move.
 
-use crate::sim::{Event, MoveId, Setup, Sim, Swap, TICK_HZ};
+use crate::sim::{Event, MoveId, Setup, Sim, Swap, TICK_HZ, Variant};
 use std::collections::VecDeque;
 
 /// Points a single move, including its cascades, must score to earn a replay.
@@ -38,8 +38,8 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(seed: u64) -> Self {
-        let sim = Sim::new(seed);
+    pub fn new(seed: u64, variant: Variant) -> Self {
+        let sim = Sim::new(seed, variant);
         Self {
             snapshots: VecDeque::from([sim.clone()]),
             sim,
@@ -171,8 +171,13 @@ mod tests {
     use crate::sim::SpecialKind;
 
     /// Play available moves at an interval, handing each finished move to `check`.
-    fn play(seed: u64, ticks: u32, every: u32, mut check: impl FnMut(&Session, MoveId, u32)) {
-        let mut session = Session::new(seed);
+    fn play(
+        (seed, variant): (u64, Variant),
+        ticks: u32,
+        every: u32,
+        mut check: impl FnMut(&Session, MoveId, u32),
+    ) {
+        let mut session = Session::new(seed, variant);
         for tick in 0..ticks {
             if tick % every == 0 {
                 let moves = session.sim().available_moves();
@@ -191,9 +196,11 @@ mod tests {
     #[test]
     fn replays_reproduce_the_game_exactly() {
         let mut checked = 0;
-        for seed in 0..5 {
+        let classic = (0..5).map(|seed| (seed, Variant::Classic));
+        let blitz = (0..5).map(|seed| (seed, Variant::Blitz));
+        for game in classic.chain(blitz) {
             // Fast enough that moves overlap.
-            play(seed, 40_000, 40, |session, move_id, _| {
+            play(game, 40_000, 40, |session, move_id, _| {
                 let mut replay = session.replay_of(move_id);
                 while replay.sim().tick < session.sim().tick {
                     replay.step();
@@ -219,7 +226,7 @@ mod tests {
             Setup::Waiting(4),
             Setup::Waiting(5),
         ] {
-            let mut session = Session::new(3);
+            let mut session = Session::new(3, Variant::Classic);
             while !session.sim().is_settled() {
                 session.step();
             }
@@ -244,7 +251,9 @@ mod tests {
     fn tuning() {
         let mut points: Vec<u32> = Vec::new();
         for seed in 0..10 {
-            play(seed, 60_000, 180, |_, _, p| points.push(p));
+            play((seed, Variant::Classic), 60_000, 180, |_, _, p| {
+                points.push(p)
+            });
         }
         for threshold in [200, 300, 400, 500, 600, 800, 1000] {
             let n = points.iter().filter(|&&p| p >= threshold).count();

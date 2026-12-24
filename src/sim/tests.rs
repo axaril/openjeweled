@@ -5,7 +5,7 @@ use super::{
 
 /// Build a settled board from rows of colour digits.
 fn board(rows: [&str; SIZE]) -> Sim {
-    let mut sim = Sim::new(1);
+    let mut sim = Sim::new(1, Variant::Classic);
     for p in positions() {
         let color = rows[p.row].as_bytes()[p.col] - b'0';
         let gem = sim.gem_mut(p).unwrap();
@@ -51,7 +51,7 @@ fn swap(a: (usize, usize), b: (usize, usize)) -> Swap {
 #[test]
 fn new_boards_settle_without_matching() {
     for seed in 0..50 {
-        let mut sim = Sim::new(seed);
+        let mut sim = Sim::new(seed, Variant::Classic);
         let events = settle(&mut sim);
         assert!(!events.is_empty() && events.iter().all(|e| *e == Event::Landed));
         assert_eq!(sim.score, 0);
@@ -612,7 +612,7 @@ fn a_hypercube_sets_off_the_special_gems_it_hits() {
 #[test]
 fn prepared_setups_take_one_swap_to_use() {
     for seed in 0..30 {
-        let mut sim = Sim::new(seed);
+        let mut sim = Sim::new(seed, Variant::Classic);
         assert_eq!(sim.prepare(Setup::Line(4)), None, "still falling");
         settle(&mut sim);
         let setups = [
@@ -660,7 +660,7 @@ fn matches_of_every_length_can_be_prepared() {
         lines.chain(Setup::MULTIS.map(Setup::Multi))
     };
     for (seed, setup) in (0..20).flat_map(|seed| setups().map(move |setup| (seed, setup))) {
-        let mut sim = Sim::new(seed);
+        let mut sim = Sim::new(seed, Variant::Classic);
         settle(&mut sim);
         let swap = sim.prepare(setup).unwrap();
         // Even if part of it matches already, it stays until the swap.
@@ -692,7 +692,7 @@ fn matches_of_every_length_can_be_prepared() {
 #[test]
 fn a_long_match_is_not_spoilt_by_what_is_prepared_after_it() {
     for seed in 0..20 {
-        let mut sim = Sim::new(seed);
+        let mut sim = Sim::new(seed, Variant::Classic);
         settle(&mut sim);
         let swap = sim.prepare(Setup::Line(8)).unwrap();
         sim.prepare(Setup::Special(SpecialKind::Flame)).unwrap();
@@ -786,7 +786,7 @@ fn a_match_of_four_waits_for_a_fifth_and_becomes_a_hypercube() {
 #[test]
 fn the_waiting_setup_makes_a_match_wait() {
     for (seed, length) in (0..100).flat_map(|seed| Setup::WAITS.map(move |n| (seed, n))) {
-        let mut sim = Sim::new(seed);
+        let mut sim = Sim::new(seed, Variant::Classic);
         settle(&mut sim);
         let swap = sim.prepare(Setup::Waiting(length)).unwrap();
         assert!(sim.swap(swap));
@@ -928,7 +928,7 @@ fn levels() {
 fn frantic_play_keeps_the_board_intact() {
     let (mut exploded, mut struck, mut cubes) = (0, 0, 0);
     for seed in 0..10 {
-        let mut sim = Sim::new(seed);
+        let mut sim = Sim::new(seed, Variant::Classic);
         let mut rng = Rng::new(seed);
         let (mut started, mut finished, mut mid_fall) = (0, 0, 0);
         let mut points = 0;
@@ -976,4 +976,63 @@ fn frantic_play_keeps_the_board_intact() {
         assert_eq!(points, sim.score, "every point belongs to a move");
     }
     assert!(exploded > 100 && struck > 10 && cubes > 0);
+}
+
+/// Play a game of blitz, making a move whenever there is one, and return all that happened.
+fn play_blitz(sim: &mut Sim) -> Vec<Event> {
+    let mut events = Vec::new();
+    while !events.contains(&Event::GameOver) {
+        assert!(sim.tick < 20_000, "never over");
+        if let Some(swap) = sim.suggest_move() {
+            assert!(sim.swap(swap));
+        }
+        events.extend(sim.step());
+    }
+    events
+}
+
+#[test]
+fn blitz_lasts_a_minute_once_the_gems_have_dropped() {
+    let mut sim = Sim::new(3, Variant::Blitz);
+    while !sim.is_settled() {
+        assert_eq!(sim.time_left(), Some(blitz::BLITZ_TIME));
+        sim.step();
+    }
+    let start = sim.tick;
+    while !sim.step().contains(&Event::TimeUp) {}
+    assert_eq!(sim.tick - start, 60 * 120);
+    assert!(!sim.accepts_moves() && sim.available_moves().is_empty());
+}
+
+#[test]
+fn blitz_counts_what_the_last_moves_set_off() {
+    let mut scored_late = false;
+    for seed in 0..20 {
+        let mut sim = Sim::new(seed, Variant::Blitz);
+        let events = play_blitz(&mut sim);
+        let time_up = events.iter().position(|e| *e == Event::TimeUp).unwrap();
+        let points = |events: &[Event]| -> u32 {
+            let finished = events.iter().filter_map(|e| match e {
+                Event::MoveFinished { points, .. } => Some(*points),
+                _ => None,
+            });
+            finished.sum()
+        };
+        assert_eq!(points(&events), sim.score, "every move is finished");
+        assert!(!events[time_up..].contains(&Event::Shuffled));
+        scored_late |= points(&events[time_up..]) > 0;
+        // It is over only once.
+        assert!((0..1_000).all(|_| sim.step().is_empty()));
+    }
+    assert!(scored_late);
+}
+
+#[test]
+fn classic_has_no_time_limit() {
+    let mut sim = Sim::new(3, Variant::Classic);
+    for _ in 0..2 * blitz::BLITZ_TIME {
+        let events = sim.step();
+        assert!(!events.contains(&Event::TimeUp) && !events.contains(&Event::GameOver));
+    }
+    assert!(sim.time_left().is_none() && sim.accepts_moves());
 }

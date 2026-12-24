@@ -22,6 +22,8 @@ pub const MUTED: Color = Color::srgb(0.659, 0.635, 0.620);
 /// The lines between rows.
 const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
 pub const ACCENT: Color = Color::srgb(0.0, 0.66, 0.71);
+/// For what is urgent.
+pub const ALERT: Color = Color::srgb(1.0, 0.42, 0.32);
 
 pub const LINE: f32 = 2.0;
 /// How far the light of an inverted row sticks out on both sides of its text.

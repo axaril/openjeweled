@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn` or `title` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title` or `blitz` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -14,7 +14,7 @@ use crate::{
     input::{Pointer, read_pointer},
     layout::{Orientation, pos_center},
     replay::AWESOME_POINTS,
-    sim::{Event, Gem, Pos, Setup, Sim, SpecialKind, Swap},
+    sim::{Event, Gem, Pos, Setup, Sim, SpecialKind, Swap, Variant},
     sound::Muted,
     ui::Places,
 };
@@ -44,6 +44,8 @@ const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
 const CLASSIC: Spot = |places| places.title_menu().buttons.middle(0);
+const BLITZ: Spot = |places| places.title_menu().buttons.middle(1);
+const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
 fn debug_button(places: &Places, setup: Setup) -> Vec2 {
@@ -66,7 +68,9 @@ enum Step {
     Resize(f32, f32),
     /// Fail unless the interface is arranged like this.
     CheckOrientation(Orientation),
-    /// Start another game, from this seed.
+    /// Have time pass so many times as fast, for the game and for the waits here.
+    Speed(f32),
+    /// Start a classic game, from this seed.
     NewGame(u64),
     /// Pick up a special gem, or put it down.
     ClickSpecial,
@@ -79,6 +83,8 @@ enum Step {
     DragSwap,
     /// Keep swapping until a replay is offered.
     PlayUntilReplay,
+    /// Keep swapping until the clock is at 0.
+    PlayUntilTimeUp,
     /// Keep swapping until there is a swap that causes such an event, and make it.
     PlayFor(fn(&Event) -> bool),
     /// Fail unless this holds.
@@ -165,6 +171,7 @@ pub fn plugin(app: &mut App) {
         ("cube", cube()),
         ("turn", turn()),
         ("title", title()),
+        ("blitz", blitz()),
     ]
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
@@ -187,7 +194,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(broken.clone())
         .add_systems(Render, count_broken.in_set(RenderSystems::Cleanup));
     app.insert_resource(broken)
-        .insert_resource(Game::new(7))
+        .insert_resource(Game::new(7, Variant::Classic))
         // Sounds still play, but nobody has to hear them.
         .insert_resource(Muted(true))
         .insert_resource(Demo {
@@ -630,6 +637,59 @@ fn title() -> Vec<Step> {
     ]
 }
 
+/// A whole game of blitz, most of it sped up.
+fn blitz() -> Vec<Step> {
+    use Step::*;
+    vec![
+        Do(Action::MainMenu),
+        Wait(0.5),
+        Press(BLITZ),
+        Wait(2.5),
+        Check("a game of blitz has started", |g| {
+            g.is_playing() && g.variant() == Variant::Blitz && g.level().is_none()
+        }),
+        DragSwap,
+        Wait(2.0),
+        Check("the clock runs", |g| {
+            g.seconds_left()
+                .is_some_and(|left| (50..60).contains(&left))
+        }),
+        Shot("20-blitz"),
+        Press(MENU),
+        Wait(3.0),
+        Check("the clock stops in the menu", |g| {
+            g.is_paused() && g.seconds_left().is_some_and(|left| left >= 50)
+        }),
+        Press(RESUME),
+        Speed(8.0),
+        Wait(47.0),
+        Speed(1.0),
+        Wait(0.3),
+        Shot("20b-blitz-hurry"),
+        Check("the last seconds have come", |g| {
+            g.is_playing()
+                && g.seconds_left()
+                    .is_some_and(|left| (1..=10).contains(&left))
+        }),
+        PlayUntilTimeUp,
+        Wait(0.4),
+        Shot("20c-blitz-time-up"),
+        Wait(8.0),
+        Check("the result is shown", |g| g.is_over() && g.score() > 0),
+        Shot("20d-blitz-result"),
+        Resize(450.0, 900.0),
+        Wait(0.5),
+        Shot("20e-blitz-result-portrait"),
+        Press(PLAY_AGAIN),
+        Wait(2.0),
+        Check("another game of blitz has started", |g| {
+            g.is_playing() && g.variant() == Variant::Blitz && g.score() == 0
+        }),
+        Shot("20f-blitz-portrait"),
+        Wait(0.3),
+    ]
+}
+
 fn has_cube(game: &Game) -> bool {
     game.visible_sim().gems().any(|(_, gem)| gem.is_hypercube())
 }
@@ -657,6 +717,7 @@ fn run(
     mut pointer: ResMut<Pointer>,
     game: Res<Game>,
     time: Res<Time>,
+    mut clock: ResMut<Time<Virtual>>,
     broken: Res<BrokenPipelines>,
     orientation: Res<Orientation>,
     mut window: Single<&mut Window>,
@@ -682,6 +743,7 @@ fn run(
     };
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
+        Step::Speed(speed) => clock.set_relative_speed(speed),
         Step::Click(p) => demo.click(p),
         Step::Press(spot) => demo.click(spot(&places)),
         Step::PointAt(spot) => demo.rest = Some(spot(&places)),
@@ -691,7 +753,7 @@ fn run(
             let what = format!("the interface is in {expected:?}");
             report(&what, *orientation == expected, demo, &mut exit);
         }
-        Step::NewGame(seed) => commands.insert_resource(Game::new(seed)),
+        Step::NewGame(seed) => commands.insert_resource(Game::new(seed, Variant::Classic)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
                 demo.click(pos_center(p));
@@ -719,6 +781,11 @@ fn run(
             if game.replay_offered() {
                 info!("demo: a move scored at least {AWESOME_POINTS}");
             } else {
+                demo.play_on(sim, step);
+            }
+        }
+        Step::PlayUntilTimeUp => {
+            if game.seconds_left() != Some(0) {
                 demo.play_on(sim, step);
             }
         }

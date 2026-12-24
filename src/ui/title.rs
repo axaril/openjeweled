@@ -9,14 +9,15 @@ use crate::{
     game::{Action, Game},
     gem::{self, GemMaterial},
     layout::{CELL, Orientation, at, z},
-    sim::COLORS,
+    sim::{COLORS, Variant},
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use std::f32::consts::TAU;
 
 /// A new way to play gets a row here.
 const ROWS: &[(&str, &str, Action)] = &[
-    ("CLASSIC", "Enter", Action::NewGame),
+    ("CLASSIC", "Enter", Action::Play(Variant::Classic)),
+    ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
     // A web page has nothing to quit to.
     #[cfg(not(target_arch = "wasm32"))]
     ("QUIT", "", Action::Quit),

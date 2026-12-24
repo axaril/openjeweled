@@ -10,7 +10,7 @@ use crate::{
     Frame,
     effects::COMPLIMENTS,
     game::{Action, Game, SimEvent},
-    sim::{Event, MoveId, Pos, SpecialKind, level_for},
+    sim::{Event, MoveId, Pos, SpecialKind},
 };
 use bevy::{audio::AudioSource, prelude::*, tasks::ComputeTaskPool};
 
@@ -20,6 +20,8 @@ const MAX_VOICES: usize = 16;
 const MIN_GAP: f32 = 0.05;
 /// How far sounds that repeat a lot vary in speed, and so in pitch.
 const VARIATION: f32 = 0.05;
+/// The last seconds of a game against the clock can be heard.
+const COUNTDOWN: u32 = 5;
 
 /// How many match sounds there are. Each is higher than the one before.
 const MATCHES: u32 = 6;
@@ -106,7 +108,8 @@ struct Seen {
     next_move: MoveId,
     selected: Option<Pos>,
     hint: bool,
-    level: u32,
+    level: Option<u32>,
+    seconds_left: Option<u32>,
 }
 
 impl Seen {
@@ -116,7 +119,8 @@ impl Seen {
             next_move: game.visible_sim().next_move_id(),
             selected: game.selected,
             hint: game.hint.is_some(),
-            level: level_for(game.score()),
+            level: game.level(),
+            seconds_left: game.seconds_left(),
         }
     }
 }
@@ -236,8 +240,16 @@ fn changes(before: Seen, now: Seen) -> Vec<Sound> {
     if now.hint && !before.hint {
         sounds.push(Sound::Hint);
     }
-    if now.level > before.level {
+    if let (Some(level), Some(old)) = (now.level, before.level)
+        && level > old
+    {
         sounds.push(Sound::LevelUp);
+    }
+    if let (Some(left), Some(old)) = (now.seconds_left, before.seconds_left)
+        && left < old
+        && (1..=COUNTDOWN).contains(&left)
+    {
+        sounds.push(Sound::Button);
     }
     sounds
 }
@@ -274,6 +286,8 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::SwapRejected => sounds.push(Sound::Reject),
             Event::MoveFinished { points, .. } => sounds.extend(praise(*points)),
             Event::Shuffled => sounds.push(Sound::Shuffle),
+            Event::TimeUp => sounds.push(Sound::LevelUp),
+            Event::GameOver => {}
         }
     }
     sounds.extend(deepest.map(match_sound));
@@ -314,9 +328,9 @@ fn is_click(action: Action, game: &Game) -> bool {
     match action {
         Action::Replay => game.is_replaying(),
         Action::SkipReplay | Action::OpenMenu | Action::Resume => true,
-        Action::NewGame | Action::MainMenu | Action::Queue(_) => true,
+        Action::Play(_) | Action::NewGame | Action::MainMenu | Action::Queue(_) => true,
         // Not if they were ignored.
-        Action::ToggleDebug => !game.is_at_title(),
+        Action::ToggleDebug => game.is_debugging() || game.is_playing(),
         Action::Prepare(_) => game.is_playing(),
         Action::Hint | Action::Quit => false,
     }
