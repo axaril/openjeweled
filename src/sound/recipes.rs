@@ -26,6 +26,7 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
     match sound {
         Sound::Jolt => arc(true, loudness),
         Sound::Arc => arc(false, loudness),
+        Sound::MakeFlame => make_flame(loudness),
         _ => vec![samples(sound, loudness)],
     }
 }
@@ -160,21 +161,11 @@ fn arc(is_heavy: bool, loudness: f32) -> Vec<Vec<f32>> {
             (0.18, 1300.0),
         ],
     ];
-    let mut sides = [1, 2].map(Track::seeded);
-    for t in &mut sides {
-        for (pitch, sharpness, light, levels) in HISS {
-            let more = if is_heavy { 0.0 } else { light };
-            let levels = levels.map(|level| level + more);
-            let curve: Vec<_> = TIMES.into_iter().zip(levels).collect();
-            t.sizzle(pitch, sharpness, &curve);
-        }
-    }
-    // As much in common as makes it wide without a hole in the middle.
-    let [mut left, mut right] = sides;
-    let dry = left.clone();
-    left.bleed(&right, 0.22);
-    right.bleed(&dry, 0.22);
-    [left, right]
+    let bands = HISS.map(|(pitch, sharpness, light, levels)| {
+        let more = if is_heavy { 0.0 } else { light };
+        (pitch, sharpness, levels.map(|level| level + more))
+    });
+    wide(0.22, |t| hiss(t, TIMES, &bands))
         .map(|mut t| {
             t.throb(142.0, (0.35, 0.9));
             for curve in DIVES {
@@ -189,6 +180,320 @@ fn arc(is_heavy: bool, loudness: f32) -> Vec<Vec<f32>> {
             t.finish(loudness)
         })
         .into()
+}
+
+/// Noise around a pitch: the pitch, its sharpness, and how loud it is at a number of times, in decibels.
+type Band<const N: usize> = (f32, f32, [f32; N]);
+
+/// When a tone starts, how long it lasts, its pitch and how loud it is.
+type Tone = (f32, f32, f32, f32);
+
+/// Noise that changes its colour over time. All bands share the same `times`.
+fn hiss<const N: usize>(t: &mut Track, times: [f32; N], bands: &[Band<N>]) {
+    for &(pitch, sharpness, levels) in bands {
+        let curve: Vec<_> = times.into_iter().zip(levels).collect();
+        t.sizzle(pitch, sharpness, &curve);
+    }
+}
+
+/// Two sides whose noise differs, but which are heard in each other by `common`. That makes them wide
+/// without a hole in the middle.
+fn wide(common: f32, lay: impl Fn(&mut Track)) -> [Track; 2] {
+    let [mut left, mut right] = [1, 2].map(|seed| {
+        let mut t = Track::seeded(seed);
+        lay(&mut t);
+        t
+    });
+    let dry = left.clone();
+    left.bleed(&right, common);
+    right.bleed(&dry, common);
+    [left, right]
+}
+
+/// The making of a flame gem: fire that flares up at once and roars in uneven gusts, while the hot
+/// metal under it sings, one note after another. In stereo.
+fn make_flame(loudness: f32) -> Vec<Vec<f32>> {
+    const TIMES: [f32; 15] = [
+        0.0, 0.01, 0.03, 0.06, 0.1, 0.17, 0.25, 0.4, 0.5, 0.7, 0.9, 1.2, 1.6, 2.1, 2.7,
+    ];
+    const FIRE: [Band<15>; 10] = [
+        (
+            65.0,
+            1.2,
+            [
+                -31.0, -32.0, -20.0, -20.0, -21.0, -21.0, -22.0, -20.0, -21.0, -24.0, -30.0, -42.0,
+                -54.0, -64.0, -75.0,
+            ],
+        ),
+        (
+            150.0,
+            1.4,
+            [
+                -21.0, -20.0, -26.0, -21.0, -19.0, -16.0, -18.0, -18.0, -22.0, -23.0, -34.0, -44.0,
+                -47.0, -56.0, -75.0,
+            ],
+        ),
+        (
+            320.0,
+            1.5,
+            [
+                -20.0, -10.0, -11.0, -8.0, -12.0, -12.0, -12.0, -16.0, -16.0, -18.0, -24.0, -30.0,
+                -37.0, -46.0, -70.0,
+            ],
+        ),
+        (
+            640.0,
+            1.5,
+            [
+                -24.0, -17.0, -17.0, -13.0, -15.0, -19.0, -11.0, -12.0, -16.0, -23.0, -25.0, -33.0,
+                -41.0, -51.0, -70.0,
+            ],
+        ),
+        (
+            1270.0,
+            1.5,
+            [
+                -25.0, -12.0, -11.0, -17.0, -24.0, -18.0, -21.0, -25.0, -25.0, -29.0, -33.0, -36.0,
+                -39.0, -48.0, -70.0,
+            ],
+        ),
+        (
+            2500.0,
+            1.5,
+            [
+                -28.0, -7.0, -19.0, -12.0, -13.0, -13.0, -13.0, -16.0, -16.0, -17.0, -22.0, -25.0,
+                -33.0, -43.0, -70.0,
+            ],
+        ),
+        (
+            4600.0,
+            1.8,
+            [
+                -18.0, -8.0, -7.0, -9.0, -6.0, -6.0, -6.0, -7.0, -8.0, -8.0, -17.0, -24.0, -29.0,
+                -39.0, -70.0,
+            ],
+        ),
+        (
+            7350.0,
+            2.2,
+            [
+                -32.0, -11.0, -5.0, -9.0, -7.0, -6.0, -7.0, -8.0, -7.0, -9.0, -18.0, -22.0, -32.0,
+                -43.0, -70.0,
+            ],
+        ),
+        (
+            10800.0,
+            2.4,
+            [
+                -34.0, -14.0, -7.0, -8.0, -12.0, -10.0, -12.0, -11.0, -11.0, -10.0, -19.0, -25.0,
+                -36.0, -48.0, -75.0,
+            ],
+        ),
+        (
+            16200.0,
+            2.2,
+            [
+                -40.0, -21.0, -17.0, -18.0, -20.0, -18.0, -18.0, -19.0, -21.0, -26.0, -28.0, -31.0,
+                -42.0, -58.0, -80.0,
+            ],
+        ),
+    ];
+    // The gusts.
+    const THUMPS: [Tone; 20] = [
+        (0.000, 0.20, 86.0, 0.40),
+        (0.000, 0.20, 205.0, 0.14),
+        (0.010, 0.08, 32.0, 0.30),
+        (0.020, 0.08, 180.0, 0.23),
+        (0.025, 0.20, 58.0, 0.25),
+        (0.032, 0.13, 96.0, 0.19),
+        (0.050, 0.08, 130.0, 0.34),
+        (0.097, 0.13, 28.0, 0.21),
+        (0.130, 0.05, 175.0, 0.39),
+        (0.140, 0.08, 110.0, 0.45),
+        (0.160, 0.32, 92.0, 0.21),
+        (0.160, 0.32, 120.0, 0.16),
+        (0.186, 0.05, 62.0, 0.91),
+        (0.220, 0.08, 40.0, 0.77),
+        (0.220, 0.08, 76.0, 0.34),
+        (0.316, 0.05, 48.0, 0.47),
+        (0.320, 0.32, 48.0, 0.15),
+        (0.322, 0.20, 28.0, 0.40),
+        (0.415, 0.05, 74.0, 0.33),
+        (0.495, 0.20, 56.0, 0.15),
+    ];
+    const RINGS: [Tone; 34] = [
+        (0.01, 0.12, 9298.0, 0.447),
+        (0.06, 0.10, 6869.0, 0.316),
+        (0.05, 0.18, 7555.0, 0.200),
+        (0.19, 0.10, 2640.0, 0.141),
+        (0.21, 0.10, 1165.0, 0.063),
+        (0.25, 0.44, 3668.0, 0.224),
+        (0.34, 0.14, 5467.0, 0.355),
+        (0.35, 0.12, 2494.0, 0.112),
+        (0.42, 0.15, 526.0, 0.282),
+        (0.43, 0.12, 2640.0, 0.178),
+        (0.44, 0.25, 2894.0, 0.089),
+        (0.45, 0.20, 1565.0, 0.045),
+        (0.52, 0.12, 3229.0, 0.112),
+        (0.52, 0.12, 2309.0, 0.112),
+        (0.52, 0.16, 1043.0, 0.063),
+        (0.53, 0.12, 977.0, 0.056),
+        (0.64, 0.20, 328.0, 0.251),
+        (0.65, 0.16, 2641.0, 0.224),
+        (0.76, 0.14, 2309.0, 0.141),
+        (0.78, 0.16, 1045.0, 0.063),
+        (0.79, 0.14, 396.0, 0.126),
+        (0.80, 0.14, 4187.0, 0.126),
+        (0.84, 0.26, 330.0, 0.112),
+        (0.86, 0.14, 658.0, 0.089),
+        (0.90, 0.10, 3665.0, 0.071),
+        (0.91, 0.14, 2641.0, 0.100),
+        (0.92, 0.40, 525.0, 0.056),
+        (1.00, 0.18, 1045.0, 0.071),
+        (1.02, 0.14, 2309.0, 0.063),
+        (1.02, 0.15, 4186.0, 0.063),
+        (1.10, 0.70, 329.0, 0.025),
+        (1.16, 0.15, 2641.0, 0.100),
+        (1.27, 0.14, 2309.0, 0.071),
+        (1.30, 0.13, 4187.0, 0.063),
+    ];
+    wide(0.3, |t| hiss(t, TIMES, &FIRE))
+        .map(|mut t| {
+            for (at, life, pitch, level) in THUMPS.into_iter().chain(RINGS) {
+                // Not quite the same on either side.
+                let level = level * (0.7 + 0.6 * t.random());
+                t.glide(at, life, (pitch, pitch), level, swell);
+            }
+            t.finish(loudness)
+        })
+        .into()
+}
+
+/// A flame gem going off: a boom that takes a moment to open up, tumbles on in the deep, and loses
+/// its brightness long before its rumble.
+fn blast(t: &mut Track) {
+    const TIMES: [f32; 15] = [
+        0.0, 0.01, 0.03, 0.06, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 0.9, 1.2, 1.5, 1.9,
+    ];
+    const ROAR: [Band<15>; 10] = [
+        (
+            65.0,
+            1.2,
+            [
+                -22.0, -19.0, -18.0, -19.0, -16.0, -15.0, -19.0, -20.0, -18.0, -19.0, -14.0, -17.0,
+                -21.0, -30.0, -60.0,
+            ],
+        ),
+        (
+            150.0,
+            1.4,
+            [
+                -34.0, -28.0, -22.0, -15.0, -17.0, -15.0, -17.0, -15.0, -15.0, -23.0, -22.0, -28.0,
+                -36.0, -46.0, -75.0,
+            ],
+        ),
+        (
+            320.0,
+            1.5,
+            [
+                -24.0, -22.0, -11.0, -14.0, -9.0, -9.0, -11.0, -14.0, -18.0, -22.0, -32.0, -41.0,
+                -51.0, -62.0, -75.0,
+            ],
+        ),
+        (
+            640.0,
+            1.5,
+            [
+                -34.0, -19.0, -17.0, -11.0, -9.0, -13.0, -14.0, -18.0, -22.0, -27.0, -29.0, -37.0,
+                -44.0, -53.0, -75.0,
+            ],
+        ),
+        (
+            1270.0,
+            1.5,
+            [
+                -36.0, -24.0, -19.0, -16.0, -14.0, -14.0, -14.0, -17.0, -21.0, -26.0, -32.0, -37.0,
+                -44.0, -54.0, -75.0,
+            ],
+        ),
+        (
+            2500.0,
+            1.5,
+            [
+                -28.0, -18.0, -15.0, -13.0, -10.0, -10.0, -11.0, -12.0, -15.0, -17.0, -27.0, -37.0,
+                -45.0, -52.0, -75.0,
+            ],
+        ),
+        (
+            4600.0,
+            1.8,
+            [
+                -29.0, -17.0, -15.0, -13.0, -13.0, -12.0, -12.0, -15.0, -18.0, -20.0, -27.0, -33.0,
+                -43.0, -50.0, -75.0,
+            ],
+        ),
+        (
+            7350.0,
+            2.2,
+            [
+                -29.0, -20.0, -15.0, -15.0, -15.0, -12.0, -14.0, -17.0, -19.0, -23.0, -29.0, -33.0,
+                -40.0, -47.0, -72.0,
+            ],
+        ),
+        (
+            10800.0,
+            2.4,
+            [
+                -36.0, -20.0, -17.0, -18.0, -19.0, -17.0, -18.0, -19.0, -22.0, -25.0, -30.0, -33.0,
+                -38.0, -43.0, -70.0,
+            ],
+        ),
+        (
+            16200.0,
+            2.2,
+            [
+                -36.0, -21.0, -17.0, -18.0, -19.0, -18.0, -19.0, -22.0, -22.0, -25.0, -31.0, -35.0,
+                -39.0, -44.0, -70.0,
+            ],
+        ),
+    ];
+    // The boom, and how it tumbles.
+    const THUMPS: [Tone; 20] = [
+        (0.000, 0.08, 125.0, 0.35),
+        (0.000, 0.13, 56.0, 0.26),
+        (0.000, 0.32, 32.0, 0.71),
+        (0.006, 0.05, 84.0, 0.71),
+        (0.040, 0.32, 62.0, 0.28),
+        (0.060, 0.08, 82.0, 0.81),
+        (0.065, 0.13, 165.0, 0.28),
+        (0.068, 0.05, 125.0, 0.51),
+        (0.124, 0.20, 48.0, 0.30),
+        (0.124, 0.20, 78.0, 0.38),
+        (0.125, 0.50, 32.0, 0.36),
+        (0.173, 0.05, 105.0, 0.57),
+        (0.210, 0.05, 150.0, 0.46),
+        (0.291, 0.05, 96.0, 0.42),
+        (0.320, 0.08, 76.0, 0.88),
+        (0.359, 0.05, 105.0, 0.49),
+        (0.371, 0.20, 66.0, 0.33),
+        (0.430, 0.08, 82.0, 0.48),
+        (0.470, 0.08, 42.0, 0.58),
+        (0.518, 0.13, 58.0, 0.32),
+    ];
+    // Debris that rings as it flies off.
+    const RINGS: [Tone; 7] = [
+        (0.13, 0.13, 2885.0, 0.200),
+        (0.13, 0.14, 1984.0, 0.112),
+        (0.12, 0.36, 1785.0, 0.126),
+        (0.29, 0.14, 3168.0, 0.158),
+        (0.38, 0.30, 2647.0, 0.126),
+        (0.47, 0.14, 1786.0, 0.056),
+        (0.60, 0.10, 8137.0, 0.020),
+    ];
+    hiss(t, TIMES, &ROAR);
+    for (at, life, pitch, level) in THUMPS.into_iter().chain(RINGS) {
+        t.glide(at, life, (pitch, pitch), level, swell);
+    }
 }
 
 fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
@@ -332,20 +637,6 @@ fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
             t.glide(0.0, 2.3, (38.0, 33.0), 0.4, linger);
             t.rush(0.0, 2.2, (110.0, 95.0), 1.0, 0.25, linger);
         }
-        Sound::MakeFlame => {
-            // Fire that flares up with a rumble and hisses out over hot metal.
-            t.rush(0.0, 2.2, (6300.0, 5200.0), 0.7, 0.72, linger);
-            t.rush(0.0, 2.2, (11000.0, 9500.0), 0.8, 0.35, linger);
-            t.rush(0.0, 2.0, (2800.0, 3000.0), 1.0, 0.13, linger);
-            t.rush(0.0, 1.0, (95.0, 55.0), 0.7, 0.45, fade);
-            t.rush(0.0, 1.0, (330.0, 700.0), 0.6, 0.3, fade);
-            t.crackle(0.0, 1.2, 30, (2500.0, 6500.0), 0.4);
-            for pitch in [
-                329.0, 524.0, 657.0, 1046.0, 2310.0, 2640.0, 3667.0, 4185.0, 5450.0,
-            ] {
-                t.pure(0.1, pitch, 0.55, 0.07);
-            }
-        }
         Sound::MakeLightning => {
             // A rumble that swells, and breaks off into sizzling.
             t.rush(0.0, 0.82, (80.0, 52.0), 0.9, 0.85, swell);
@@ -356,21 +647,7 @@ fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
             t.crackle(0.4, 0.75, 46, (4500.0, 9500.0), 0.35);
             t.glide(0.5, 0.75, (98.0, 98.0), 0.12, fade);
         }
-        Sound::Blast => {
-            t.rush(0.0, 1.75, (62.0, 40.0), 0.7, 0.75, linger);
-            t.glide(0.0, 0.7, (100.0, 40.0), 0.6, fade);
-            for (pitch, level) in [
-                (190.0, 0.28),
-                (420.0, 0.24),
-                (1100.0, 0.26),
-                (3000.0, 0.34),
-                (6500.0, 0.3),
-                (11000.0, 0.22),
-            ] {
-                t.rush(0.0, 1.45, (pitch, pitch * 0.85), 0.8, level, linger);
-            }
-            t.crackle(0.0, 0.7, 50, (500.0, 5000.0), 0.6);
-        }
+        Sound::Blast => blast(&mut t),
         Sound::Zap => {
             // Sizzling high above a hum. The hum is the last to go.
             t.rush(0.0, 2.55, (7800.0, 7000.0), 0.8, 0.8, sustain);
@@ -509,7 +786,7 @@ fn samples(sound: Sound, loudness: f32) -> Vec<f32> {
                 t.ring(1.2 + 0.06 * i as f32, note(12 + i), 0.2, 0.2);
             }
         }
-        Sound::Jolt | Sound::Arc => unreachable!("these are in stereo"),
+        Sound::Jolt | Sound::Arc | Sound::MakeFlame => unreachable!("these are in stereo"),
         Sound::Hint => {
             // A low, soft hum.
             t.glide(0.0, 0.46, (170.0, 169.0), 1.0, hold);

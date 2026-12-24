@@ -333,7 +333,8 @@ mod tests {
             let loudest = samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
             // At 1 it would be cut off.
             assert!((0.05..0.99).contains(&loudest), "{sound:?}: {loudest}");
-            assert!((1_000..150_000).contains(&samples.len()), "{sound:?}");
+            let length = samples.len() / recipes::channels(sound, loudness).len();
+            assert!((1_000..150_000).contains(&length), "{sound:?}");
             // An abrupt end clicks.
             assert!(samples.last().unwrap().abs() < 0.01, "{sound:?}");
         }
