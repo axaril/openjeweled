@@ -1,10 +1,10 @@
 //! What the interface is made of: text, rules, headings, and rows and buttons that can be pressed.
 
-use super::{Grid, Shown};
+use super::{Shown, places::Grid};
 use crate::{
     Frame,
     game::{Action, Game},
-    input::Pointer,
+    input::{Pointer, is_shift_held},
     layout::{Orientation, at, to_design},
 };
 use bevy::{
@@ -77,6 +77,22 @@ pub fn text(content: &str, size: f32, spacing: f32, color: Color) -> impl Bundle
         LetterSpacing::Px(size * spacing),
         TextColor(color),
     )
+}
+
+/// A large number, whose left end is at `place`.
+pub fn number(content: &str, scale: f32, place: Transform) -> impl Bundle {
+    (
+        text(content, 60.0 * scale, 0.02, INK),
+        Anchor::CENTER_LEFT,
+        place,
+    )
+}
+
+/// Avoids laying out text that has not changed.
+pub fn set_text(text: &mut Mut<Text2d>, value: String) {
+    if text.0 != value {
+        text.0 = value;
+    }
 }
 
 /// A horizontal line around `middle`.
@@ -182,7 +198,7 @@ fn press_buttons(
     mut buttons: Query<(&mut Button, &Shown)>,
     mut actions: MessageWriter<Action>,
 ) {
-    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let shift = is_shift_held(&keys);
     for (mut button, shown) in &mut buttons {
         let over = shown.usable(&game, *orientation)
             && pointer.position.is_some_and(|p| button.contains(p));

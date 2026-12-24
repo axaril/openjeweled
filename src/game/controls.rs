@@ -1,0 +1,220 @@
+//! What the player does: keys, buttons and gestures on the board.
+
+use super::{Game, Mode, clock_seed};
+use crate::{
+    Frame,
+    input::{Pointer, is_shift_held},
+    sim::{Setup, SpecialKind, Variant},
+};
+use bevy::prelude::*;
+
+/// What a button or key asks for.
+#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    Hint,
+    Replay,
+    SkipReplay,
+    OpenMenu,
+    Resume,
+    /// Start a game of this kind.
+    Play(Variant),
+    /// Start another game of the same kind.
+    NewGame,
+    /// Give up the game and go back to the main menu.
+    MainMenu,
+    /// Open or close the dialog of debug mode.
+    ToggleDebug,
+    /// Get this ready to try out, and go back to the game.
+    Prepare(Setup),
+    /// The same, but keep the dialog open to add more.
+    Queue(Setup),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Quit,
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_message::<Action>()
+        .add_systems(Update, keyboard.in_set(Frame::Buttons))
+        .add_systems(
+            Update,
+            (handle_actions, board_gestures, direction_keys)
+                .chain()
+                .in_set(Frame::Act),
+        );
+}
+
+const DIGITS: [KeyCode; 10] = [
+    KeyCode::Digit0,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
+/// What a digit prepares in debug mode. The notes in `ui/debug.rs` must match.
+fn setup_for(digit: usize, shift: bool) -> Option<Setup> {
+    if shift {
+        return Setup::MULTIS
+            .contains(&digit)
+            .then_some(Setup::Multi(digit));
+    }
+    Some(match digit {
+        1 => Setup::Special(SpecialKind::Flame),
+        2 => Setup::Special(SpecialKind::Lightning),
+        3 => Setup::Special(SpecialKind::Hypercube),
+        9 => Setup::Waiting(4),
+        0 => Setup::Waiting(5),
+        length => Setup::Line(length),
+    })
+}
+
+fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: MessageWriter<Action>) {
+    if keys.just_pressed(KeyCode::KeyH) {
+        actions.write(Action::Hint);
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        actions.write(Action::Replay);
+    }
+    // Not for players: it is left out of release builds.
+    if cfg!(debug_assertions) && keys.just_pressed(KeyCode::KeyG) {
+        actions.write(Action::ToggleDebug);
+    }
+    // Work without opening the dialog, too.
+    let shift = is_shift_held(&keys);
+    for (digit, key) in DIGITS.into_iter().enumerate() {
+        if cfg!(debug_assertions)
+            && keys.just_pressed(key)
+            && let Some(setup) = setup_for(digit, shift)
+        {
+            actions.write(Action::Prepare(setup));
+        }
+    }
+    if keys.just_pressed(KeyCode::Enter) {
+        actions.write_batch(match game.mode {
+            Mode::Title => Some(Action::Play(Variant::Classic)),
+            Mode::Over => Some(Action::NewGame),
+            _ => None,
+        });
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        let action = match game.mode {
+            // Not a way to quit: it is easily pressed once too often.
+            Mode::Title => None,
+            Mode::Playing => Some(Action::OpenMenu),
+            Mode::Paused => Some(Action::Resume),
+            Mode::Debugging => Some(Action::ToggleDebug),
+            Mode::Replaying(_) => Some(Action::SkipReplay),
+            Mode::Over => Some(Action::MainMenu),
+        };
+        actions.write_batch(action);
+    }
+}
+
+pub(super) fn handle_actions(
+    mut game: ResMut<Game>,
+    mut actions: MessageReader<Action>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    for action in actions.read() {
+        match action {
+            Action::Hint => game.show_hint(),
+            Action::Replay => {
+                if game.is_playing()
+                    && let Some(offer) = game.offer.take()
+                {
+                    game.drop_gestures();
+                    game.mode = Mode::Replaying(Box::new(offer.replay));
+                }
+            }
+            Action::SkipReplay => {
+                if game.is_replaying() {
+                    game.mode = Mode::Playing;
+                }
+            }
+            Action::OpenMenu => {
+                game.drop_gestures();
+                game.mode = Mode::Paused;
+            }
+            Action::Resume => game.mode = Mode::Playing,
+            Action::Play(variant) => {
+                *game = Game::new(clock_seed(), *variant);
+            }
+            Action::NewGame => {
+                *game = Game::new(clock_seed(), game.variant());
+            }
+            Action::MainMenu => {
+                *game = Game::at_title(clock_seed());
+            }
+            Action::ToggleDebug => {
+                if game.is_debugging() {
+                    game.mode = Mode::Playing;
+                } else if game.is_playing() || game.is_paused() {
+                    game.drop_gestures();
+                    game.mode = Mode::Debugging;
+                }
+            }
+            Action::Prepare(setup) => {
+                if game.is_playing() || game.is_debugging() {
+                    game.setups.push_back(*setup);
+                    game.mode = Mode::Playing;
+                }
+            }
+            Action::Queue(setup) => {
+                if game.is_debugging() {
+                    game.setups.push_back(*setup);
+                }
+            }
+            Action::Quit => {
+                exit.write(AppExit::Success);
+            }
+        }
+    }
+}
+
+/// Swap by dragging a gem towards its neighbour, or by clicking one and then the other.
+fn board_gestures(mut game: ResMut<Game>, mut pointer: ResMut<Pointer>) {
+    if pointer.just_pressed && game.is_replaying() {
+        // Click anywhere to skip.
+        pointer.just_pressed = false;
+        game.mode = Mode::Playing;
+        return;
+    }
+    if !game.is_playing() {
+        return;
+    }
+    match pointer.position {
+        Some(position) if pointer.just_pressed => game.press(position),
+        _ if !pointer.pressed => game.release(),
+        Some(position) => game.drag_to(position),
+        None => {}
+    }
+}
+
+/// Swap the gem under the pointer with a neighbour, by WASD or the arrow keys.
+pub(super) fn direction_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    pointer: Res<Pointer>,
+    mut game: ResMut<Game>,
+) {
+    let Some(position) = pointer.position else {
+        return;
+    };
+    if !game.is_playing() {
+        return;
+    }
+    for (either, row, col) in [
+        ([KeyCode::KeyW, KeyCode::ArrowUp], -1, 0),
+        ([KeyCode::KeyA, KeyCode::ArrowLeft], 0, -1),
+        ([KeyCode::KeyS, KeyCode::ArrowDown], 1, 0),
+        ([KeyCode::KeyD, KeyCode::ArrowRight], 0, 1),
+    ] {
+        if keys.any_just_pressed(either) {
+            game.swap_towards(position, row, col);
+        }
+    }
+}

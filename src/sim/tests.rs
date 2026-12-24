@@ -1,5 +1,6 @@
 use super::{
-    matching::{Colors, crossing, earned_specials, match_groups},
+    gem::{CLEAR_TICKS, SWAP_TICKS},
+    matching::{Colors, crossing, earned_specials, match_groups, moves_in},
     *,
 };
 

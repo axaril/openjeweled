@@ -64,21 +64,26 @@ pub fn play(
     mut commands: Commands,
     time: Res<Time>,
     game: Res<Game>,
-    camera: Single<(Entity, Option<&Tape>), With<Camera2d>>,
+    camera: Single<(Entity, Option<&mut Tape>), With<Camera2d>>,
 ) {
-    let (camera, old) = *camera;
+    let (camera, old) = camera.into_inner();
     let amount = ease(
-        old.map_or(0.0, |tape| tape.amount),
+        old.as_ref().map_or(0.0, |tape| tape.amount),
         game.is_replaying(),
         time.delta_secs(),
     );
     // It also runs for a moment at the start, so that the shader is ready when it is needed.
     if amount > 0.0 || time.elapsed_secs() <= 1.0 {
-        commands.entity(camera).insert(Tape {
+        let tape = Tape {
             time: time.elapsed_secs_wrapped(),
             amount,
             padding: Vec2::ZERO,
-        });
+        };
+        if let Some(mut old) = old {
+            *old = tape;
+        } else {
+            commands.entity(camera).insert(tape);
+        }
     } else if old.is_some() {
         commands.entity(camera).remove::<Tape>();
     }

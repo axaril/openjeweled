@@ -1,0 +1,54 @@
+//! Points, and the moves that earn them.
+
+use super::{Cause, Event, MoveId, Sim, gem::Cell};
+
+/// A move whose cascades are still running, and what it has scored so far.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct ActiveMove {
+    pub(super) id: MoveId,
+    pub(super) points: u32,
+}
+
+impl Sim {
+    /// Add points to the score and to the move that earned them.
+    pub(super) fn award(&mut self, points: u32, cause: Cause) {
+        self.score += points;
+        if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
+            m.points += points;
+        }
+    }
+
+    /// Report the moves that no gem or hole on the board belongs to any more.
+    pub(super) fn finish_moves(&mut self, events: &mut Vec<Event>) {
+        let cells = &self.cells;
+        self.active.retain(|m| {
+            let is_running = cells
+                .iter()
+                .flatten()
+                .filter_map(Cell::cause)
+                .any(|cause| cause.move_id == m.id);
+            if !is_running {
+                events.push(Event::MoveFinished {
+                    move_id: m.id,
+                    points: m.points,
+                });
+            }
+            is_running
+        });
+    }
+}
+
+/// 50, 100, 250, 400... for 3, 4, 5, 6... gems, multiplied by the position in the chain.
+pub(super) fn points_for(gems: usize, depth: u32) -> u32 {
+    let base = match gems {
+        0..=3 => 50,
+        4 => 100,
+        n => 250 + 150 * (n as u32 - 5),
+    };
+    base * (depth + 1)
+}
+
+/// The level reached with `score`. Each level takes 1500 points more than the last.
+pub fn level_for(score: u32) -> u32 {
+    (1..).find(|n| score < 750 * n * (n + 1)).unwrap_or(1)
+}

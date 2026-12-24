@@ -78,7 +78,7 @@ fn place(
         };
         visibility.set_if_neq(visible_if(cell.is_some()));
         if let Some(p) = cell {
-            *transform = at(pos_center(p) - Vec2::Y * lift, z::MARKERS);
+            transform.set_if_neq(at(pos_center(p) - Vec2::Y * lift, z::MARKERS));
         }
     }
 }

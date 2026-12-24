@@ -62,6 +62,17 @@ fn find_moves(colors: &Colors) -> impl Iterator<Item = Swap> {
         })
 }
 
+/// The line of three or more that starts at `start` and goes in this direction, if there is one.
+fn line_from(colors: &Colors, start: Pos, row: i32, col: i32) -> Option<Vec<Pos>> {
+    let is_start = reach(colors, start, -row, -col) == 0;
+    let len = 1 + reach(colors, start, row, col) as i32;
+    (is_start && len >= 3).then(|| {
+        (0..len)
+            .filter_map(|i| start.offset(row * i, col * i))
+            .collect()
+    })
+}
+
 /// Lines of three or more, merged into one group wherever they share a gem.
 pub fn match_groups(colors: &Colors) -> Vec<(usize, Vec<Pos>)> {
     let mut groups: Vec<(usize, Vec<Pos>)> = Vec::new();
@@ -70,13 +81,9 @@ pub fn match_groups(colors: &Colors) -> Vec<(usize, Vec<Pos>)> {
             let Some(color) = colors[start.row][start.col] else {
                 continue;
             };
-            let len = 1 + reach(colors, start, row, col);
-            if reach(colors, start, -row, -col) > 0 || len < 3 {
+            let Some(mut merged) = line_from(colors, start, row, col) else {
                 continue;
-            }
-            let mut merged: Vec<Pos> = (0..len as i32)
-                .filter_map(|i| start.offset(row * i, col * i))
-                .collect();
+            };
             groups.retain(|(_, cells)| {
                 let touches = cells.iter().any(|p| merged.contains(p));
                 if touches {
@@ -152,16 +159,11 @@ fn lines(cells: &[Pos]) -> Vec<Vec<Pos>> {
     let mask = mask(cells);
     let mut lines = Vec::new();
     for (row, col) in [(0, 1), (1, 0)] {
-        for &start in cells {
-            let len = 1 + reach(&mask, start, row, col);
-            if len >= 3 && reach(&mask, start, -row, -col) == 0 {
-                lines.push(
-                    (0..len as i32)
-                        .filter_map(|i| start.offset(row * i, col * i))
-                        .collect(),
-                );
-            }
-        }
+        lines.extend(
+            cells
+                .iter()
+                .filter_map(|&start| line_from(&mask, start, row, col)),
+        );
     }
     lines
 }

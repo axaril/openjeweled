@@ -94,12 +94,18 @@ fn age(
         }
         let fall = fading.gravity * dt;
         fading.velocity.y -= fall;
-        transform.translation += (fading.velocity * dt).extend(0.0);
+        // Bevy works out again where everything is whose transform is touched, so spare what rests.
+        if fading.velocity != Vec2::ZERO {
+            transform.translation += (fading.velocity * dt).extend(0.0);
+        }
         if fading.pop {
             let t = (fading.age / 0.18).min(1.0);
             // Overshoot slightly, then settle.
             let scale = t * (1.0 + 0.6 * (1.0 - t));
-            transform.scale = Vec3::new(scale, scale, 1.0);
+            let scale = Vec3::new(scale, scale, 1.0);
+            if transform.scale != scale {
+                transform.scale = scale;
+            }
         }
     }
 }

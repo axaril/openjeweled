@@ -35,3 +35,7 @@ pub fn read_pointer(
         pressed: mouse.pressed(MouseButton::Left) || touch.is_some(),
     };
 }
+
+pub fn is_shift_held(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+}

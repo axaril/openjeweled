@@ -1,36 +1,23 @@
-//! Draws the gems. `marker.rs` draws the markers on them.
+//! Draws the gems. `pose` says where, and `specials` draws what is special about some of them.
+//! `marker.rs` draws the markers on them.
+
+mod pose;
+mod specials;
 
 use crate::{
     Frame,
     game::Game,
-    gem::{
-        self, GemMaterial, Lights,
-        aura::{self, Aura, Edge},
-        flame::FlameMaterial,
-        hypercube::{self, HypercubeMaterial},
-        lightning::LightningMaterial,
-    },
-    layout::{BOARD, CELL, at, cell_center, pos_center, visible_if, z},
-    sim::{COLORS, Gem, GemState, Pos, SpecialKind, positions},
+    gem::{self, GemMaterial, Lights, aura, flame::FlameMaterial, lightning::LightningMaterial},
+    layout::{BOARD, CELL, at, pos_center, visible_if, z},
+    sim::{COLORS, Gem, SpecialKind, positions},
 };
-use bevy::{
-    ecs::{query::QueryData, system::SystemParam},
-    mesh::MeshTag,
-    platform::collections::HashMap,
-    prelude::*,
-};
-use std::f32::consts::{PI, TAU};
+use bevy::{ecs::query::QueryData, mesh::MeshTag, platform::collections::HashMap, prelude::*};
+use pose::{Pose, look};
+use specials::{AuraView, Auras, CubeView, Cubes, Turned};
+use std::f32::consts::TAU;
 
 /// How fast the selected gem turns, in radians per second.
 const SPIN: f32 = TAU / 2.0;
-/// How many times faster a hypercube turns while it is selected, and while it goes off.
-const EAGER: f32 = 2.2;
-const FRENZY: f32 = 9.0;
-
-/// How much nearer the gems of each colour are than those of the one before. Bevy sorts by depth, and
-/// draws those that follow each other and look the same in one go, so this saves draw calls. All of
-/// them together stay well below the depth of an aura.
-const COLOR_DEPTH: f32 = 0.001;
 
 /// What the gems are drawn with, and the entities that draw them.
 #[derive(Resource)]
@@ -65,23 +52,6 @@ struct GemView {
     shine: f32,
 }
 
-/// A hypercube on screen.
-struct CubeView {
-    entity: Entity,
-    material: Handle<HypercubeMaterial>,
-    /// See [`hypercube::Pose`].
-    turn: f32,
-    charge: f32,
-}
-
-/// What surrounds a special gem on screen.
-struct AuraView<M: Aura> {
-    entity: Entity,
-    material: Handle<M>,
-    /// The colour and angle of the gem that it is shaped for.
-    shape: (usize, f32),
-}
-
 impl GemView {
     /// Turn, glow and shine a little further. `gem` is what it shows.
     fn advance(&mut self, gem: &Gem, selected: bool, dt: f32) {
@@ -92,15 +62,7 @@ impl GemView {
             0.0
         };
         if let Some(cube) = &mut self.cube {
-            // It is made in a flash, which wears off. When it goes off, it lights up for good.
-            let (target, rate) = if gem.is_spent() {
-                (1.0, 5.0)
-            } else {
-                (0.0, 3.0)
-            };
-            cube.charge += (target - cube.charge) * (1.0 - (-dt * rate).exp());
-            let speed = 1.0 + (EAGER - 1.0) * self.glow + (FRENZY - 1.0) * cube.charge;
-            cube.turn += dt * speed;
+            cube.advance(gem, self.glow, dt);
         }
     }
 
@@ -126,75 +88,6 @@ impl GemView {
             let step = (left * 9.0).clamp(0.5, SPIN * 2.0) * dt;
             self.angle = if step >= left { 0.0 } else { self.angle + step };
         }
-    }
-}
-
-/// Which look and cut a gem has. A hypercube may have no colour, but is not drawn as a gem.
-fn look(gem: &Gem) -> usize {
-    gem.color.min(COLORS - 1)
-}
-
-/// Where and how a gem is drawn at this moment.
-struct Pose {
-    /// Fractions are positions between cells.
-    row: f32,
-    col: f32,
-    depth: f32,
-    scale: f32,
-    alpha: f32,
-}
-
-impl Pose {
-    fn of(p: Pos, gem: &Gem) -> Self {
-        let mut pose = Self {
-            row: gem.y,
-            col: p.col as f32,
-            depth: z::GEMS + COLOR_DEPTH * look(gem) as f32,
-            scale: 1.0,
-            alpha: 1.0,
-        };
-        let progress = gem.progress();
-        match gem.state {
-            GemState::Free => {}
-            GemState::Swapping { with, .. } => {
-                let t = progress * progress * (3.0 - 2.0 * progress);
-                pose.row = p.row as f32 + (with.row as f32 - p.row as f32) * t;
-                pose.col += (with.col as f32 - pose.col) * t;
-                // One gem passes in front of the other.
-                let bulge = 0.12 * (t * PI).sin();
-                if (p.row, p.col) < (with.row, with.col) {
-                    pose.scale += bulge;
-                    pose.depth += 1.0;
-                } else {
-                    pose.scale -= bulge;
-                }
-            }
-            GemState::Clearing { burns: true, .. } => {
-                // Whole until the fire is over it.
-                pose.scale = 1.0 + 0.1 * progress;
-                pose.alpha = 1.0 - progress.powi(4);
-            }
-            GemState::Clearing { .. } => {
-                // Swell briefly, then vanish.
-                pose.scale = if progress < 0.25 {
-                    1.0 + progress * 0.6
-                } else {
-                    1.15 * (1.0 - (progress - 0.25) / 0.75)
-                };
-                pose.alpha = 1.0 - progress * progress;
-            }
-        }
-        if gem.special.is_some() {
-            // Its fire or lightning reaches over its neighbours.
-            pose.depth += 2.0;
-        }
-        pose
-    }
-
-    fn transform(&self) -> Transform {
-        let center = cell_center(self.row, self.col);
-        let size = self.scale * CELL / 2.0;
-        at(center, self.depth).with_scale(Vec3::new(size, size, 1.0))
     }
 }
 
@@ -376,136 +269,6 @@ fn add_light(lights: &mut Lights, gem: &Gem, pose: &Pose, shine: f32) {
     };
     let middle = pose.transform().translation.xy();
     kind.push(gem::light(gem.id, middle, shine * pose.alpha));
-}
-
-/// A gem as it is turned, and the entity that draws it.
-struct Turned<'a> {
-    entity: Entity,
-    gem: &'a Gem,
-    angle: f32,
-}
-
-/// What draws the auras of one kind.
-#[derive(SystemParam)]
-struct Auras<'w, 's, M: Aura> {
-    materials: ResMut<'w, Assets<M>>,
-    placed: Query<'w, 's, &'static mut MeshMaterial2d<M>>,
-}
-
-impl<M: Aura> Auras<'_, '_, M> {
-    /// Give the gem an aura if it is to have one, fitted to its edge, or else take it away.
-    fn surround(
-        &mut self,
-        commands: &mut Commands,
-        art: &GemArt,
-        turned: &Turned,
-        aura: &mut Option<AuraView<M>>,
-        wanted: bool,
-    ) {
-        if !wanted {
-            if let Some(aura) = aura.take() {
-                commands.entity(aura.entity).despawn();
-            }
-            return;
-        }
-        let shape = (turned.gem.color, turned.angle);
-        if aura.as_ref().is_some_and(|aura| aura.shape == shape) {
-            return;
-        }
-        let outline = gem::silhouette(&art.corners[turned.gem.color], turned.angle);
-        let look = M::around(Edge::new(&outline, art.top), turned.gem.color);
-        if let Some(aura) = aura {
-            aura.shape = shape;
-            if let Some(mut material) = self.materials.get_mut(&aura.material) {
-                *material = look;
-            }
-        } else {
-            let material = self.materials.add(look);
-            let bundle = aura::bundle(turned.gem.id, &art.aura_quad, material.clone());
-            *aura = Some(AuraView {
-                entity: commands.spawn((bundle, ChildOf(turned.entity))).id(),
-                material,
-                shape,
-            });
-        }
-    }
-
-    /// Have Bevy look at the depth of an aura again.
-    fn requeue(&mut self, aura: &Option<AuraView<M>>) {
-        if let Some(aura) = aura
-            && let Ok(mut material) = self.placed.get_mut(aura.entity)
-        {
-            material.set_changed();
-        }
-    }
-}
-
-/// What draws the hypercubes.
-#[derive(SystemParam)]
-struct Cubes<'w, 's> {
-    materials: ResMut<'w, Assets<HypercubeMaterial>>,
-    placed: Query<'w, 's, &'static mut MeshMaterial2d<HypercubeMaterial>>,
-}
-
-impl Cubes<'_, '_> {
-    /// Draw a hypercube in place of the gem if it is one, as it is turned at this moment. `clock` is
-    /// the time of the shaders.
-    fn replace(
-        &mut self,
-        commands: &mut Commands,
-        art: &GemArt,
-        turned: &Turned,
-        view: &mut GemView,
-        alpha: f32,
-        clock: f32,
-    ) {
-        if !turned.gem.is_hypercube() {
-            if let Some(cube) = view.cube.take() {
-                commands.entity(cube.entity).despawn();
-            }
-            return;
-        }
-        let (turn, charge) = view
-            .cube
-            .as_ref()
-            .map_or((0.0, 1.0), |c| (c.turn, c.charge));
-        let pose = hypercube::Pose {
-            turn,
-            alpha: alpha * view.shine,
-            glow: view.glow,
-            charge,
-            phase: gem::phase(turned.gem.id),
-        };
-        let look = HypercubeMaterial::new(&pose, art.top, clock);
-        if let Some(cube) = &view.cube {
-            if let Some(mut material) = self.materials.get_mut(&cube.material) {
-                *material = look;
-            }
-        } else {
-            let material = self.materials.add(look);
-            let bundle = (
-                Mesh2d(art.aura_quad.clone()),
-                MeshMaterial2d(material.clone()),
-                Transform::from_xyz(0.0, 0.0, HypercubeMaterial::DEPTH),
-                ChildOf(turned.entity),
-            );
-            view.cube = Some(CubeView {
-                entity: commands.spawn(bundle).id(),
-                material,
-                turn,
-                charge,
-            });
-        }
-    }
-
-    /// Have Bevy look at the depth of a hypercube again.
-    fn requeue(&mut self, cube: &Option<CubeView>) {
-        if let Some(cube) = cube
-            && let Ok(mut material) = self.placed.get_mut(cube.entity)
-        {
-            material.set_changed();
-        }
-    }
 }
 
 #[cfg(test)]

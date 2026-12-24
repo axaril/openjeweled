@@ -18,6 +18,13 @@ impl Pos {
         self.row.abs_diff(other.row) + self.col.abs_diff(other.col) == 1
     }
 
+    /// The places beside this one: right, below, left and above. Leaves out any off the board.
+    pub fn neighbors(self) -> impl Iterator<Item = Pos> {
+        [(0, 1), (1, 0), (0, -1), (-1, 0)]
+            .into_iter()
+            .filter_map(move |(row, col)| self.offset(row, col))
+    }
+
     pub fn offset(self, row: i32, col: i32) -> Option<Pos> {
         let r = self.row as i32 + row;
         let c = self.col as i32 + col;

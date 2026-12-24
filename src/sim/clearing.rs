@@ -1,0 +1,175 @@
+//! Clearing the matches, and making the special gems that they earn. `matching.rs` finds the
+//! matches, and `explosions.rs` has special gems go off.
+
+use super::{
+    CUBE_CHARGE, Cause, Event, GemState, Match, MoveId, Pos, Sim, SpecialKind,
+    explosions::Detonation,
+    gem::{CLEAR_TICKS, Cell},
+    matching::{crossing, earned_specials, match_groups},
+    positions,
+    scoring::points_for,
+};
+
+/// The matches that were cleared on one tick.
+#[derive(Default)]
+struct Cleared {
+    /// The cells of all of them.
+    cells: Vec<Pos>,
+    /// Where they have left special gems, which are safe from the explosions of this tick.
+    created: Vec<Pos>,
+    /// The moves that made a match by their swap, and where.
+    quick: Vec<(MoveId, Pos)>,
+}
+
+impl Sim {
+    /// Turn gems that have finished clearing into holes.
+    pub(super) fn advance_clears(&mut self) {
+        for cell in self.cells.iter_mut().flatten() {
+            if let Cell::Gem(gem) = cell
+                && let GemState::Clearing { ticks, cause, .. } = &mut gem.state
+            {
+                *ticks += 1;
+                if *ticks >= CLEAR_TICKS {
+                    *cell = Cell::Empty(Some(Cause {
+                        depth: cause.depth + 1,
+                        ..*cause
+                    }));
+                }
+            }
+        }
+    }
+
+    /// Clear the matches among the gems at rest, and set off the special gems that were hit.
+    /// A match made by a swap may be left for later, see `waiting.rs`.
+    pub(super) fn find_matches(&mut self, events: &mut Vec<Event>) {
+        let mut going_off = self.burn_fuses(events);
+        let mut groups = match_groups(&self.colors_at_rest());
+        self.postpone_matches(&mut groups);
+        let cleared = self.clear_matches(groups, &mut going_off, events);
+        self.set_off(&going_off, &cleared, events);
+        // Only now, so that the match that ignites blazing speed does not explode itself.
+        for (id, at) in cleared.quick {
+            self.credit_speed(id, at, events);
+        }
+        self.swapped.retain(|p| self.waiting.contains(p));
+        self.release_resting_gems();
+    }
+
+    /// Clear these matches, each given as its colour and cells. Adds the special gems that they set
+    /// off to `going_off`.
+    fn clear_matches(
+        &mut self,
+        groups: Vec<(usize, Vec<Pos>)>,
+        going_off: &mut Vec<Detonation>,
+        events: &mut Vec<Event>,
+    ) -> Cleared {
+        let mut cleared = Cleared::default();
+        for (color, cells) in groups {
+            // Matches only form when a gem comes to rest, and those always carry a cause,
+            // except for the opening drop, which is dealt without matches.
+            let Some(cause) = self.strongest_cause(&cells) else {
+                continue;
+            };
+            let detonation = |at, kind| Detonation {
+                at,
+                kind,
+                color,
+                cause,
+                partner: None,
+            };
+            going_off.extend(
+                cells
+                    .iter()
+                    .filter_map(|&at| Some(detonation(at, self.gem(at)?.special?))),
+            );
+            let swap_behind = self.swap_behind(&cells);
+            let matched = self.clear_match(color, cells, cause);
+            if let Some(id) = swap_behind {
+                let at = matched.origin;
+                cleared.quick.push((id, at));
+                if self.is_blazing() && !going_off.iter().any(|other| other.at == at) {
+                    // The swapped gem explodes as a flame gem does.
+                    going_off.push(detonation(at, SpecialKind::Flame));
+                }
+            }
+            let created = matched.specials.iter().map(|earned| earned.at);
+            cleared.created.extend(created);
+            cleared.cells.extend_from_slice(&matched.cells);
+            events.push(Event::Matched(matched));
+        }
+        cleared
+    }
+
+    /// Have special gems go off, along with the matches that were `cleared` on this tick.
+    fn set_off(&mut self, going_off: &[Detonation], cleared: &Cleared, events: &mut Vec<Event>) {
+        for detonation in going_off {
+            if detonation.kind.strikes() {
+                self.is_striking = true;
+                self.hold = self.hold.max(match detonation.kind {
+                    // Longer if it has a lot to destroy, see `explode`.
+                    SpecialKind::Hypercube => CUBE_CHARGE + CLEAR_TICKS,
+                    _ => self.begin_storm(detonation.at),
+                });
+                self.delay_clears(detonation, &cleared.cells);
+            }
+            let explosion = self.explode(detonation, &cleared.created);
+            events.push(Event::Exploded(explosion));
+        }
+        // Only now, as lightning gems that go off on the same tick may keep some of them.
+        for detonation in going_off {
+            if detonation.kind == SpecialKind::Flame {
+                self.vanish(detonation);
+            }
+        }
+    }
+
+    fn strongest_cause(&self, cells: &[Pos]) -> Option<Cause> {
+        cells
+            .iter()
+            .filter_map(|&p| self.gem(p)?.cause)
+            .fold(None, |best, cause| Cause::strongest(best, Some(cause)))
+    }
+
+    /// Score a match and start clearing its gems, except those that become special gems.
+    fn clear_match(&mut self, color: usize, cells: Vec<Pos>, cause: Cause) -> Match {
+        let points = points_for(cells.len(), cause.depth);
+        let origin = cells
+            .iter()
+            .copied()
+            .find(|p| self.swapped.contains(p))
+            .or_else(|| crossing(&cells))
+            .unwrap_or(cells[cells.len() / 2]);
+        let matched = Match {
+            specials: earned_specials(&cells, origin),
+            cells,
+            color,
+            origin,
+            cause,
+            points,
+        };
+        let protected_until = self.protected_until();
+        for &p in &matched.cells {
+            let Some(gem) = self.gem_mut(p) else { continue };
+            if let Some(earned) = matched.specials.iter().find(|earned| earned.at == p) {
+                // If it was a special gem already, it goes off and is made anew.
+                gem.special = Some(earned.kind);
+                gem.protected_until = protected_until;
+            } else {
+                gem.state = GemState::clearing(cause);
+            }
+        }
+        self.award(points, cause);
+        matched
+    }
+
+    /// Gems that came to rest without matching have left their chain.
+    fn release_resting_gems(&mut self) {
+        for p in positions() {
+            if self.is_ready(p)
+                && let Some(gem) = self.gem_mut(p)
+            {
+                gem.cause = None;
+            }
+        }
+    }
+}

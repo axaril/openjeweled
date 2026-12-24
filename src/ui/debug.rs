@@ -2,8 +2,10 @@
 //! or a group to a column: the dialog grows to fit.
 
 use super::{
-    GAP, Grid, Places, Shown, When, set_text, spawn_dimmer,
-    widgets::{MUTED, spawn_heading, spawn_rows, text},
+    Places, Shown, When,
+    places::{GAP, Grid},
+    spawn_dimmer,
+    widgets::{MUTED, set_text, spawn_heading, spawn_rows, text},
 };
 use crate::{
     Frame,
@@ -15,7 +17,7 @@ use bevy::{prelude::*, sprite::Anchor};
 
 struct Group {
     title: &'static str,
-    /// Each with its key, see `setup_for` in `game.rs`.
+    /// Each with its key, see `setup_for` in `game/controls.rs`.
     rows: &'static [(&'static str, &'static str, Action)],
 }
 

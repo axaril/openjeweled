@@ -208,9 +208,7 @@ impl Sim {
         }
         plan.swap
     }
-}
 
-impl Sim {
     /// Move a gem and all those above it up, to fall back to where they were.
     fn lift(&mut self, lowest: Pos) {
         for row in 0..=lowest.row {
@@ -243,10 +241,7 @@ fn plans(setup: Setup) -> Vec<Plan> {
     let mut plans = Vec::new();
     for to in positions() {
         for line in shapes(setup, to) {
-            for (down, right) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
-                let Some(from) = to.offset(down, right) else {
-                    continue;
-                };
+            for from in to.neighbors() {
                 if line.contains(&from) {
                     continue;
                 }

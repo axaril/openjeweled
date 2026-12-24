@@ -160,7 +160,7 @@ impl Sim {
 
     /// Note that a lightning gem goes off. Returns how many ticks it takes until all is over.
     pub(super) fn begin_storm(&mut self, at: Pos) -> u32 {
-        let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
+        let y = self.height_at(at);
         let length = ticks(strike_end(strike_reach(y, at.col)));
         self.storms.push(Storm {
             started: self.tick,
@@ -178,7 +178,7 @@ impl Sim {
     /// covered it, and then be gone. Gems that wait for lightning stay.
     pub(super) fn vanish(&mut self, detonation: &Detonation) {
         let at = detonation.at;
-        let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
+        let y = self.height_at(at);
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
                 && detonation.hits(y, gem, p.col)
@@ -195,15 +195,15 @@ impl Sim {
     /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
     /// is not. A lightning gem or a hypercube settles at once what it hits, but destroys it later.
     /// A hypercube strikes one after another, from the bottom right to the left and row by row up.
-    pub(super) fn explode(&mut self, detonation: Detonation, spared: &[Pos]) -> Explosion {
-        let Detonation {
+    pub(super) fn explode(&mut self, detonation: &Detonation, spared: &[Pos]) -> Explosion {
+        let &Detonation {
             at: center,
             kind,
             color,
             cause,
             partner,
         } = detonation;
-        let y = self.gem(center).map_or(center.row as f32, |gem| gem.y);
+        let y = self.height_at(center);
         let mut gems = Vec::new();
         // Those to be destroyed later, and their cells.
         let mut targets = Vec::new();
@@ -265,7 +265,7 @@ impl Sim {
         if kind == SpecialKind::Hypercube {
             struck.reverse();
             targets.reverse();
-            self.plan_leaps(&detonation, y, &struck, &targets);
+            self.plan_leaps(detonation, y, &struck, &targets);
         }
         let points = BLAST_POINTS * hits * (cause.depth + 1);
         self.award(points, cause);
@@ -311,7 +311,7 @@ impl Sim {
             at, kind, cause, ..
         } = detonation;
         let is_cube = kind == SpecialKind::Hypercube;
-        let y = self.gem(at).map_or(at.row as f32, |gem| gem.y);
+        let y = self.height_at(at);
         for p in positions() {
             let is_center = p == at;
             let Some(gem) = self.gem_mut(p) else { continue };
