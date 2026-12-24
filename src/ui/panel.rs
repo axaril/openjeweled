@@ -14,8 +14,6 @@ use bevy::{
 
 /// Room around a panel for its brackets and its shadow.
 const MARGIN: f32 = 20.0;
-/// In landscape. It is larger in portrait, by [`Places::scale`].
-pub const DIALOG_SIZE: Vec2 = Vec2::new(460.0, 390.0);
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "panel.wesl");
@@ -78,11 +76,16 @@ fn setup(
         for area in [status, controls] {
             commands.spawn((shown, panel(area, blobs, 0.78, z::PANEL)));
         }
-        for (when, size) in [
-            (When::Menu, DIALOG_SIZE * places.scale),
-            (When::Debug, debug::size()),
+        let title = places.title_menu().area;
+        let blobs = Some((title.min.y, title.max.y));
+        commands.spawn((When::Title.on(on), panel(title, blobs, 0.78, z::PANEL)));
+        for (when, dialog) in [
+            (When::Menu, places.menu().area),
+            (
+                When::Debug,
+                Rect::from_center_size(places.middle, debug::size()),
+            ),
         ] {
-            let dialog = Rect::from_center_size(places.middle, size);
             commands.spawn((when.on(on), panel(dialog, None, 1.0, z::DIALOG + 1.0)));
         }
     }

@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube` or `turn` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn` or `title` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -41,7 +41,9 @@ const HINT: Spot = |places| places.buttons.middle(0);
 const MENU: Spot = |places| places.buttons.middle(1);
 const REPLAY: Spot = |places| places.replay;
 const DEBUG: Spot = |places| places.debug.middle(0);
-const RESUME: Spot = |places| places.dialog().middle(0);
+const RESUME: Spot = |places| places.menu().buttons.middle(0);
+const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
+const CLASSIC: Spot = |places| places.title_menu().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
 fn debug_button(places: &Places, setup: Setup) -> Vec2 {
@@ -162,6 +164,7 @@ pub fn plugin(app: &mut App) {
         ("multi", multi()),
         ("cube", cube()),
         ("turn", turn()),
+        ("title", title()),
     ]
     .into_iter()
     .filter(|(name, _)| part.as_deref().is_none_or(|part| part == *name))
@@ -583,6 +586,47 @@ fn turn() -> Vec<Step> {
         CheckOrientation(Orientation::Portrait),
         Shot("18c-tablet"),
         Wait(0.5),
+    ]
+}
+
+/// The main menu, and going from there to a game and back.
+fn title() -> Vec<Step> {
+    use Step::*;
+    vec![
+        Do(Action::MainMenu),
+        Wait(1.2),
+        Check("the main menu is shown", |g| g.is_at_title()),
+        Shot("19-title"),
+        // Where buttons and gems are during a game.
+        Press(MENU),
+        Click(pos_center(Pos::new(0, 7))),
+        Wait(0.2),
+        Check("nothing of the game can be used", |g| {
+            g.is_at_title() && g.selected.is_none()
+        }),
+        PointAt(CLASSIC),
+        Wait(0.2),
+        Shot("19b-title-pointed-at"),
+        PointNowhere,
+        Press(CLASSIC),
+        Wait(2.5),
+        Check("a classic game has started", |g| {
+            g.is_playing() && g.visible_sim().is_settled()
+        }),
+        Shot("19c-classic"),
+        Press(MENU),
+        Wait(0.3),
+        Shot("19d-menu"),
+        Press(MAIN_MENU),
+        Wait(0.3),
+        Check("back in the main menu", |g| g.is_at_title()),
+        Resize(450.0, 900.0),
+        Wait(0.5),
+        CheckOrientation(Orientation::Portrait),
+        Shot("19e-title-portrait"),
+        Press(CLASSIC),
+        Wait(0.5),
+        Check("a game started in portrait", |g| g.is_playing()),
     ]
 }
 

@@ -1,0 +1,96 @@
+//! The main menu: the name of the game, a row of turning gems, and what there is to play.
+
+use super::{
+    Dialog, Places, When, spawn_dialog,
+    widgets::{INK, text},
+};
+use crate::{
+    Frame,
+    game::{Action, Game},
+    gem::{self, GemMaterial},
+    layout::{CELL, Orientation, at, z},
+    sim::COLORS,
+};
+use bevy::{mesh::MeshTag, prelude::*};
+use std::f32::consts::TAU;
+
+/// A new way to play gets a row here.
+const ROWS: &[(&str, &str, Action)] = &[
+    ("CLASSIC", "Enter", Action::NewGame),
+    // A web page has nothing to quit to.
+    #[cfg(not(target_arch = "wasm32"))]
+    ("QUIT", "", Action::Quit),
+];
+
+/// The size of the name. As wide as fits in portrait.
+const NAME: f32 = 118.0;
+/// Between the middles of two gems.
+const SPACING: f32 = 136.0;
+/// How long a gem takes to turn once, in seconds.
+const TURN: f32 = 9.0;
+
+/// How far things are above the middle of the view. For the panel, its top: it grows downwards.
+const NAME_ABOVE: f32 = 340.0;
+const GEMS_ABOVE: f32 = 170.0;
+const PANEL_ABOVE: f32 = 40.0;
+
+impl Places {
+    /// The panel of the main menu.
+    pub fn title_menu(&self) -> Dialog {
+        let mut middle = self.middle - Vec2::Y * PANEL_ABOVE;
+        middle.y += self.dialog_size(ROWS.len()).y / 2.0;
+        self.dialog(middle, ROWS.len())
+    }
+}
+
+/// A gem that only decorates. It turns ahead of the first one by this angle.
+#[derive(Component)]
+struct Ornament(f32);
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, setup).add_systems(
+        Update,
+        turn.run_if(|game: Res<Game>| game.is_at_title())
+            .in_set(Frame::Draw),
+    );
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<GemMaterial>>,
+) {
+    // Not those of the board, which are cut off at its top and lit by its special gems.
+    let looks = gem::build(&mut meshes, &mut materials, 1e6);
+    for on in Orientation::ALL {
+        let places = Places::of(on);
+        let shown = When::Title.on(on);
+        commands.spawn((
+            shown,
+            text("OPENJEWELED", NAME, 0.12, INK),
+            at(places.middle - Vec2::Y * NAME_ABOVE, z::HUD),
+        ));
+        for (color, (mesh, material)) in looks.iter().enumerate() {
+            let from_middle = color as f32 - (COLORS - 1) as f32 / 2.0;
+            let place = places.middle + Vec2::new(from_middle * SPACING, -GEMS_ABOVE);
+            let angle = color as f32 / COLORS as f32 * TAU;
+            commands.spawn((
+                shown,
+                Ornament(angle),
+                Mesh2d(mesh.clone()),
+                MeshMaterial2d(material.clone()),
+                gem::pack(angle, 1.0, 0.0),
+                at(place, z::GEMS).with_scale(Vec3::new(CELL / 2.0, CELL / 2.0, 1.0)),
+            ));
+        }
+        let menu = places.title_menu();
+        spawn_dialog(&mut commands, shown, "PLAY", ROWS, &menu, z::HUD);
+    }
+}
+
+fn turn(time: Res<Time>, mut gems: Query<(&Ornament, &mut MeshTag)>) {
+    let turned = time.elapsed_secs_wrapped() / TURN * TAU;
+    for (Ornament(ahead), mut tag) in &mut gems {
+        tag.set_if_neq(gem::pack(turned + ahead, 1.0, 0.0));
+    }
+}

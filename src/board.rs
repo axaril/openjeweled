@@ -10,7 +10,7 @@ use crate::{
         hypercube::{self, HypercubeMaterial},
         lightning::LightningMaterial,
     },
-    layout::{BOARD, CELL, at, cell_center, pos_center, z},
+    layout::{BOARD, CELL, at, cell_center, pos_center, visible_if, z},
     sim::{COLORS, Gem, GemState, Pos, SpecialKind, positions},
 };
 use bevy::{
@@ -195,7 +195,7 @@ impl Pose {
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, (load, spawn_tiles))
-        .add_systems(Update, draw_gems.in_set(Frame::Draw));
+        .add_systems(Update, (show_tiles, draw_gems).in_set(Frame::Draw));
 }
 
 fn load(
@@ -214,6 +214,10 @@ fn load(
     });
 }
 
+/// The ground of a cell.
+#[derive(Component)]
+struct Tile;
+
 fn spawn_tiles(mut commands: Commands) {
     for p in positions() {
         // The panel behind the board is dark already, so only every other cell differs.
@@ -222,9 +226,17 @@ fn spawn_tiles(mut commands: Commands) {
         }
         let center = pos_center(p);
         commands.spawn((
+            Tile,
             Sprite::from_color(Color::srgba(1.0, 1.0, 1.0, 0.008), Vec2::splat(CELL)),
             at(center, z::TILES),
         ));
+    }
+}
+
+/// There is no board in the main menu.
+fn show_tiles(game: Res<Game>, mut tiles: Query<&mut Visibility, With<Tile>>) {
+    for mut visibility in &mut tiles {
+        visibility.set_if_neq(visible_if(!game.is_at_title()));
     }
 }
 
@@ -259,7 +271,8 @@ fn draw_gems(
 ) {
     let mut unused = std::mem::take(&mut art.entities);
     let mut lights = Lights::default();
-    for (p, gem) in game.visible_sim().gems() {
+    let gems = game.visible_sim().gems();
+    for (p, gem) in gems.filter(|_| !game.is_at_title()) {
         let mut pose = Pose::of(p, gem);
         if let Some(hint) = &game.hint
             && (hint.swap.from == p || hint.swap.to == p)

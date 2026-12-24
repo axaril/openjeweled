@@ -470,7 +470,7 @@ fn clear(
 ) {
     let is_new = actions
         .read()
-        .any(|action| matches!(action, Action::NewGame));
+        .any(|action| matches!(action, Action::NewGame | Action::MainMenu));
     let is_replaying = game.is_replaying();
     if is_new || is_replaying != *was_replaying {
         for effect in &effects {

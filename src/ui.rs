@@ -1,11 +1,12 @@
-//! The score, level and buttons beside the board, or above and below it, the replay controls and the
-//! menu. [`Places`] says where they are.
+//! The score, level and buttons beside the board, or above and below it, the replay controls, the
+//! menu, and the main menu in `title`. [`Places`] says where they are.
 //!
 //! The style is that of a plain web page: panels with thin borders, monospaced text, and lists of
 //! rows between rules, where the row under the pointer is inverted.
 
 mod debug;
 mod panel;
+mod title;
 mod widgets;
 
 use crate::{
@@ -26,6 +27,8 @@ const PADDING: f32 = 44.0;
 const GAP: f32 = 48.0;
 /// How far a number is below its heading, before scaling.
 const NUMBER_BELOW: f32 = 58.0;
+/// The height of a button in a dialog, before scaling.
+const DIALOG_ROW: f32 = 72.0;
 
 /// Where buttons are. They fill one column after another.
 pub struct Grid {
@@ -44,6 +47,14 @@ impl Grid {
         let place = Vec2::new((i / self.per_column) as f32, (i % self.per_column) as f32);
         self.first + place * (self.size + Vec2::X * GAP)
     }
+}
+
+/// A panel with a heading and one column of buttons.
+pub struct Dialog {
+    area: Rect,
+    /// The left end of the heading.
+    heading: Vec2,
+    pub buttons: Grid,
 }
 
 /// Where everything is in one orientation. Positions of text are those of its left end.
@@ -161,16 +172,30 @@ impl Places {
         }
     }
 
-    /// The buttons of the menu.
-    pub fn dialog(&self) -> Grid {
-        Grid {
-            first: self.middle - Vec2::Y * 38.0 * self.scale,
-            size: Vec2::new(
-                panel::DIALOG_SIZE.x * self.scale - 2.0 * PADDING * self.scale,
-                72.0 * self.scale,
-            ),
-            per_column: 3,
-            scale: self.scale,
+    /// The menu, which pauses the game.
+    pub fn menu(&self) -> Dialog {
+        self.dialog(self.middle, MENU.len())
+    }
+
+    /// The size of a dialog with room for so many buttons.
+    fn dialog_size(&self, rows: usize) -> Vec2 {
+        Vec2::new(460.0, 174.0 + DIALOG_ROW * rows as f32) * self.scale
+    }
+
+    /// Such a dialog, around `middle`.
+    fn dialog(&self, middle: Vec2, rows: usize) -> Dialog {
+        let size = self.dialog_size(rows);
+        let area = Rect::from_center_size(middle, size);
+        let below_top = |x: f32, y: f32| Vec2::new(x, area.min.y + y * self.scale);
+        Dialog {
+            area,
+            heading: below_top(area.min.x + PADDING * self.scale, 67.0),
+            buttons: Grid {
+                first: below_top(middle.x, 157.0),
+                size: Vec2::new(size.x - 2.0 * PADDING * self.scale, DIALOG_ROW * self.scale),
+                per_column: rows,
+                scale: self.scale,
+            },
         }
     }
 }
@@ -186,7 +211,9 @@ struct HintCharge {
 /// When something is on screen.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum When {
-    /// Always visible, but only usable while playing.
+    /// In the main menu.
+    Title,
+    /// Visible outside the main menu, but only usable while playing.
     InGame,
     ReplayOffered,
     Replaying,
@@ -213,7 +240,8 @@ impl Shown {
     fn now(self, game: &Game, orientation: Orientation) -> bool {
         self.on == orientation
             && match self.when {
-                When::InGame => true,
+                When::Title => game.is_at_title(),
+                When::InGame => !game.is_at_title(),
                 When::ReplayOffered => game.replay_offered(),
                 When::Replaying => game.is_replaying(),
                 When::Menu => game.is_paused(),
@@ -237,7 +265,7 @@ struct ScoreText {
 struct LevelText;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((debug::plugin, panel::plugin, widgets::plugin))
+    app.add_plugins((debug::plugin, panel::plugin, title::plugin, widgets::plugin))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -358,23 +386,34 @@ fn spawn_dimmer(commands: &mut Commands, shown: Shown, places: &Places) {
     ));
 }
 
+/// The buttons of the menu.
+const MENU: [(&str, &str, Action); 3] = [
+    ("RESUME", "Esc", Action::Resume),
+    ("NEW GAME", "", Action::NewGame),
+    ("MAIN MENU", "", Action::MainMenu),
+];
+
 /// What is on the panel of the menu.
 fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::Menu.on(on);
     spawn_dimmer(commands, shown, places);
-    let grid = places.dialog();
-    let width = grid.size.x;
-    let left = places.middle - Vec2::new(width / 2.0, 128.0 * places.scale);
     let z = z::DIALOG + 2.0;
-    spawn_heading(commands, shown, "PAUSED", left, width, places.scale, z);
-    let rows = [
-        ("RESUME", "Esc", Action::Resume),
-        ("NEW GAME", "", Action::NewGame),
-        // A web page has nothing to quit to.
-        #[cfg(not(target_arch = "wasm32"))]
-        ("QUIT", "", Action::Quit),
-    ];
-    spawn_rows(commands, shown, &rows, &grid, z);
+    spawn_dialog(commands, shown, "PAUSED", &MENU, &places.menu(), z);
+}
+
+/// What is on the panel of a dialog.
+fn spawn_dialog(
+    commands: &mut Commands,
+    shown: Shown,
+    title: &str,
+    rows: &[(&str, &str, Action)],
+    dialog: &Dialog,
+    z: f32,
+) {
+    let grid = &dialog.buttons;
+    let (width, scale) = (grid.size.x, grid.scale);
+    spawn_heading(commands, shown, title, dialog.heading, width, scale, z);
+    spawn_rows(commands, shown, rows, grid, z);
 }
 
 fn show_hint_charge(

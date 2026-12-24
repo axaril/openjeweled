@@ -17,9 +17,9 @@ const REPLAY_OFFERED: f32 = 12.0;
 /// How far to drag a gem, in cells, before it swaps.
 const DRAG: f32 = 0.4;
 
-#[derive(Default)]
 pub enum Mode {
-    #[default]
+    /// In the main menu, with no board on screen.
+    Title,
     Playing,
     Paused,
     /// Choosing what to prepare, in the dialog of debug mode.
@@ -81,12 +81,24 @@ impl Game {
         }
     }
 
+    /// The main menu. The game behind it is never seen: starting one replaces it.
+    pub fn at_title(seed: u64) -> Self {
+        Self {
+            mode: Mode::Title,
+            ..Self::new(seed)
+        }
+    }
+
     /// The board to draw: the live one, or the replay's.
     pub fn visible_sim(&self) -> &Sim {
         match &self.mode {
             Mode::Replaying(replay) => replay.sim(),
             _ => self.session.sim(),
         }
+    }
+
+    pub fn is_at_title(&self) -> bool {
+        matches!(self.mode, Mode::Title)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -163,7 +175,7 @@ impl Game {
     /// Advance what is on screen by one tick.
     fn step(&mut self) -> Vec<Event> {
         match &mut self.mode {
-            Mode::Paused | Mode::Debugging => Vec::new(),
+            Mode::Title | Mode::Paused | Mode::Debugging => Vec::new(),
             Mode::Replaying(replay) => {
                 let events = replay.step();
                 if replay.is_finished() {
@@ -298,7 +310,10 @@ pub enum Action {
     SkipReplay,
     OpenMenu,
     Resume,
+    /// Start a classic game, the only kind so far.
     NewGame,
+    /// Give up the game and go back to the main menu.
+    MainMenu,
     /// Open or close the dialog of debug mode.
     ToggleDebug,
     /// Get this ready to try out, and go back to the game.
@@ -310,7 +325,7 @@ pub enum Action {
 }
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(Game::new(clock_seed()))
+    app.insert_resource(Game::at_title(clock_seed()))
         .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
         .add_message::<SimEvent>()
         .add_message::<Action>()
@@ -389,13 +404,19 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
             actions.write(Action::Prepare(setup));
         }
     }
+    if keys.just_pressed(KeyCode::Enter) && game.is_at_title() {
+        actions.write(Action::NewGame);
+    }
     if keys.just_pressed(KeyCode::Escape) {
-        actions.write(match game.mode {
-            Mode::Playing => Action::OpenMenu,
-            Mode::Paused => Action::Resume,
-            Mode::Debugging => Action::ToggleDebug,
-            Mode::Replaying(_) => Action::SkipReplay,
-        });
+        let action = match game.mode {
+            // Not a way to quit: it is easily pressed once too often.
+            Mode::Title => None,
+            Mode::Playing => Some(Action::OpenMenu),
+            Mode::Paused => Some(Action::Resume),
+            Mode::Debugging => Some(Action::ToggleDebug),
+            Mode::Replaying(_) => Some(Action::SkipReplay),
+        };
+        actions.write_batch(action);
     }
 }
 
@@ -428,10 +449,13 @@ fn handle_actions(
             Action::NewGame => {
                 *game = Game::new(clock_seed());
             }
+            Action::MainMenu => {
+                *game = Game::at_title(clock_seed());
+            }
             Action::ToggleDebug => {
                 if game.is_debugging() {
                     game.mode = Mode::Playing;
-                } else if !game.is_replaying() {
+                } else if !game.is_replaying() && !game.is_at_title() {
                     game.drop_gestures();
                     game.mode = Mode::Debugging;
                 }
@@ -578,6 +602,31 @@ mod tests {
         assert_eq!(act(Action::ToggleDebug), (false, 0, true));
         act(Action::OpenMenu);
         assert_eq!(act(Action::Prepare(four)), (false, 0, false), "paused");
+    }
+
+    #[test]
+    fn the_main_menu_waits_for_a_new_game() {
+        let mut app = App::new();
+        app.insert_resource(Game::at_title(7))
+            .add_message::<Action>()
+            .add_systems(Update, handle_actions);
+        let mut act = |action| {
+            app.world_mut().write_message(action);
+            app.update();
+            let game = app.world().resource::<Game>();
+            (game.is_at_title(), game.is_playing())
+        };
+        for ignored in [
+            Action::Hint,
+            Action::Replay,
+            Action::ToggleDebug,
+            Action::Prepare(Setup::Line(4)),
+        ] {
+            assert_eq!(act(ignored), (true, false), "{ignored:?}");
+        }
+        assert_eq!(act(Action::NewGame), (false, true));
+        act(Action::OpenMenu);
+        assert_eq!(act(Action::MainMenu), (true, false));
     }
 
     #[test]
