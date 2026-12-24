@@ -33,21 +33,6 @@ pub fn fade(x: f32) -> f32 {
     1.0 - x
 }
 
-/// A sharp click.
-pub fn snap(x: f32) -> f32 {
-    (-14.0 * x).exp()
-}
-
-/// Rises, stays there and goes.
-pub fn hold(x: f32) -> f32 {
-    (x * 8.0).min(1.0) * ((1.0 - x) * 2.2).min(1.0).powi(2)
-}
-
-/// Holds for a while, then dies away as a room does.
-pub fn linger(x: f32) -> f32 {
-    (-5.0 * (x - 0.25).max(0.0)).exp()
-}
-
 /// Holds for longer.
 pub fn sustain(x: f32) -> f32 {
     (-10.0 * (x - 0.6).max(0.0)).exp()
@@ -156,13 +141,6 @@ impl Track {
         });
     }
 
-    /// Two such tones, one on either side of a pitch, which makes it tremble.
-    pub fn pair(&mut self, at: f32, pitch: f32, apart: f32, decay: f32, gain: f32) {
-        for side in [-0.5, 0.5] {
-            self.pure(at, pitch * (1.0 + side * apart), decay, gain);
-        }
-    }
-
     /// A plain tone that slides from one pitch to another.
     pub fn glide(&mut self, at: f32, life: f32, pitch: (f32, f32), gain: f32, shape: Shape) {
         let count = life * RATE as f32;
@@ -254,9 +232,18 @@ impl Track {
         }
         let power = noise.iter().map(|x| x * x).sum::<f32>() / count.max(1) as f32;
         let gain = 1.0 / power.sqrt().max(1e-6);
+        // Working out the loudness for each sample is slow, and it hardly changes in between.
+        const STEP: usize = 32;
+        let loudness = |step: usize| {
+            let level = follow(curve, (step * STEP) as f32 / RATE as f32);
+            gain * 10.0_f32.powf(level / 20.0)
+        };
+        let (mut from, mut to) = (0.0, loudness(0));
         self.add(0.0, life, |i| {
-            let level = follow(curve, i as f32 / RATE as f32);
-            noise[i] * gain * 10.0_f32.powf(level / 20.0)
+            if i % STEP == 0 {
+                (from, to) = (to, loudness(i / STEP + 1));
+            }
+            noise[i] * (from + (to - from) * (i % STEP) as f32 / STEP as f32)
         });
     }
 
@@ -295,59 +282,10 @@ impl Track {
         });
     }
 
-    /// The hum of electricity: harsh, and never quite steady.
-    pub fn buzz(&mut self, at: f32, life: f32, pitch: (f32, f32), gain: f32, shape: Shape) {
-        let count = (life * RATE as f32) as usize;
-        // Its loudness jumps about 40 times a second.
-        let jumps: Vec<f32> = (0..=count / 1100).map(|_| self.random()).collect();
-        let slide = Slide::new(pitch);
-        let mut phase = 0.0;
-        let mut level = 0.5;
-        self.add(at, life, |i| {
-            let x = i as f32 / count as f32;
-            level += (0.3 + 0.7 * jumps[i / 1100] - level) * 0.01;
-            phase = (phase + slide.at(x) / RATE as f32).fract();
-            let wave: f32 = (1..=12)
-                .map(|n| (phase * n as f32 * TAU).sin() / (n as f32).sqrt())
-                .sum();
-            wave * 0.4 * level * shape(x) * gain
-        });
-    }
-
-    /// Tiny snaps of noise at random moments.
-    pub fn crackle(&mut self, at: f32, life: f32, count: usize, pitch: (f32, f32), gain: f32) {
-        for _ in 0..count {
-            let from = at + life * self.random();
-            let middle = pitch.0 + (pitch.1 - pitch.0) * self.random();
-            let long = 0.006 + 0.022 * self.random();
-            let level = gain * (0.3 + 0.7 * self.random());
-            self.rush(from, long, (middle, middle * 0.7), 2.0, level, fall);
-        }
-    }
-
     /// Let some of another sound be heard in this one, as each side of a stereo sound is in the other.
     pub fn bleed(&mut self, other: &Track, gain: f32) {
         for (sample, other) in self.samples.iter_mut().zip(&other.samples) {
             *sample += other * gain;
-        }
-    }
-
-    /// Let everything so far come up from silence.
-    pub fn swell_in(&mut self, life: f32) {
-        let count = life * RATE as f32;
-        for (i, sample) in self.samples.iter_mut().take(count as usize).enumerate() {
-            *sample *= (i as f32 / count).powi(2);
-        }
-    }
-
-    /// Repeat everything so far a few times, ever softer.
-    pub fn echo(&mut self, delay: f32, gain: f32) {
-        let dry = self.samples.clone();
-        for i in 1..=3 {
-            let level = gain.powi(i);
-            self.add(delay * i as f32, dry.len() as f32 / RATE as f32, |n| {
-                dry[n] * level
-            });
         }
     }
 

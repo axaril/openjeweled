@@ -3,6 +3,7 @@
 //! makes it.
 
 mod recipes;
+mod scores;
 mod synth;
 
 use crate::{
