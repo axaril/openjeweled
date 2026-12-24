@@ -26,17 +26,35 @@ pub fn makes_match(colors: &Colors, p: Pos) -> bool {
         || reach(colors, p, -1, 0) + reach(colors, p, 1, 0) >= 2
 }
 
+/// Whether the gem at `p` is part of a line of four or more, or of two lines that cross at it.
+fn makes_special(colors: &Colors, p: Pos) -> bool {
+    let across = reach(colors, p, 0, -1) + reach(colors, p, 0, 1);
+    let down = reach(colors, p, -1, 0) + reach(colors, p, 1, 0);
+    across >= 3 || down >= 3 || (across >= 2 && down >= 2)
+}
+
+/// Whether there is a line of three or more already.
+pub fn has_match(colors: &Colors) -> bool {
+    positions().any(|p| makes_match(colors, p))
+}
+
 /// The swaps that would make a match.
 pub fn moves_in(colors: &Colors) -> Vec<Swap> {
-    find_moves(colors).collect()
+    find_moves(colors, makes_match).collect()
 }
 
 /// Whether there is any such swap. Stops at the first.
 pub fn has_move(colors: &Colors) -> bool {
-    find_moves(colors).next().is_some()
+    find_moves(colors, makes_match).next().is_some()
 }
 
-fn find_moves(colors: &Colors) -> impl Iterator<Item = Swap> {
+/// Whether there is a swap that would make a match of four or more in a line, or an L, T or +.
+pub fn has_special_move(colors: &Colors) -> bool {
+    find_moves(colors, makes_special).next().is_some()
+}
+
+/// The swaps after which `is_wanted` holds for one of the two gems.
+fn find_moves(colors: &Colors, is_wanted: fn(&Colors, Pos) -> bool) -> impl Iterator<Item = Swap> {
     let mut colors = *colors;
     positions()
         .flat_map(|a| [(a, a.offset(0, 1)), (a, a.offset(1, 0))])
@@ -49,9 +67,9 @@ fn find_moves(colors: &Colors) -> impl Iterator<Item = Swap> {
             colors[a.row][a.col] = cb;
             colors[b.row][b.col] = ca;
             // `from` is the gem that completes the match.
-            let swap = if makes_match(&colors, b) {
+            let swap = if is_wanted(&colors, b) {
                 Some(Swap { from: a, to: b })
-            } else if makes_match(&colors, a) {
+            } else if is_wanted(&colors, a) {
                 Some(Swap { from: b, to: a })
             } else {
                 None

@@ -1,10 +1,8 @@
 //! Gems falling into the holes, and new ones that follow them.
 
-use super::{Cause, Event, GemState, Pos, SIZE, Sim, TICK_HZ, gem::Cell, matching::has_move};
+use super::{Cause, Event, GemState, Pos, SIZE, Sim, TICK_HZ, gem::Cell, generation::Batch};
 
 const DT: f32 = 1.0 / TICK_HZ as f32;
-/// How often to redraw the colours of new gems that would leave no move.
-const RECOLOR_ATTEMPTS: u32 = 20;
 /// Rows per second squared.
 const GRAVITY: f32 = 38.0;
 /// Rows per second.
@@ -62,8 +60,7 @@ impl Sim {
                 let Cell::Empty(cause) = self.cells[row][col] else {
                     unreachable!("counted as empty above")
                 };
-                let color = self.rng.color();
-                let mut gem = self.new_gem(color, y, cause);
+                let mut gem = self.new_gem(y, cause);
                 gem.vy = vy;
                 self.cells[row][col] = Cell::Gem(gem);
                 spawned.push(Pos::new(row, col));
@@ -71,26 +68,7 @@ impl Sim {
             }
         }
         if !spawned.is_empty() {
-            self.recolor_until_playable(&spawned);
-        }
-    }
-
-    /// Prefer colours for new gems that leave a move on the board once everything lands.
-    fn recolor_until_playable(&mut self, spawned: &[Pos]) {
-        if self.has_hypercube() {
-            return;
-        }
-        for _ in 0..RECOLOR_ATTEMPTS {
-            let landed = self.colors_where(|p| self.gem(p).is_some_and(|gem| !gem.is_doomed()));
-            if has_move(&landed) {
-                break;
-            }
-            for &p in spawned {
-                let color = self.rng.color();
-                if let Some(gem) = self.gem_mut(p) {
-                    gem.color = color;
-                }
-            }
+            self.draw_colors(&spawned, Batch::Refill);
         }
     }
 

@@ -13,6 +13,7 @@ mod event;
 mod explosions;
 mod falling;
 mod gem;
+mod generation;
 mod grid;
 mod hurrah;
 mod leaps;
@@ -39,6 +40,7 @@ pub use variant::Variant;
 
 use explosions::Storm;
 use gem::Cell;
+use generation::Batch;
 use matching::{Colors, has_move};
 use rng::Rng;
 use scoring::ActiveMove;
@@ -99,22 +101,21 @@ impl Sim {
             tick: 0,
             score: 0,
         };
-        let colors = sim.fresh_colors();
-        for (row, line) in colors.iter().enumerate() {
-            for (col, &color) in line.iter().enumerate() {
-                // Drop in from above, bottom rows first.
-                let y = row as f32 - SIZE as f32 - (SIZE - row) as f32 * 0.3;
-                sim.cells[row][col] = Cell::Gem(sim.new_gem(color, y, None));
-            }
+        for Pos { row, col } in positions() {
+            // Drop in from above, bottom rows first.
+            let y = row as f32 - SIZE as f32 - (SIZE - row) as f32 * 0.3;
+            sim.cells[row][col] = Cell::Gem(sim.new_gem(y, None));
         }
+        sim.draw_board();
         sim
     }
 
-    fn new_gem(&mut self, color: usize, y: f32, cause: Option<Cause>) -> Gem {
+    /// A gem without a colour of its own yet, see [`Sim::draw_colors`].
+    fn new_gem(&mut self, y: f32, cause: Option<Cause>) -> Gem {
         self.next_gem += 1;
         Gem {
             id: self.next_gem,
-            color,
+            color: 0,
             y,
             vy: 0.0,
             state: GemState::Free,
@@ -123,30 +124,6 @@ impl Sim {
             countdown: None,
             protected_until: 0,
             cause,
-        }
-    }
-
-    /// Random colours with no ready-made match and at least one move.
-    fn fresh_colors(&mut self) -> [[usize; SIZE]; SIZE] {
-        loop {
-            let mut colors = [[0; SIZE]; SIZE];
-            for row in 0..SIZE {
-                for col in 0..SIZE {
-                    colors[row][col] = loop {
-                        let c = self.rng.color();
-                        let across =
-                            col >= 2 && colors[row][col - 1] == c && colors[row][col - 2] == c;
-                        let down =
-                            row >= 2 && colors[row - 1][col] == c && colors[row - 2][col] == c;
-                        if !across && !down {
-                            break c;
-                        }
-                    };
-                }
-            }
-            if has_move(&colors.map(|line| line.map(Some))) {
-                return colors;
-            }
         }
     }
 
@@ -241,6 +218,12 @@ impl Sim {
         events
     }
 
+    /// Draw new colours for every gem.
+    fn draw_board(&mut self) {
+        let all: Vec<Pos> = positions().collect();
+        self.draw_colors(&all, Batch::Board);
+    }
+
     /// Recolour the board if it has come to rest without a move left.
     fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
         if !self.accepts_moves() {
@@ -250,12 +233,7 @@ impl Sim {
         if !self.is_settled() || self.has_hypercube() || has_move(&self.colors_at_rest()) {
             return;
         }
-        let colors = self.fresh_colors();
-        for p in positions() {
-            if let Some(gem) = self.gem_mut(p) {
-                gem.color = colors[p.row][p.col];
-            }
-        }
+        self.draw_board();
         events.push(Event::Shuffled);
     }
 }

@@ -1,6 +1,10 @@
 use super::{
     gem::{CLEAR_TICKS, SWAP_TICKS},
-    matching::{Colors, crossing, earned_specials, match_groups, moves_in},
+    generation::Batch,
+    matching::{
+        Colors, crossing, earned_specials, has_match, has_move, has_special_move, match_groups,
+        moves_in,
+    },
     *,
 };
 
@@ -58,6 +62,82 @@ fn new_boards_settle_without_matching() {
         assert_eq!(sim.score, 0);
         assert!(!sim.available_moves().is_empty());
     }
+}
+
+/// The colours of the whole board, whether it has landed or not.
+fn colors(sim: &Sim) -> Colors {
+    sim.colors_where(|_| true)
+}
+
+/// A move that earns a special gem is held out for, but not at all costs.
+#[test]
+fn new_boards_mostly_offer_a_special_gem() {
+    let boards = || (0..200).map(|seed| colors(&Sim::new(seed, Variant::Classic)));
+    assert!(boards().all(|board| !has_match(&board) && has_move(&board)));
+    let special = boards().filter(has_special_move).count();
+    assert!((100..200).contains(&special), "{special} of 200");
+}
+
+#[test]
+fn special_moves_are_four_in_a_line_or_crossing_lines() {
+    // The rest of the board is empty.
+    let with = |cells: &[(usize, usize)], other: (usize, usize)| {
+        let mut colors: Colors = [[None; SIZE]; SIZE];
+        for &(row, col) in cells {
+            colors[row][col] = Some(0);
+        }
+        colors[other.0][other.1] = Some(1);
+        colors
+    };
+    let three = with(&[(4, 0), (4, 1), (3, 2)], (4, 2));
+    assert!(has_move(&three) && !has_special_move(&three));
+    assert!(has_special_move(&with(
+        &[(4, 0), (4, 1), (3, 2), (4, 3)],
+        (4, 2)
+    )));
+    assert!(has_special_move(&with(
+        &[(4, 0), (4, 1), (3, 2), (5, 2), (6, 2)],
+        (4, 2)
+    )));
+}
+
+/// The top two rows are new, and nothing below them can be matched.
+#[test]
+fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
+    let new: Vec<Pos> = positions().filter(|p| p.row < 2).collect();
+    let refills = |variant, score| {
+        let mut sim = Sim::new(1, variant);
+        let boards: Vec<Colors> = (0..500)
+            .map(|_| {
+                for p in positions() {
+                    sim.gem_mut(p).unwrap().color = (p.col + 2 * p.row) % COLORS;
+                }
+                let before = colors(&sim);
+                assert!(!has_move(&before));
+                sim.score = score;
+                sim.draw_colors(&new, Batch::Refill);
+                let after = colors(&sim);
+                assert_eq!(before[2..], after[2..], "only new gems change");
+                after
+            })
+            .collect();
+        assert!(boards.iter().any(has_match), "cascades may go on");
+        boards.iter().filter(|board| !has_move(board)).count()
+    };
+    assert_eq!(refills(Variant::Classic, 0), 0);
+    assert_eq!(refills(Variant::Blitz, 0), 0);
+    assert_eq!(refills(Variant::Blitz, 1_000_000), 0);
+    assert!(refills(Variant::Classic, 1_000_000) > 0);
+}
+
+#[test]
+fn a_refill_that_cannot_leave_a_move_is_taken_as_it_is() {
+    let mut sim = Sim::new(1, Variant::Blitz);
+    sim.cells = [[Cell::Empty(None); SIZE]; SIZE];
+    let gem = sim.new_gem(0.0, None);
+    sim.cells[0][0] = Cell::Gem(gem);
+    sim.draw_colors(&[Pos::new(0, 0)], Batch::Refill);
+    assert!(sim.gem(Pos::new(0, 0)).unwrap().color < COLORS);
 }
 
 #[test]
