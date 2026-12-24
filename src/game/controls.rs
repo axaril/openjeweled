@@ -74,7 +74,7 @@ fn setup_for(digit: usize, shift: bool) -> Option<Setup> {
 }
 
 fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: MessageWriter<Action>) {
-    if keys.just_pressed(KeyCode::KeyH) {
+    if keys.any_just_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
         actions.write(Action::Hint);
     }
     if keys.just_pressed(KeyCode::KeyR) {

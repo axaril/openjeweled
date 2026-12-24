@@ -97,7 +97,7 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     ));
 
     let rows = [
-        ("HINT", "H", Action::Hint),
+        ("HINT", "Ctrl", Action::Hint),
         ("MENU", "Esc", Action::OpenMenu),
     ];
     // Not for players: it is left out of release builds.
