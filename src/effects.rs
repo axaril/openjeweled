@@ -17,7 +17,7 @@ mod tape;
 mod warp;
 
 use crate::{
-    Frame,
+    Frame, board,
     game::{Action, Game, SimEvent},
     gem::{self, GEM_COLORS, GemMaterial, Shard},
     layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, pos_center, z},
@@ -60,7 +60,7 @@ const BLAST_WARP_LIFE: f32 = 0.75;
 const BLAST_SIZE: f32 = 1.2;
 
 /// How long the making of a flame gem is shown, in seconds.
-const IGNITE_LIFE: f32 = 0.7;
+const IGNITE_LIFE: f32 = 0.8;
 
 /// The same for a lightning gem.
 const CHARGE_LIFE: f32 = 0.7;
@@ -123,6 +123,7 @@ pub fn plugin(app: &mut App) {
             (
                 spawn,
                 clear,
+                follow,
                 motion::systems().run_if(|game: Res<Game>| !game.is_stopped()),
                 warp::bend,
             )
@@ -195,6 +196,7 @@ impl Counter {
 struct Stage<'w, 's> {
     commands: Commands<'w, 's>,
     art: Res<'w, EffectArt>,
+    game: Res<'w, Game>,
     counter: Local<'s, Counter>,
 }
 
@@ -218,7 +220,7 @@ impl Stage<'_, '_> {
         let center = |p: &Pos| pos_center(*p);
         for earned in &m.specials {
             match earned.kind {
-                SpecialKind::Flame => self.ignite(center(&earned.at)),
+                SpecialKind::Flame => self.ignite(earned.at),
                 SpecialKind::Lightning => self.charge(center(&earned.at)),
                 SpecialKind::Hypercube => {
                     self.warp(center(&earned.at), FOLD_LIFE, FOLD_SIZE);
@@ -332,10 +334,15 @@ impl Stage<'_, '_> {
     }
 
     /// A flame gem is made.
-    fn ignite(&mut self, center: Vec2) {
+    fn ignite(&mut self, p: Pos) {
         // In front of the gem, which it lights up.
-        let place = at(center, z::SHARDS + 1.0);
-        self.play(|art| &art.ignite, place, IGNITE_LIFE);
+        let place = at(pos_center(p), z::SHARDS + 1.0);
+        let effect = self.play(|art| &art.ignite, place, IGNITE_LIFE);
+        // The gem falls if the match has left holes below it.
+        let mut gems = self.game.visible_sim().gems();
+        if let Some((_, gem)) = gems.find(|(at, _)| *at == p) {
+            self.commands.entity(effect).insert(Following(gem.id));
+        }
     }
 
     /// A flame gem goes off.
@@ -412,23 +419,37 @@ impl Stage<'_, '_> {
             .spawn((at(center, z::SHARDS), Fading::new(life), Exploding { size }));
     }
 
-    /// An effect that a shader plays once. `life` is in seconds.
+    /// An effect that a shader plays once. `life` is in seconds. Returns its entity.
     fn play<M: Material2d>(
         &mut self,
         drawn: impl Fn(&EffectArt) -> &Drawn<M>,
         place: Transform,
         life: f32,
-    ) {
+    ) -> Entity {
         let (mesh, material) = drawn(&self.art);
         let seed = self.counter.next() as u16;
-        self.commands.spawn((
-            Mesh2d(mesh.clone()),
-            MeshMaterial2d(material.clone()),
-            burst::pack(0.0, seed),
-            place.with_scale(burst::SCALE),
-            Fading::new(life),
-            Bursting { seed },
-        ));
+        self.commands
+            .spawn((
+                Mesh2d(mesh.clone()),
+                MeshMaterial2d(material.clone()),
+                burst::pack(0.0, seed),
+                place.with_scale(burst::SCALE),
+                Fading::new(life),
+                Bursting { seed },
+            ))
+            .id()
+    }
+}
+
+/// Goes where the gem with this id goes. Stays where it is once the gem is gone.
+#[derive(Component)]
+struct Following(u32);
+
+fn follow(game: Res<Game>, mut effects: Query<(&Following, &mut Transform)>) {
+    for (Following(id), mut transform) in &mut effects {
+        if let Some(middle) = board::middle_of(&game, *id) {
+            transform.translation = middle.extend(transform.translation.z);
+        }
     }
 }
 

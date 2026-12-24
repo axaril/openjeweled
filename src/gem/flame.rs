@@ -19,8 +19,8 @@ pub struct FlameMaterial {
 }
 
 impl Aura for FlameMaterial {
-    /// Behind the gem.
-    const DEPTH: f32 = -0.1;
+    /// In front of the gem, to hide its outline and shadow.
+    const DEPTH: f32 = 0.1;
 
     fn around(edge: Edge) -> Self {
         Self { edge }

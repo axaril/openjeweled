@@ -239,6 +239,12 @@ struct GemParts {
     material: &'static mut MeshMaterial2d<GemMaterial>,
 }
 
+/// Where the gem with this id is drawn, if it is still there. For effects that go with it.
+pub fn middle_of(game: &Game, id: u32) -> Option<Vec2> {
+    let (p, gem) = game.visible_sim().gems().find(|(_, gem)| gem.id == id)?;
+    Some(Pose::of(p, gem).transform().translation.xy())
+}
+
 /// Give every gem on the board an entity that looks like it, and despawn the others.
 fn draw_gems(
     mut commands: Commands,

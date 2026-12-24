@@ -65,8 +65,9 @@ fn aura_corner(index: u32, local: vec2<f32>) -> Varyings {
     return out;
 }
 
-/// The way from the nearest point of the gem to `p`. Zero inside the gem.
-fn from_gem(p: vec2<f32>) -> vec2<f32> {
+/// The way from the nearest point of the gem's edge to `p`, and in z how far that is, negative inside
+/// the gem.
+fn from_edge(p: vec2<f32>) -> vec3<f32> {
     var nearest = vec2<f32>(100.0);
     var least = 20000.0;
     var inside = true;
@@ -86,7 +87,14 @@ fn from_gem(p: vec2<f32>) -> vec2<f32> {
         }
         a = b;
     }
-    return select(nearest, vec2<f32>(0.0), inside);
+    let far = sqrt(least);
+    return vec3<f32>(nearest, select(far, -far, inside));
+}
+
+/// The way from the nearest point of the gem to `p`. Zero inside the gem.
+fn from_gem(p: vec2<f32>) -> vec2<f32> {
+    let away = from_edge(p);
+    return select(vec2<f32>(0.0), away.xy, away.z > 0.0);
 }
 
 /// The point on the edge of the gem in this direction from its middle, and in z and w the way
