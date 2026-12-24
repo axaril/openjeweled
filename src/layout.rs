@@ -6,10 +6,7 @@
 //! The board is always in the same place. In a tall window the camera shows another area around it,
 //! and the interface is above and below the board instead of beside it: see [`Orientation`].
 
-use crate::{
-    game::Game,
-    sim::{Pos, SIZE},
-};
+use crate::sim::{Pos, SIZE};
 use bevy::{camera::ScalingMode, prelude::*};
 
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
@@ -31,8 +28,6 @@ pub const FOOTER: f32 = 160.0;
 /// In portrait, the room around the panel, and below it for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
-/// In portrait, the room that the buttons of debug mode need below that.
-const DEBUG_ROOM: f32 = 326.0;
 
 /// Which of the two arrangements of the interface is on screen.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -129,7 +124,6 @@ fn setup(mut commands: Commands) {
 /// Choose the orientation, and fit its view in the window. The background fills what is left.
 fn fit_window(
     window: Single<&Window>,
-    game: Res<Game>,
     mut orientation: ResMut<Orientation>,
     camera: Single<(&mut Projection, &mut Transform), With<Camera2d>>,
     mut shown: Local<Option<Rect>>,
@@ -141,10 +135,7 @@ fn fit_window(
     }
     let best = Orientation::best_for(size);
     orientation.set_if_neq(best);
-    let mut view = best.view();
-    if best == Orientation::Portrait && game.debug {
-        view.max.y += DEBUG_ROOM;
-    }
+    let view = best.view();
     if *shown == Some(view) {
         return;
     }

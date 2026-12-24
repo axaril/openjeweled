@@ -1,41 +1,47 @@
-//! Prepares something to try out, for debug mode: a special gem, or five in a line, that takes
-//! one swap to use.
+//! Prepares something to try out, for debug mode: a match or a special gem that takes one swap
+//! to use.
 
 use super::{
-    COLORS, Gem, Pos, Sim, SpecialKind, Swap,
-    matching::{Colors, makes_match, match_groups, moves_in},
+    COLORS, Gem, Pos, SIZE, Sim, SpecialKind, Swap,
+    matching::{Colors, match_groups, moves_in},
     positions,
 };
+use std::ops::RangeInclusive;
 
 /// What to prepare.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Setup {
-    /// A flame gem, and two gems to match it with.
-    Flame,
-    /// The same with a lightning gem.
-    Lightning,
-    /// Four gems in a line with a gap, and a fifth beside the gap.
-    Five,
-    /// A swap that makes three in a row, while a fourth gem is falling into place beside them.
-    /// Gives the match something to wait for if the swap is made at once.
-    Waiting,
-    /// An L or T with a line of four, which leaves both a lightning gem and a flame gem.
-    Multi,
-    /// A hypercube. If there is one already, beside it, so that the two can be swapped.
-    Hypercube,
+    /// A swap that matches this many in a line, see [`Setup::LINES`].
+    Line(usize),
+    /// An L or T, of a line of this many and one of three, see [`Setup::MULTIS`].
+    Multi(usize),
+    /// A flame gem or a lightning gem, and two gems to match it with. Or a hypercube: if there is
+    /// one already, beside it, so that the two can be swapped.
+    Special(SpecialKind),
+    /// A swap that matches a row of this many but for one, which is still falling into place, see
+    /// [`Setup::WAITS`]. Gives the match something to wait for if the swap is made at once.
+    Waiting(usize),
 }
+
+/// The longest line that a swap can complete: two gems on each side of the one that moves. In a
+/// longer one, three or more must be next to each other before.
+const LONGEST: usize = 5;
 
 /// How many rows the fourth gem falls. It has to take longer than the swap.
 const LIFT: usize = 5;
 
 impl Setup {
-    fn special(self) -> Option<SpecialKind> {
-        match self {
-            Self::Flame => Some(SpecialKind::Flame),
-            Self::Lightning => Some(SpecialKind::Lightning),
-            Self::Hypercube => Some(SpecialKind::Hypercube),
-            Self::Five | Self::Waiting | Self::Multi => None,
-        }
+    /// The lengths there are of each, for which `ui/debug.rs` has buttons.
+    #[cfg(test)]
+    pub const LINES: RangeInclusive<usize> = 4..=SIZE;
+    pub const MULTIS: RangeInclusive<usize> = 3..=SIZE;
+    #[cfg(test)]
+    pub const WAITS: RangeInclusive<usize> = 4..=LONGEST;
+
+    /// Whether part of the line has to match already. The rules leave such a match alone until
+    /// a move reaches it, as its gems have no [`Cause`](super::Cause).
+    fn is_ready_made(self) -> bool {
+        matches!(self, Self::Line(length) | Self::Multi(length) if length > LONGEST)
     }
 }
 
@@ -56,7 +62,7 @@ impl Plan {
             .map(move |&p| if p == to { from } else { p })
     }
 
-    /// The gem at the end of the line that is to fall into place, in [`Setup::Waiting`].
+    /// The gem at the end of the row that is to fall into place, in [`Setup::Waiting`].
     fn last_to_land(&self) -> Pos {
         let (first, last) = (self.line[0], self.line[self.line.len() - 1]);
         if self.swap.to == first { last } else { first }
@@ -70,18 +76,19 @@ impl Sim {
         if !self.is_settled() {
             return None;
         }
-        if setup == Setup::Hypercube {
+        if setup == Setup::Special(SpecialKind::Hypercube) {
             return self.prepare_hypercube();
         }
+        let others = self.worthwhile(&self.colors_at_rest());
         let mut plans = plans(setup);
         let mut spoiling = None;
         while !plans.is_empty() {
             let pick = self.rng.next() as usize % plans.len();
             let plan = plans.swap_remove(pick);
-            if !self.is_possible(&plan) {
+            if !self.is_possible(&plan, setup.is_ready_made()) {
                 continue;
             }
-            if self.spares_others(&plan) {
+            if self.spares(&others, &plan) {
                 return Some(self.carry_out(&plan, setup));
             }
             spoiling.get_or_insert(plan);
@@ -102,7 +109,7 @@ impl Sim {
         if swaps.iter().any(|swap| is_cube(swap.to)) {
             swaps.retain(|swap| is_cube(swap.to));
         }
-        // As in `spares_others`.
+        // As in `spares`.
         let colors = self.colors_at_rest();
         let before = self.worthwhile(&colors);
         let spares_others = |swap: &Swap| {
@@ -131,27 +138,34 @@ impl Sim {
         colors
     }
 
-    /// Whether the plan makes just the match it should, and only once the swap is made.
-    fn is_possible(&self, plan: &Plan) -> bool {
+    /// Whether the plan makes just the match it should, and only once the swap is made. If
+    /// `ready_made`, parts of that match may be there before.
+    fn is_possible(&self, plan: &Plan, ready_made: bool) -> bool {
         let is_plain = |p| self.gem(p).is_some_and(|gem| gem.special.is_none());
-        let before = self.colors_after(plan);
         // Swapping a hypercube would set it off.
-        if self.gem(plan.swap.to).is_some_and(Gem::is_hypercube) {
+        let is_in_the_way = |gem: &Gem| gem.is_hypercube() || gem.color == plan.color;
+        if self.gem(plan.swap.to).is_some_and(is_in_the_way) || !plan.colored().all(is_plain) {
             return false;
         }
-        if !plan.colored().all(is_plain) || plan.colored().any(|p| makes_match(&before, p)) {
+        let before = self.colors_after(plan);
+        let is_early = |(_, cells): &(usize, Vec<Pos>)| {
+            plan.colored().any(|p| cells.contains(&p))
+                && !(ready_made && cells.iter().all(|p| plan.line.contains(p)))
+        };
+        if match_groups(&before).iter().any(is_early) {
             return false;
         }
-        let groups = match_groups(&swapped(before, plan.swap));
-        groups.len() == 1 && groups[0].1 == plan.line
+        let made = matches_of(&before, plan.swap);
+        made.len() == 1 && made[0] == plan.line
     }
 
-    /// Whether what was prepared earlier can still be used.
-    fn spares_others(&self, plan: &Plan) -> bool {
+    /// Whether what was prepared earlier, `others`, can still be used.
+    fn spares(&self, others: &[(Swap, Vec<Pos>)], plan: &Plan) -> bool {
+        if others.is_empty() {
+            return true;
+        }
         let after = self.worthwhile(&self.colors_after(plan));
-        self.worthwhile(&self.colors_at_rest())
-            .iter()
-            .all(|found| after.contains(found))
+        others.iter().all(|found| after.contains(found))
     }
 
     /// The swaps that match a special gem, or five gems, each with the match it makes.
@@ -168,7 +182,7 @@ impl Sim {
                 };
                 self.gem(p).is_some_and(|gem| gem.special.is_some())
             };
-            for (_, cells) in match_groups(&swapped(*colors, swap)) {
+            for cells in matches_of(colors, swap) {
                 if cells.len() >= 5 || cells.iter().any(|&p| is_special(p)) {
                     found.push((swap, cells));
                 }
@@ -184,9 +198,12 @@ impl Sim {
             }
         }
         if let Some(gem) = self.gem_mut(plan.swap.from) {
-            gem.special = setup.special();
+            gem.special = match setup {
+                Setup::Special(kind) => Some(kind),
+                _ => None,
+            };
         }
-        if setup == Setup::Waiting {
+        if let Setup::Waiting(_) = setup {
             self.lift(plan.last_to_land());
         }
         plan.swap
@@ -202,6 +219,16 @@ impl Sim {
             }
         }
     }
+}
+
+/// The matches that a swap makes. Leaves out those that were there before, which only
+/// [`Setup::is_ready_made`] brings about.
+fn matches_of(colors: &Colors, swap: Swap) -> Vec<Vec<Pos>> {
+    match_groups(&swapped(*colors, swap))
+        .into_iter()
+        .map(|(_, cells)| cells)
+        .filter(|cells| cells.contains(&swap.from) || cells.contains(&swap.to))
+        .collect()
 }
 
 fn swapped(mut colors: Colors, Swap { from, to }: Swap) -> Colors {
@@ -239,14 +266,14 @@ fn shapes(setup: Setup, to: Pos) -> Vec<Vec<Pos>> {
     let across = |length| lines(to, length, (0, 1));
     let down = |length| lines(to, length, (1, 0));
     match setup {
-        Setup::Flame | Setup::Lightning => [across(3), down(3)].concat(),
-        Setup::Five => [across(5), down(5)].concat(),
         // It needs no match.
-        Setup::Hypercube => Vec::new(),
+        Setup::Special(SpecialKind::Hypercube) => Vec::new(),
+        Setup::Special(_) => [across(3), down(3)].concat(),
+        Setup::Line(length) => [across(length), down(length)].concat(),
         // The falling gem must land in a row, and be in sight all the way.
-        Setup::Waiting if to.row < LIFT => Vec::new(),
-        Setup::Waiting => across(4),
-        Setup::Multi => [(across(4), down(3)), (across(3), down(4))]
+        Setup::Waiting(_) if to.row < LIFT => Vec::new(),
+        Setup::Waiting(length) => across(length),
+        Setup::Multi(length) => [(across(length), down(3)), (across(3), down(length))]
             .iter()
             .flat_map(|(rows, columns)| {
                 rows.iter()
@@ -256,9 +283,12 @@ fn shapes(setup: Setup, to: Pos) -> Vec<Vec<Pos>> {
     }
 }
 
-/// The lines of this length through `to`, in one direction.
-fn lines(to: Pos, length: i32, (row, col): (i32, i32)) -> Vec<Vec<Pos>> {
-    (0..length)
+/// The lines of this length through `to`, in one direction. In those longer than a swap can
+/// complete, `to` is not near an end, so that as little as possible matches before.
+fn lines(to: Pos, length: usize, (row, col): (i32, i32)) -> Vec<Vec<Pos>> {
+    let margin = if length > LONGEST { 2 } else { 0 };
+    let length = length as i32;
+    (margin..length - margin)
         .filter_map(|before| {
             (0..length)
                 .map(|i| to.offset(row * (i - before), col * (i - before)))

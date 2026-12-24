@@ -123,7 +123,7 @@ pub fn plugin(app: &mut App) {
             (
                 spawn,
                 clear,
-                motion::systems().run_if(|game: Res<Game>| !game.is_paused()),
+                motion::systems().run_if(|game: Res<Game>| !game.is_stopped()),
                 warp::bend,
             )
                 .chain(),

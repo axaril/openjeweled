@@ -313,7 +313,10 @@ fn is_click(action: Action, game: &Game) -> bool {
     match action {
         Action::Replay => game.is_replaying(),
         Action::SkipReplay | Action::OpenMenu | Action::Resume | Action::NewGame => true,
-        Action::Hint | Action::ToggleDebug | Action::Prepare(_) | Action::Quit => false,
+        Action::ToggleDebug | Action::Queue(_) => true,
+        // Not if it was ignored.
+        Action::Prepare(_) => game.is_playing(),
+        Action::Hint | Action::Quit => false,
     }
 }
 

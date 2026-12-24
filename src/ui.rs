@@ -4,6 +4,7 @@
 //! The style is that of a plain web page: panels with thin borders, monospaced text, and lists of
 //! rows between rules, where the row under the pointer is inverted.
 
+mod debug;
 mod panel;
 mod widgets;
 
@@ -14,7 +15,7 @@ use crate::{
         BOARD, BOARD_SIZE, DESIGN, FOOTER, HEADER, Orientation, SIDEBAR, VIEW_CENTER, at,
         visible_if, z,
     },
-    sim::{Setup, level_for},
+    sim::level_for,
 };
 use bevy::{prelude::*, sprite::Anchor};
 use widgets::{ACCENT, INK, Ink, LINE, MUTED, button, spawn_heading, spawn_rows, text};
@@ -25,8 +26,6 @@ const PADDING: f32 = 44.0;
 const GAP: f32 = 48.0;
 /// How far a number is below its heading, before scaling.
 const NUMBER_BELOW: f32 = 58.0;
-/// The same for a heading and the top of the buttons below it.
-const HEADING_ABOVE: f32 = 38.0;
 
 /// Where buttons are. They fill one column after another.
 pub struct Grid {
@@ -63,15 +62,9 @@ pub struct Places {
     pub replay: Vec2,
     /// The middle of the menu.
     middle: Vec2,
-    /// The buttons of debug mode.
+    /// The button that opens the dialog of debug mode, which is described in `ui/debug.rs`.
     pub debug: Grid,
 }
-
-/// In portrait, the panel below everything else with the buttons of debug mode.
-const DEBUG_PANEL: Rect = Rect {
-    min: Vec2::new(BOARD.x, 1368.0),
-    max: Vec2::new(BOARD.x + BOARD_SIZE, 1660.0),
-};
 
 impl Places {
     pub const fn of(orientation: Orientation) -> Self {
@@ -101,9 +94,9 @@ impl Places {
             replay: Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1118.0),
             middle: VIEW_CENTER,
             debug: Grid {
-                first: Vec2::new(MIDDLE, 595.0),
-                size: Vec2::new(WIDTH, 48.0),
-                per_column: 6,
+                first: Vec2::new(MIDDLE, 820.0),
+                size: Vec2::new(WIDTH, 72.0),
+                per_column: 1,
                 scale: 1.0,
             },
         }
@@ -119,14 +112,14 @@ impl Places {
         /// Has room for millions.
         const SCORE: f32 = 592.0;
         const HALF: f32 = (WIDTH - GAP) / 2.0;
-        const THIRD: f32 = (WIDTH - 2.0 * GAP) / 3.0;
+        const LEVEL: f32 = WIDTH - SCORE - GAP;
         Self {
             scale: SCALE,
             title: Vec2::new(LEFT, TOP + 62.0),
             score: Vec2::new(LEFT, TOP + 138.0),
             score_width: SCORE,
             level: Vec2::new(LEFT + SCORE + GAP, TOP + 138.0),
-            level_width: WIDTH - SCORE - GAP,
+            level_width: LEVEL,
             buttons: Grid {
                 first: Vec2::new(LEFT + HALF / 2.0, BOTTOM - FOOTER / 2.0),
                 size: Vec2::new(HALF, 72.0 * SCALE),
@@ -136,9 +129,10 @@ impl Places {
             replay: Vec2::new(MIDDLE, BOTTOM + 64.0),
             middle: Vec2::new(MIDDLE, BOARD.y + BOARD_SIZE / 2.0),
             debug: Grid {
-                first: Vec2::new(LEFT + THIRD / 2.0, DEBUG_PANEL.min.y + 127.0),
-                size: Vec2::new(THIRD, 90.0),
-                per_column: 2,
+                // Beside the title.
+                first: Vec2::new(LEFT + SCORE + GAP + LEVEL / 2.0, TOP + 62.0),
+                size: Vec2::new(LEVEL, 76.0),
+                per_column: 1,
                 scale: 1.3,
             },
         }
@@ -174,7 +168,7 @@ enum When {
     ReplayOffered,
     Replaying,
     Menu,
-    /// In debug mode, but only usable while playing.
+    /// The dialog of debug mode.
     Debug,
 }
 
@@ -200,12 +194,12 @@ impl Shown {
                 When::ReplayOffered => game.replay_offered(),
                 When::Replaying => game.is_replaying(),
                 When::Menu => game.is_paused(),
-                When::Debug => game.debug,
+                When::Debug => game.is_debugging(),
             }
     }
 
     fn usable(self, game: &Game, orientation: Orientation) -> bool {
-        let needs_play = matches!(self.when, When::InGame | When::Debug);
+        let needs_play = self.when == When::InGame;
         self.now(game, orientation) && (!needs_play || game.is_playing())
     }
 }
@@ -220,7 +214,7 @@ struct ScoreText {
 struct LevelText;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((panel::plugin, widgets::plugin))
+    app.add_plugins((debug::plugin, panel::plugin, widgets::plugin))
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -234,7 +228,6 @@ fn setup(mut commands: Commands) {
         spawn_status(&mut commands, on, &places);
         spawn_replay_controls(&mut commands, on, &places);
         spawn_menu(&mut commands, on, &places);
-        spawn_debug(&mut commands, on, &places);
     }
 }
 
@@ -274,6 +267,11 @@ fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         ("HINT", "H", Action::Hint),
         ("MENU", "Esc", Action::OpenMenu),
     ];
+    // Not for players: it is left out of release builds.
+    if cfg!(debug_assertions) {
+        let row = [("DEBUG", "G", Action::ToggleDebug)];
+        spawn_rows(commands, shown, &row, &places.debug, z::HUD);
+    }
     let buttons = &places.buttons;
     spawn_rows(commands, shown, &rows, buttons, z::HUD);
     let bottom_left = buttons.middle(0) + Vec2::new(-buttons.size.x, buttons.size.y) / 2.0;
@@ -327,15 +325,20 @@ fn spawn_replay_controls(commands: &mut Commands, on: Orientation, places: &Plac
     }
 }
 
-/// What is on the panel of the menu, and what dims the game behind it.
-fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
-    let shown = When::Menu.on(on);
+/// What dims the game behind a dialog.
+fn spawn_dimmer(commands: &mut Commands, shown: Shown, places: &Places) {
     commands.spawn((
         shown,
         // Large enough to dim windows of any shape.
         Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.55), DESIGN * 5.0),
         at(places.middle, z::DIALOG),
     ));
+}
+
+/// What is on the panel of the menu.
+fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
+    let shown = When::Menu.on(on);
+    spawn_dimmer(commands, shown, places);
     let grid = places.dialog();
     let width = grid.size.x;
     let left = places.middle - Vec2::new(width / 2.0, 128.0 * places.scale);
@@ -349,32 +352,6 @@ fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
         ("QUIT", "", Action::Quit),
     ];
     spawn_rows(commands, shown, &rows, &grid, z);
-}
-
-/// What debug mode can prepare.
-fn spawn_debug(commands: &mut Commands, on: Orientation, places: &Places) {
-    let shown = When::Debug.on(on);
-    let rows = [
-        ("FLAME", "1", Action::Prepare(Setup::Flame)),
-        ("LIGHTNING", "2", Action::Prepare(Setup::Lightning)),
-        ("FIVE", "3", Action::Prepare(Setup::Five)),
-        ("WAITING", "4", Action::Prepare(Setup::Waiting)),
-        ("MULTI", "5", Action::Prepare(Setup::Multi)),
-        ("HYPERCUBE", "6", Action::Prepare(Setup::Hypercube)),
-    ];
-    let grid = &places.debug;
-    let left = grid.first - grid.size / 2.0;
-    let right = grid.middle(rows.len() - 1).x + grid.size.x / 2.0;
-    spawn_heading(
-        commands,
-        shown,
-        "DEBUG",
-        left - Vec2::Y * HEADING_ABOVE * grid.scale,
-        right - left.x,
-        grid.scale,
-        z::HUD,
-    );
-    spawn_rows(commands, shown, &rows, grid, z::HUD);
 }
 
 fn show_hint_charge(

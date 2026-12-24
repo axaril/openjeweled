@@ -168,6 +168,7 @@ impl Replay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::SpecialKind;
 
     /// Play available moves at an interval, handing each finished move to `check`.
     fn play(seed: u64, ticks: u32, every: u32, mut check: impl FnMut(&Session, MoveId, u32)) {
@@ -208,12 +209,15 @@ mod tests {
     #[test]
     fn replays_include_debug_setups() {
         for setup in [
-            Setup::Flame,
-            Setup::Lightning,
-            Setup::Five,
-            Setup::Waiting,
-            Setup::Multi,
-            Setup::Hypercube,
+            Setup::Special(SpecialKind::Flame),
+            Setup::Special(SpecialKind::Lightning),
+            Setup::Special(SpecialKind::Hypercube),
+            Setup::Line(5),
+            Setup::Line(8),
+            Setup::Multi(4),
+            Setup::Multi(8),
+            Setup::Waiting(4),
+            Setup::Waiting(5),
         ] {
             let mut session = Session::new(3);
             while !session.sim().is_settled() {

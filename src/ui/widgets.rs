@@ -176,16 +176,21 @@ fn press_buttons(
     game: Res<Game>,
     orientation: Res<Orientation>,
     mut pointer: ResMut<Pointer>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut buttons: Query<(&mut Button, &Shown)>,
     mut actions: MessageWriter<Action>,
 ) {
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     for (mut button, shown) in &mut buttons {
         let over = shown.usable(&game, *orientation)
             && pointer.position.is_some_and(|p| button.contains(p));
         button.over = over;
         if over && pointer.just_pressed {
             pointer.just_pressed = false;
-            actions.write(button.action);
+            actions.write(match button.action {
+                Action::Prepare(setup) if shift => Action::Queue(setup),
+                action => action,
+            });
         }
     }
 }

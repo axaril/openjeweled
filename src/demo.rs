@@ -40,7 +40,13 @@ type Spot = fn(&Places) -> Vec2;
 const HINT: Spot = |places| places.buttons.middle(0);
 const MENU: Spot = |places| places.buttons.middle(1);
 const REPLAY: Spot = |places| places.replay;
+const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.dialog().middle(0);
+
+/// The middle of the button that prepares `setup`, in the dialog of debug mode.
+fn debug_button(places: &Places, setup: Setup) -> Vec2 {
+    places.debug_button(setup).expect("every setup has one")
+}
 
 enum Step {
     /// In seconds.
@@ -357,9 +363,9 @@ fn debug() -> Vec<Step> {
     vec![
         NewGame(7),
         Wait(0.5),
-        Do(Action::ToggleDebug),
         // Asked for while the gems still fall.
-        Press(|places| places.debug.middle(0)),
+        Press(DEBUG),
+        Press(|places| debug_button(places, Setup::Special(SpecialKind::Flame))),
         Wait(2.5),
         Check("flame gem is prepared", |g| {
             has_flame(g) && g.hint.is_some()
@@ -368,7 +374,8 @@ fn debug() -> Vec<Step> {
         DragHint,
         Wait(3.0),
         Check("flame gem is used", |g| !has_flame(g) && g.score() > 0),
-        Press(|places| places.debug.middle(1)),
+        Press(DEBUG),
+        Press(|places| debug_button(places, Setup::Special(SpecialKind::Lightning))),
         Wait(0.5),
         Check("lightning gem is prepared", |g| {
             has_lightning(g) && g.hint.is_some()
@@ -377,7 +384,8 @@ fn debug() -> Vec<Step> {
         DragHint,
         Wait(5.0),
         Check("lightning gem is used", |g| !has_lightning(g)),
-        Press(|places| places.debug.middle(2)),
+        Press(DEBUG),
+        Press(|places| debug_button(places, Setup::Line(5))),
         Wait(0.5),
         Check("five in a line is prepared", |g| g.hint.is_some()),
         Shot("13c-debug-five"),
@@ -388,16 +396,30 @@ fn debug() -> Vec<Step> {
         Check("it leaves a hypercube", has_cube),
         Check("no flame gem yet", |g| !has_flame(g)),
         // Swaps by itself, and the match waits for a fourth gem.
-        Press(|places| places.debug.middle(3)),
+        Press(DEBUG),
+        Press(|places| debug_button(places, Setup::Waiting(4))),
         Wait(0.3),
         Shot("13e-debug-waiting"),
         Wait(0.6),
         Shot("13f-debug-waited"),
         Check("the match waited for a fourth gem", has_flame),
         Wait(2.0),
-        Do(Action::ToggleDebug),
+        // Several at once, by keeping the dialog open.
+        Press(DEBUG),
+        Do(Action::Queue(Setup::Special(SpecialKind::Lightning))),
+        Do(Action::Queue(Setup::Line(4))),
+        Wait(0.3),
+        Check("two are queued", |g| g.is_debugging() && g.queued() == 2),
+        PointAt(|places| debug_button(places, Setup::Multi(5))),
         Wait(0.2),
-        Check("debug mode is off", |g| !g.debug),
+        Shot("13g-debug-dialog"),
+        Wait(0.3),
+        PointNowhere,
+        Do(Action::ToggleDebug),
+        Wait(0.5),
+        Check("both are prepared", |g| {
+            g.is_playing() && g.queued() == 0 && has_lightning(g) && g.hint.is_some()
+        }),
     ]
 }
 
@@ -407,8 +429,8 @@ fn multi() -> Vec<Step> {
     vec![
         NewGame(7),
         Wait(0.5),
-        Do(Action::ToggleDebug),
-        Press(|places| places.debug.middle(4)),
+        Press(DEBUG),
+        Press(|places| debug_button(places, Setup::Multi(4))),
         Wait(2.5),
         Check("a multimatch is prepared", |g| g.hint.is_some()),
         Shot("14-multi"),
@@ -418,8 +440,22 @@ fn multi() -> Vec<Step> {
         Check("it leaves both special gems", |g| {
             has_flame(g) && has_lightning(g)
         }),
-        Do(Action::ToggleDebug),
-        Wait(0.2),
+        // Longer than a swap can complete, so most of it matches before. It must stay until then.
+        NewGame(7),
+        Wait(0.5),
+        Press(DEBUG),
+        Press(|places| debug_button(places, Setup::Multi(8))),
+        Wait(2.5),
+        Check("a multimatch of eight is prepared", |g| {
+            g.hint.is_some() && g.visible_sim().is_settled()
+        }),
+        Shot("14c-multi-eight"),
+        DragHint,
+        Wait(0.6),
+        Shot("14d-multi-eight-matched"),
+        Check("it leaves a lightning gem and a hypercube", |g| {
+            has_lightning(g) && has_cube(g)
+        }),
     ]
 }
 
@@ -429,8 +465,7 @@ fn cube() -> Vec<Step> {
     vec![
         NewGame(7),
         Wait(0.5),
-        Do(Action::ToggleDebug),
-        Do(Action::Prepare(Setup::Five)),
+        Do(Action::Prepare(Setup::Line(5))),
         Wait(2.5),
         DragHint,
         Wait(0.3),
@@ -491,9 +526,9 @@ fn cube() -> Vec<Step> {
         Shot("16e-chain"),
         Wait(4.0),
         Check("hypercube is gone", |g| !has_cube(g)),
-        Do(Action::Prepare(Setup::Hypercube)),
+        Do(Action::Prepare(Setup::Special(SpecialKind::Hypercube))),
         Wait(0.3),
-        Do(Action::Prepare(Setup::Hypercube)),
+        Do(Action::Prepare(Setup::Special(SpecialKind::Hypercube))),
         Wait(0.6),
         Check("two hypercubes are prepared", |g| {
             let is_cube = |(_, gem): &(Pos, &Gem)| gem.is_hypercube();
@@ -515,8 +550,6 @@ fn cube() -> Vec<Step> {
         Shot("17d-all"),
         Wait(4.0),
         Check("both are gone", |g| !has_cube(g)),
-        Do(Action::ToggleDebug),
-        Wait(0.2),
     ]
 }
 

@@ -5,7 +5,7 @@ use crate::{
     input::Pointer,
     layout::{BOARD, CELL},
     replay::{AWESOME_POINTS, Replay, Session},
-    sim::{Event, Pos, SIZE, Setup, Sim, Swap, TICK_HZ},
+    sim::{Event, Pos, SIZE, Setup, Sim, SpecialKind, Swap, TICK_HZ},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -22,6 +22,8 @@ pub enum Mode {
     #[default]
     Playing,
     Paused,
+    /// Choosing what to prepare, in the dialog of debug mode.
+    Debugging,
     /// The live game waits while this runs.
     Replaying(Box<Replay>),
 }
@@ -52,8 +54,6 @@ pub struct Game {
     /// Seconds until the next hint can be had.
     hint_cooldown: f32,
     offer: Option<Offer>,
-    /// Shows the buttons that prepare gems to try out.
-    pub debug: bool,
     /// Asked for in debug mode, and done once the board is settled.
     setups: VecDeque<Setup>,
 }
@@ -77,7 +77,6 @@ impl Game {
             hint: None,
             hint_cooldown: 0.0,
             offer: None,
-            debug: false,
             setups: VecDeque::new(),
         }
     }
@@ -96,6 +95,20 @@ impl Game {
 
     pub fn is_paused(&self) -> bool {
         matches!(self.mode, Mode::Paused)
+    }
+
+    pub fn is_debugging(&self) -> bool {
+        matches!(self.mode, Mode::Debugging)
+    }
+
+    /// Whether everything on the board stands still behind a dialog.
+    pub fn is_stopped(&self) -> bool {
+        self.is_paused() || self.is_debugging()
+    }
+
+    /// How many things have been asked for in debug mode, but not prepared yet.
+    pub fn queued(&self) -> usize {
+        self.setups.len()
     }
 
     pub fn is_replaying(&self) -> bool {
@@ -150,7 +163,7 @@ impl Game {
     /// Advance what is on screen by one tick.
     fn step(&mut self) -> Vec<Event> {
         match &mut self.mode {
-            Mode::Paused => Vec::new(),
+            Mode::Paused | Mode::Debugging => Vec::new(),
             Mode::Replaying(replay) => {
                 let events = replay.step();
                 if replay.is_finished() {
@@ -169,7 +182,7 @@ impl Game {
             && let Some(swap) = self.session.prepare(setup)
         {
             self.drop_gestures();
-            if setup == Setup::Waiting {
+            if let Setup::Waiting(_) = setup {
                 // There is no time to do it by hand.
                 self.session.swap(swap);
             } else {
@@ -286,9 +299,12 @@ pub enum Action {
     OpenMenu,
     Resume,
     NewGame,
+    /// Open or close the dialog of debug mode.
     ToggleDebug,
-    /// Only in debug mode.
+    /// Get this ready to try out, and go back to the game.
     Prepare(Setup),
+    /// The same, but keep the dialog open to add more.
+    Queue(Setup),
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Quit,
 }
@@ -322,6 +338,36 @@ fn step(mut game: ResMut<Game>, mut events: MessageWriter<SimEvent>) {
     events.write_batch(game.step().into_iter().map(SimEvent));
 }
 
+const DIGITS: [KeyCode; 10] = [
+    KeyCode::Digit0,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
+/// What a digit prepares in debug mode. The notes in `ui/debug.rs` must match.
+fn setup_for(digit: usize, shift: bool) -> Option<Setup> {
+    if shift {
+        return Setup::MULTIS
+            .contains(&digit)
+            .then_some(Setup::Multi(digit));
+    }
+    Some(match digit {
+        1 => Setup::Special(SpecialKind::Flame),
+        2 => Setup::Special(SpecialKind::Lightning),
+        3 => Setup::Special(SpecialKind::Hypercube),
+        9 => Setup::Waiting(4),
+        0 => Setup::Waiting(5),
+        length => Setup::Line(length),
+    })
+}
+
 fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: MessageWriter<Action>) {
     if keys.just_pressed(KeyCode::KeyH) {
         actions.write(Action::Hint);
@@ -333,15 +379,13 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
     if cfg!(debug_assertions) && keys.just_pressed(KeyCode::KeyG) {
         actions.write(Action::ToggleDebug);
     }
-    for (key, setup) in [
-        (KeyCode::Digit1, Setup::Flame),
-        (KeyCode::Digit2, Setup::Lightning),
-        (KeyCode::Digit3, Setup::Five),
-        (KeyCode::Digit4, Setup::Waiting),
-        (KeyCode::Digit5, Setup::Multi),
-        (KeyCode::Digit6, Setup::Hypercube),
-    ] {
-        if keys.just_pressed(key) {
+    // Work without opening the dialog, too.
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    for (digit, key) in DIGITS.into_iter().enumerate() {
+        if cfg!(debug_assertions)
+            && keys.just_pressed(key)
+            && let Some(setup) = setup_for(digit, shift)
+        {
             actions.write(Action::Prepare(setup));
         }
     }
@@ -349,6 +393,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
         actions.write(match game.mode {
             Mode::Playing => Action::OpenMenu,
             Mode::Paused => Action::Resume,
+            Mode::Debugging => Action::ToggleDebug,
             Mode::Replaying(_) => Action::SkipReplay,
         });
     }
@@ -381,17 +426,24 @@ fn handle_actions(
             }
             Action::Resume => game.mode = Mode::Playing,
             Action::NewGame => {
-                *game = Game {
-                    debug: game.debug,
-                    ..Game::new(clock_seed())
-                }
+                *game = Game::new(clock_seed());
             }
             Action::ToggleDebug => {
-                game.debug = !game.debug;
-                game.setups.clear();
+                if game.is_debugging() {
+                    game.mode = Mode::Playing;
+                } else if !game.is_replaying() {
+                    game.drop_gestures();
+                    game.mode = Mode::Debugging;
+                }
             }
             Action::Prepare(setup) => {
-                if game.debug && game.is_playing() {
+                if game.is_playing() || game.is_debugging() {
+                    game.setups.push_back(*setup);
+                    game.mode = Mode::Playing;
+                }
+            }
+            Action::Queue(setup) => {
+                if game.is_debugging() {
                     game.setups.push_back(*setup);
                 }
             }
@@ -501,6 +553,31 @@ mod tests {
             let to = press_key(settled_game(), key, Pos::new(3, 3));
             assert_eq!(to, Some(Pos::new(row, col)), "{key:?}");
         }
+    }
+
+    #[test]
+    fn debug_setups_wait_for_the_dialog_to_close() {
+        let mut app = App::new();
+        app.insert_resource(settled_game())
+            .add_message::<Action>()
+            .add_systems(Update, handle_actions);
+        let mut act = |action| {
+            app.world_mut().write_message(action);
+            app.update();
+            let mut game = app.world_mut().resource_mut::<Game>();
+            game.step();
+            (game.is_debugging(), game.queued(), game.hint.is_some())
+        };
+        let (four, five) = (Setup::Line(4), Setup::Line(5));
+        assert_eq!(act(Action::Queue(four)), (false, 0, false), "not open");
+        assert_eq!(act(Action::ToggleDebug), (true, 0, false));
+        assert_eq!(act(Action::Queue(four)), (true, 1, false));
+        // Both are left, and the first is prepared at once.
+        assert_eq!(act(Action::Prepare(five)), (false, 1, true));
+        assert_eq!(act(Action::ToggleDebug), (true, 1, false));
+        assert_eq!(act(Action::ToggleDebug), (false, 0, true));
+        act(Action::OpenMenu);
+        assert_eq!(act(Action::Prepare(four)), (false, 0, false), "paused");
     }
 
     #[test]

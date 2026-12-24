@@ -617,14 +617,14 @@ fn a_hypercube_sets_off_the_special_gems_it_hits() {
 fn prepared_setups_take_one_swap_to_use() {
     for seed in 0..30 {
         let mut sim = Sim::new(seed);
-        assert_eq!(sim.prepare(Setup::Flame), None, "still falling");
+        assert_eq!(sim.prepare(Setup::Line(4)), None, "still falling");
         settle(&mut sim);
         let setups = [
-            Setup::Flame,
-            Setup::Lightning,
-            Setup::Five,
-            Setup::Multi,
-            Setup::Hypercube,
+            Setup::Special(SpecialKind::Flame),
+            Setup::Special(SpecialKind::Lightning),
+            Setup::Line(5),
+            Setup::Multi(4),
+            Setup::Special(SpecialKind::Hypercube),
         ];
         let swaps = setups.map(|setup| sim.prepare(setup).unwrap());
         assert!(sim.is_settled());
@@ -643,18 +643,67 @@ fn prepared_setups_take_one_swap_to_use() {
                 .find(|m| m.cells.contains(&swap.to));
             let kinds: Vec<_> = explosions(&events).iter().map(|e| e.kind).collect();
             match setup {
-                Setup::Flame => assert_eq!(kinds, [SpecialKind::Flame]),
-                Setup::Lightning => assert_eq!(kinds, [SpecialKind::Lightning]),
-                Setup::Hypercube => assert_eq!(kinds, [SpecialKind::Hypercube]),
-                Setup::Five => assert!(matched.unwrap().earns(SpecialKind::Hypercube)),
-                Setup::Multi => {
+                Setup::Special(kind) => assert_eq!(kinds, [kind]),
+                Setup::Line(_) => assert!(matched.unwrap().earns(SpecialKind::Hypercube)),
+                Setup::Multi(_) => {
                     let kinds: Vec<_> = matched.unwrap().specials.iter().map(|e| e.kind).collect();
                     assert_eq!(kinds, [SpecialKind::Lightning, SpecialKind::Flame]);
                 }
-                Setup::Waiting => unreachable!("has its own test"),
+                Setup::Waiting(_) => unreachable!("has its own test"),
             }
             settle(&mut sim);
         }
+    }
+}
+
+#[test]
+fn matches_of_every_length_can_be_prepared() {
+    use SpecialKind::*;
+    let setups = || {
+        let lines = Setup::LINES.map(Setup::Line);
+        lines.chain(Setup::MULTIS.map(Setup::Multi))
+    };
+    for (seed, setup) in (0..20).flat_map(|seed| setups().map(move |setup| (seed, setup))) {
+        let mut sim = Sim::new(seed);
+        settle(&mut sim);
+        let swap = sim.prepare(setup).unwrap();
+        // Even if part of it matches already, it stays until the swap.
+        for _ in 0..200 {
+            assert_eq!(sim.step(), [], "{setup:?}");
+        }
+        assert!(sim.swap(swap));
+        let events: Vec<Event> = (0..SWAP_TICKS).flat_map(|_| sim.step()).collect();
+        let matched = matches(&events);
+        assert_eq!(matched.len(), 1, "{setup:?}");
+        let kinds: Vec<_> = matched[0].specials.iter().map(|e| e.kind).collect();
+        let (gems, expected) = match setup {
+            Setup::Line(4) => (4, vec![Flame]),
+            Setup::Line(length) => (length, vec![Hypercube]),
+            Setup::Multi(3) => (5, vec![Lightning]),
+            Setup::Multi(4) => (6, vec![Lightning, Flame]),
+            Setup::Multi(length) => (length + 2, vec![Lightning, Hypercube]),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            (matched[0].cells.len(), kinds),
+            (gems, expected),
+            "{setup:?}"
+        );
+        settle(&mut sim);
+    }
+}
+
+#[test]
+fn a_long_match_is_not_spoilt_by_what_is_prepared_after_it() {
+    for seed in 0..20 {
+        let mut sim = Sim::new(seed);
+        settle(&mut sim);
+        let swap = sim.prepare(Setup::Line(8)).unwrap();
+        sim.prepare(Setup::Special(SpecialKind::Flame)).unwrap();
+        sim.prepare(Setup::Line(4)).unwrap();
+        assert!(sim.swap(swap));
+        let events: Vec<Event> = (0..SWAP_TICKS).flat_map(|_| sim.step()).collect();
+        assert!(matches(&events).iter().any(|m| m.cells.len() == 8));
     }
 }
 
@@ -740,10 +789,10 @@ fn a_match_of_four_waits_for_a_fifth_and_becomes_a_hypercube() {
 
 #[test]
 fn the_waiting_setup_makes_a_match_wait() {
-    for seed in 0..100 {
+    for (seed, length) in (0..100).flat_map(|seed| Setup::WAITS.map(move |n| (seed, n))) {
         let mut sim = Sim::new(seed);
         settle(&mut sim);
-        let swap = sim.prepare(Setup::Waiting).unwrap();
+        let swap = sim.prepare(Setup::Waiting(length)).unwrap();
         assert!(sim.swap(swap));
         let mut waited = 0;
         let matched = loop {
@@ -756,8 +805,12 @@ fn the_waiting_setup_makes_a_match_wait() {
         };
         // Long enough to see.
         assert!(waited > 24, "waited {waited}");
-        assert_eq!((matched.cells.len(), matched.origin), (4, swap.to));
-        assert!(matched.earns(SpecialKind::Flame));
+        assert_eq!((matched.cells.len(), matched.origin), (length, swap.to));
+        assert!(matched.earns(if length == 4 {
+            SpecialKind::Flame
+        } else {
+            SpecialKind::Hypercube
+        }));
         settle(&mut sim);
     }
 }

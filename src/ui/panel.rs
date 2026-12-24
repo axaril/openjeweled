@@ -1,6 +1,6 @@
 //! The framed panels that everything else is on, drawn by `panel.wesl`.
 
-use super::{DEBUG_PANEL, Places, When};
+use super::{Places, When, debug};
 use crate::{
     layout::{BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, SIDEBAR, at, z},
     material::premultiplied_material,
@@ -97,14 +97,10 @@ fn setup(
             When::Menu.on(on),
             panel(dialog, Tinted::default(), 1.0, z::DIALOG + 1.0),
         ));
+        let dialog = Rect::from_center_size(places.middle, debug::size());
+        commands.spawn((
+            When::Debug.on(on),
+            panel(dialog, Tinted::default(), 1.0, z::DIALOG + 1.0),
+        ));
     }
-    // In landscape these buttons are on the sidebar.
-    let tinted = Tinted {
-        header: DEBUG_PANEL.height(),
-        ..default()
-    };
-    commands.spawn((
-        When::Debug.on(Orientation::Portrait),
-        panel(DEBUG_PANEL, tinted, 0.78, z::PANEL),
-    ));
 }
