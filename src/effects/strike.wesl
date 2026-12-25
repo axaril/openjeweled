@@ -1,8 +1,8 @@
-// A lightning gem going off: lightning that shoots from it along its row, and in a second,
-// turned copy along its column, all at once to the edges of the board. White bolts, which keep
+// A lightning gem going off: lightning along its row, and in a second, turned copy along its
+// column. It is there all at once, to the edges of the board, and gone all at once. White bolts, which keep
 // taking other shapes, tangle inside a beam that fills the row, in the colour of the gem. Each gem
-// that it strikes charges, then breaks with a flash, while the beam dies away there. The gem in the
-// middle goes first, and the others follow outwards.
+// that it strikes charges, then breaks with a flash. The gem in the middle goes first, and the
+// others follow outwards. The beam is gone before the last ones break.
 //
 // Space: 1 unit is a cell, with the gem at 0 and the row or column along x. Nothing may reach
 // the long sides of the strip, HALF_WIDTH in strike.rs.
@@ -20,12 +20,10 @@ const SHAPES: f32 = 20.0;
 /// how far it shoots past before it settles.
 const JOLT: f32 = 0.55;
 const OVERSHOOT: f32 = 1.6;
-/// How long the beam lasts in each place, in seconds, and the part of that before it starts to fade.
-const BEAM_LIFE: f32 = 1.0;
-const STEADY: f32 = 0.35;
-/// How long the lightning takes to cross the board, in seconds, and how many cells that is.
-const CROSSING: f32 = 0.11;
-const FARTHEST: f32 = 8.5;
+/// How long the beam lasts, in seconds, and how much of that it takes to vanish at the end. Shorter
+/// than it takes the farthest gem to break, which is at least 1.12 s.
+const BEAM_LIFE: f32 = 0.85;
+const VANISHING: f32 = 0.07;
 /// How fast a gem calms down once it is struck, in seconds.
 const CALMING: f32 = 0.06;
 const STRANDS: i32 = 3;
@@ -127,18 +125,17 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
     let cell = i32(round(p.x));
     for (var i = cell - 1; i <= cell + 1; i++) {
         let far = abs(f32(i));
-        let struck = far / FARTHEST * CROSSING;
         let breaks = far * timing.y + timing.z;
         let after = (age - breaks) / timing.w;
         // There is no gem beyond the edge.
         let at = world + (f32(i) - p.x) * along;
         let inside = min(at - board.xy, board.zw - at);
-        if age < struck || after > 1.0 || min(inside.x, inside.y) < 0.0 {
+        if after > 1.0 || min(inside.x, inside.y) < 0.0 {
             continue;
         }
-        let hit = exp((struck - age) / CALMING);
+        let hit = exp(-age / CALMING);
         // Creeps up, and is at its height just before the gem breaks.
-        let tension = pow(saturate((age - struck) / (breaks - struck)), 3.0);
+        let tension = pow(saturate(age / breaks), 3.0);
         let left = 1.0 - max(after, 0.0);
         let power = select(0.15 + 0.6 * hit + 0.5 * tension, 1.0, after >= 0.0) * left * left;
         let r = length(p - vec2<f32>(f32(i), 0.0));
@@ -151,13 +148,9 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
 
 /// The beam and its bolts, premultiplied.
 fn beam(p: vec2<f32>, age: f32, shape: Shape) -> vec4<f32> {
-    // How strong it is: it dies away, first where gems break first, and flares up with each new shape.
-    let since = age - abs(p.x) * timing.y;
-    let fading = 1.0 - smoothstep(STEADY, 1.0, since / BEAM_LIFE);
-    // Not yet there.
-    let tip = FARTHEST * min(age / CROSSING, 1.0);
-    let arrived = 1.0 - smoothstep(tip - 0.3, tip + 0.05, abs(p.x));
-    if fading <= 0.0 || arrived <= 0.0 {
+    // How strong it is: the same all along it. It flares up with each new shape.
+    let fading = 1.0 - smoothstep(BEAM_LIFE - VANISHING, BEAM_LIFE, age);
+    if fading <= 0.0 {
         return vec4<f32>(0.0);
     }
     let flare = 1.0 - FLICKER * hash(vec2<i32>(shape.now, 1700));
@@ -199,7 +192,7 @@ fn beam(p: vec2<f32>, age: f32, shape: Shape) -> vec4<f32> {
     let gain = 1.0 / (1.0 + 0.9 * max(paleness, 0.0));
     let filled = (tint.rgb * BEAM_LIGHT * beam + vec3<f32>(haze)) * gain * power;
     light += vec4<f32>(filled, 0.25 * beam * power) * (1.0 - light.a);
-    return light * arrived;
+    return light;
 }
 
 @fragment
