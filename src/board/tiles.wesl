@@ -6,7 +6,7 @@
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
 import openjeweled::common::{hash, noise, over, to_output};
 
-/// Tiles in a row, as `SIZE` in sim.rs.
+/// Tiles in a row, as `SIZE` in sim/mod.rs.
 const SIZE: i32 = 8;
 
 /// How much a plate hides what is behind it, such as the glow of blazing speed.

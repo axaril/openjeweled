@@ -28,7 +28,7 @@ struct FlameVaryings {
     @builtin(position) position: vec4<f32>,
     @location(0) local: vec2<f32>,
     @location(1) world_y: f32,
-    /// Keeps neighbouring flames from moving in step. The same phase as `light` in gem.rs.
+    /// Keeps neighbouring flames from moving in step. The same phase as `light` in gem/mod.rs.
     @location(2) @interpolate(flat) seed: f32,
     /// Closer to the middle of the gem than this, squared, there is nothing to draw.
     @location(3) @interpolate(flat) clear: f32,

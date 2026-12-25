@@ -12,7 +12,7 @@ import bevy_sprite_render::mesh2d::{
 import openjeweled::bolt::{crackle, electric, live_line};
 import openjeweled::common::{flicker, hash, to_output};
 
-// Must match MAX_FACETS and MAX_LIGHTS in gem.rs.
+// Must match MAX_FACETS and MAX_LIGHTS in gem/mod.rs.
 const MAX_FACETS: u32 = 32u;
 const MAX_LIGHTS: u32 = 16u;
 // Must match CELL in layout.rs.
@@ -128,7 +128,7 @@ fn turned_back(v: vec3<f32>, turn: mat3x3<f32>) -> vec3<f32> {
 @vertex
 fn vertex(vertex: Vertex) -> Varyings {
     let v = decompress_vertex(vertex, vertex.instance_index);
-    // Packed by `pack` in gem.rs.
+    // Packed by `pack` in gem/mod.rs.
     let tag = mesh_functions::get_tag(vertex.instance_index);
     let angle = f32(tag & 0xffffu) / 65536.0 * TAU;
 

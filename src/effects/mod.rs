@@ -33,8 +33,8 @@ use bevy::prelude::*;
 use motion::Fading;
 use stage::Stage;
 
-/// The compliments by tier, the best last. `sim/compliments.rs` says what earns them, and `sound.rs`
-/// has a choir for each.
+/// The compliments by tier, the best last. `sim/compliments.rs` says what earns them, and
+/// `sound/mod.rs` has a choir for each.
 const COMPLIMENTS: [&str; COMPLIMENT_TIERS] = [
     "Good!",
     "Excellent!",

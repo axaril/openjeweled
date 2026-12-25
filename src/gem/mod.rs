@@ -136,7 +136,7 @@ pub fn phase(gem: u32) -> f32 {
 
 impl Material2d for GemMaterial {
     fn vertex_shader() -> ShaderRef {
-        shader_path!("gem.wesl").into()
+        shader_path!("gem/gem.wesl").into()
     }
 
     fn fragment_shader() -> ShaderRef {
