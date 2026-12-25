@@ -8,6 +8,7 @@
 //! of it plus the swaps (and debug setups) that followed reproduces the same game. Replays rely on this.
 
 mod blitz;
+mod classic;
 mod clearing;
 mod compliments;
 mod event;
@@ -237,13 +238,15 @@ impl Sim {
         self.draw_colors(&all, Batch::Board);
     }
 
-    /// Recolour the board if it has come to rest without a move left.
+    /// Whether the board has come to rest without a move left.
+    fn lacks_moves(&self) -> bool {
+        self.is_settled() && !self.has_hypercube() && !has_move(&self.colors_at_rest())
+    }
+
+    /// Recolour the board if there is no move left. Not in classic, where the game is then over.
     fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
-        if !self.accepts_moves() {
-            // None are needed.
-            return;
-        }
-        if !self.is_settled() || self.has_hypercube() || has_move(&self.colors_at_rest()) {
+        // Without time left, none are needed.
+        if self.variant() == Variant::Classic || !self.accepts_moves() || !self.lacks_moves() {
             return;
         }
         self.draw_board();

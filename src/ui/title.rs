@@ -17,9 +17,11 @@ use crate::{
 use bevy::{mesh::MeshTag, prelude::*};
 use std::f32::consts::TAU;
 
+const CLASSIC_KEY: &str = "Enter";
+
 /// A new way to play gets a row here.
 const ROWS: &[(&str, &str, Action)] = &[
-    ("CLASSIC", "Enter", Action::Play(Variant::Classic)),
+    ("CLASSIC", CLASSIC_KEY, Action::Play(Variant::Classic)),
     ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
     // A web page has nothing to quit to.
     #[cfg(not(target_arch = "wasm32"))]
@@ -115,19 +117,21 @@ fn turn(time: Res<Time>, intro: Res<Intro>, mut gems: Query<(&Ornament, &mut Mes
     }
 }
 
-/// Beside CLASSIC, show the level of the game that it goes on with. There always is one from the
-/// first game on, so this never has to go back to the key.
+/// Beside CLASSIC, show the level of the game that it goes on with, or else the key.
 fn show_saved_game(
     saved: Res<SavedGame>,
     buttons: Query<(&Button, &Children)>,
     mut notes: Query<&mut Text2d, With<Note>>,
 ) {
-    let Some(sim) = saved.sim() else { return };
+    let content = match saved.sim() {
+        Some(sim) => format!("Level {}", level_for(sim.score)),
+        None => CLASSIC_KEY.to_string(),
+    };
     let is_classic = |button: &Button| button.action() == Action::Play(Variant::Classic);
     for (_, children) in buttons.iter().filter(|(button, _)| is_classic(button)) {
         for &child in children {
             if let Ok(mut note) = notes.get_mut(child) {
-                set_text(&mut note, format!("Level {}", level_for(sim.score)));
+                set_text(&mut note, content.clone());
             }
         }
     }

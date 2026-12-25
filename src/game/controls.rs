@@ -67,6 +67,9 @@ const DIGITS: [KeyCode; 10] = [
 
 /// What a digit prepares in debug mode. The notes in `ui/debug.rs` must match.
 fn setup_for(digit: usize, shift: bool) -> Option<Setup> {
+    if shift && digit == 9 {
+        return Some(Setup::Stuck);
+    }
     if shift {
         return Setup::MULTIS
             .contains(&digit)

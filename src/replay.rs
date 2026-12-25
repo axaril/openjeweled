@@ -65,10 +65,10 @@ impl Session {
 
     /// See [`Sim::prepare`].
     pub fn prepare(&mut self, setup: Setup) -> Option<Swap> {
-        let swap = self.sim.prepare(setup)?;
+        // Also if it leads to no swap, as the board may have changed.
         self.inputs
             .push_back((self.sim.tick, Input::Prepare(setup)));
-        Some(swap)
+        self.sim.prepare(setup)
     }
 
     pub fn step(&mut self) -> Vec<Event> {

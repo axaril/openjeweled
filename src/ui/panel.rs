@@ -1,6 +1,6 @@
 //! The framed panels that everything else is on, drawn by `panel.wesl`.
 
-use super::{Places, When, debug};
+use super::{Places, When, dialog::dialogs};
 use crate::{
     layout::{BOARD, BOARD_SIZE, Orientation, at, z},
     material::premultiplied_material,
@@ -79,15 +79,8 @@ fn setup(
         let title = places.title_menu().area;
         let blobs = Some((title.min.y, title.max.y));
         commands.spawn((When::Title.on(on), panel(title, blobs, 0.78, z::PANEL)));
-        for (when, dialog) in [
-            (When::Menu, places.menu().area),
-            (When::Over, places.result().area),
-            (
-                When::Debug,
-                Rect::from_center_size(places.middle, debug::size()),
-            ),
-        ] {
-            commands.spawn((when.on(on), panel(dialog, None, 1.0, z::DIALOG + 1.0)));
+        for (when, area) in dialogs(&places) {
+            commands.spawn((when.on(on), panel(area, None, 1.0, z::DIALOG + 1.0)));
         }
     }
 }

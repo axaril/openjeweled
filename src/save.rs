@@ -43,8 +43,17 @@ impl SavedGame {
     }
 
     /// Save the game that is being played, in place of the last. Does nothing if it is not one to
-    /// save, or nothing has changed.
+    /// save, or nothing has changed. A game that is over is forgotten.
     pub fn keep(&mut self, game: &Game) {
+        if game.is_used_up() {
+            if self.sim.take().is_some()
+                && let Some(store) = &self.store
+                && let Err(error) = store.clear()
+            {
+                warn!("the saved game could not be deleted: {error}");
+            }
+            return;
+        }
         let Some(sim) = game.save().filter(|sim| self.sim.as_ref() != Some(sim)) else {
             return;
         };
@@ -123,6 +132,10 @@ mod store {
                 .and_then(|()| fs::rename(&new, &self.0))
                 .map_err(|error| error.to_string())
         }
+
+        pub fn clear(&self) -> Result<(), String> {
+            fs::remove_file(&self.0).map_err(|error| error.to_string())
+        }
     }
 }
 
@@ -150,6 +163,13 @@ mod store {
                 .set_item(KEY, text)
                 .map_err(|error| format!("{error:?}"))
         }
+
+        pub fn clear(&self) -> Result<(), String> {
+            storage()
+                .ok_or("there is no storage")?
+                .remove_item(KEY)
+                .map_err(|error| format!("{error:?}"))
+        }
     }
 
     /// None if the browser does not allow it.
@@ -161,6 +181,7 @@ mod store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::Mode;
     use crate::sim::{Event, Sim, Variant};
 
     fn new_sim(seed: u64) -> SavedSim {
@@ -190,7 +211,8 @@ mod tests {
                     let mut restored = Sim::restore(&saved);
                     assert!(!restored.is_settled());
                     assert_eq!(restored.save().as_ref(), Some(&saved));
-                    let is_landing = |event: &Event| matches!(event, Event::Landed);
+                    let is_landing =
+                        |event: &Event| matches!(event, Event::Landed | Event::NoMoves);
                     assert!((0..200).all(|_| restored.step().iter().all(is_landing)));
                     assert!(restored.is_settled());
                     assert_eq!(restored.save().as_ref(), Some(&saved));
@@ -230,6 +252,13 @@ mod tests {
         session().keep(&Game::new(3, Variant::Blitz));
         session().keep(&Game::at_title(3));
         assert_eq!(session().sim(), Some(&new_sim(2)));
+        // One that is over is not there again.
+        let mut over = Game::new(4, Variant::Classic);
+        over.mode = Mode::Over;
+        for _ in 0..2 {
+            session().keep(&over);
+            assert!(session().sim().is_none());
+        }
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

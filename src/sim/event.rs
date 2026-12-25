@@ -142,7 +142,9 @@ pub enum Event {
         tier: usize,
         earns_replay: bool,
     },
-    /// There were no moves left, so the board was recoloured.
+    /// There are no moves left in classic, so the game will be over in a moment.
+    NoMoves,
+    /// There were no moves left in blitz, so the board was recoloured.
     Shuffled,
     /// A match made quickly after others has earned points on top of its own.
     SpeedBonus {
@@ -158,6 +160,6 @@ pub enum Event {
     /// No more moves can be made, but what they have set off goes on, and then the special gems that
     /// are left go off.
     TimeUp,
-    /// The time was up, and now everything has come to rest.
+    /// The time was up, or there were no moves left, and now everything has come to rest.
     GameOver,
 }

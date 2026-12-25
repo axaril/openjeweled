@@ -1,11 +1,12 @@
 //! The interface: `status` has the score, level and buttons beside the board, or above and below it,
-//! and `title` the main menu, which `intro` opens. The replay controls, the menu and the result are here. [`Places`] says
+//! and `title` the main menu, which `intro` opens. The replay controls, the menu and the result are here, and `dialog` moves them in and out. [`Places`] says
 //! where they all are.
 //!
 //! The style is that of a plain web page: panels with thin borders, monospaced text, and lists of
 //! rows between rules, where the row under the pointer is inverted.
 
 mod debug;
+mod dialog;
 mod intro;
 mod meter;
 mod panel;
@@ -20,11 +21,11 @@ pub use intro::Intro;
 pub use places::Places;
 
 use crate::{
-    Frame,
     game::{Action, Game},
-    layout::{DESIGN, Orientation, at, visible_if, z},
+    layout::{Orientation, at, visible_if, z},
 };
 use bevy::prelude::*;
+use dialog::Dialogs;
 use places::Dialog;
 use status::{ScoreText, spawn_status};
 use widgets::{INK, Ink, LINE, MUTED, button, number, spawn_heading, spawn_rows, text};
@@ -55,6 +56,20 @@ impl When {
     fn on(self, on: Orientation) -> Shown {
         Shown { when: self, on }
     }
+
+    fn holds(self, game: &Game) -> bool {
+        match self {
+            When::Title => game.is_at_title(),
+            When::InGame => !game.is_at_title(),
+            When::Leveled => !game.is_at_title() && game.level().is_some(),
+            When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
+            When::ReplayOffered => game.replay_offered(),
+            When::Replaying => game.is_replaying(),
+            When::Menu => game.is_paused(),
+            When::Over => game.is_over(),
+            When::Debug => game.is_debugging(),
+        }
+    }
 }
 
 /// When something is on screen, and in which orientation. Everything is there once for each.
@@ -67,18 +82,7 @@ struct Shown {
 
 impl Shown {
     fn now(self, game: &Game, orientation: Orientation) -> bool {
-        self.on == orientation
-            && match self.when {
-                When::Title => game.is_at_title(),
-                When::InGame => !game.is_at_title(),
-                When::Leveled => !game.is_at_title() && game.level().is_some(),
-                When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
-                When::ReplayOffered => game.replay_offered(),
-                When::Replaying => game.is_replaying(),
-                When::Menu => game.is_paused(),
-                When::Over => game.is_over(),
-                When::Debug => game.is_debugging(),
-            }
+        self.on == orientation && self.when.holds(game)
     }
 
     fn usable(self, game: &Game, orientation: Orientation) -> bool {
@@ -90,6 +94,7 @@ impl Shown {
 pub fn plugin(app: &mut App) {
     app.add_plugins((
         debug::plugin,
+        dialog::plugin,
         intro::plugin,
         meter::plugin,
         panel::plugin,
@@ -97,8 +102,7 @@ pub fn plugin(app: &mut App) {
         title::plugin,
         widgets::plugin,
     ))
-    .add_systems(Startup, setup)
-    .add_systems(Update, show_and_hide.in_set(Frame::Draw));
+    .add_systems(Startup, setup);
 }
 
 fn setup(mut commands: Commands) {
@@ -149,16 +153,6 @@ fn spawn_replay_controls(commands: &mut Commands, on: Orientation, places: &Plac
     }
 }
 
-/// What dims the game behind a dialog.
-fn spawn_dimmer(commands: &mut Commands, shown: Shown, places: &Places) {
-    commands.spawn((
-        shown,
-        // Large enough to dim windows of any shape.
-        Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.55), DESIGN * 5.0),
-        at(places.middle, z::DIALOG),
-    ));
-}
-
 /// The buttons of the menu.
 const MENU: [(&str, &str, Action); 3] = [
     ("RESUME", "Esc", Action::Resume),
@@ -169,7 +163,6 @@ const MENU: [(&str, &str, Action); 3] = [
 /// What is on the panel of the menu.
 fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::Menu.on(on);
-    spawn_dimmer(commands, shown, places);
     let z = z::DIALOG + 2.0;
     spawn_dialog(commands, shown, "PAUSED", &MENU, &places.menu(), z);
 }
@@ -183,7 +176,6 @@ const RESULT: [(&str, &str, Action); 2] = [
 /// What is on the panel with the result of a game.
 fn spawn_result(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::Over.on(on);
-    spawn_dimmer(commands, shown, places);
     let z = z::DIALOG + 2.0;
     let dialog = places.result();
     spawn_dialog(commands, shown, "FINAL SCORE", &RESULT, &dialog, z);
@@ -216,9 +208,15 @@ fn spawn_dialog(
 fn show_and_hide(
     game: Res<Game>,
     orientation: Res<Orientation>,
+    dialogs: Res<Dialogs>,
     mut items: Query<(&Shown, &mut Visibility)>,
 ) {
     for (shown, mut visibility) in &mut items {
-        visibility.set_if_neq(visible_if(shown.now(&game, *orientation)));
+        let is_shown = match dialogs.progress(shown.when) {
+            // Also while it goes away.
+            Some(progress) => shown.on == *orientation && progress > 0.0,
+            None => shown.now(&game, *orientation),
+        };
+        visibility.set_if_neq(visible_if(is_shown));
     }
 }

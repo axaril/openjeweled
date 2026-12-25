@@ -40,6 +40,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("warps", warps()),
         ("blitz", blitz()),
         ("speed", speed()),
+        ("over", over()),
     ]
     .into_iter()
     .filter(|(name, _)| part.is_none_or(|part| part == *name))
@@ -97,7 +98,7 @@ fn basics() -> Vec<Step> {
         Check("replay ended", |g| g.is_playing()),
         Shot("7c-replay-ended"),
         Press(MENU),
-        Wait(0.3),
+        Wait(0.7),
         Shot("8-menu"),
         Check("menu pauses", |g| g.is_paused()),
         PointAt(RESUME),
@@ -226,6 +227,7 @@ fn debug() -> Vec<Step> {
         Wait(0.5),
         // Asked for while the gems still fall.
         Press(DEBUG),
+        Wait(0.7),
         Press(|places| debug_button(places, Setup::Special(SpecialKind::Flame))),
         Wait(2.5),
         Check("flame gem is prepared", |g| {
@@ -236,6 +238,7 @@ fn debug() -> Vec<Step> {
         Wait(3.0),
         Check("flame gem is used", |g| !has_flame(g) && g.score() > 0),
         Press(DEBUG),
+        Wait(0.7),
         Press(|places| debug_button(places, Setup::Special(SpecialKind::Lightning))),
         Wait(0.5),
         Check("lightning gem is prepared", |g| {
@@ -246,6 +249,7 @@ fn debug() -> Vec<Step> {
         Wait(5.0),
         Check("lightning gem is used", |g| !has_lightning(g)),
         Press(DEBUG),
+        Wait(0.7),
         Press(|places| debug_button(places, Setup::Line(5))),
         Wait(0.5),
         Check("five in a line is prepared", |g| g.hint.is_some()),
@@ -258,6 +262,7 @@ fn debug() -> Vec<Step> {
         Check("no flame gem yet", |g| !has_flame(g)),
         // Swaps by itself, and the match waits for a fourth gem.
         Press(DEBUG),
+        Wait(0.7),
         Press(|places| debug_button(places, Setup::Waiting(4))),
         Wait(0.3),
         Shot("13e-debug-waiting"),
@@ -291,6 +296,7 @@ fn multi() -> Vec<Step> {
         NewGame(7),
         Wait(0.5),
         Press(DEBUG),
+        Wait(0.7),
         Press(|places| debug_button(places, Setup::Multi(4))),
         Wait(2.5),
         Check("a multimatch is prepared", |g| g.hint.is_some()),
@@ -305,6 +311,7 @@ fn multi() -> Vec<Step> {
         NewGame(7),
         Wait(0.5),
         Press(DEBUG),
+        Wait(0.7),
         Press(|places| debug_button(places, Setup::Multi(8))),
         Wait(2.5),
         Check("a multimatch of eight is prepared", |g| {
@@ -430,7 +437,7 @@ fn turn() -> Vec<Step> {
         Wait(2.0),
         Check("a swap scored in portrait", |g| g.score() > 0),
         Press(MENU),
-        Wait(0.3),
+        Wait(0.7),
         Check("menu opens in portrait", |g| g.is_paused()),
         Resize(1000.0, 500.0),
         Wait(0.5),
@@ -476,7 +483,7 @@ fn title() -> Vec<Step> {
         DragSwap,
         Wait(2.5),
         Press(MENU),
-        Wait(0.3),
+        Wait(0.6),
         Shot("19d-menu"),
         Press(MAIN_MENU),
         Wait(1.8),
@@ -603,6 +610,48 @@ fn blitz() -> Vec<Step> {
         }),
         Shot("20f-blitz-portrait"),
         Wait(0.3),
+    ]
+}
+
+/// A game of classic that ends, and how a dialog comes and goes.
+fn over() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(7),
+        Wait(2.5),
+        DragSwap,
+        Wait(2.5),
+        Press(MENU),
+        Wait(0.1),
+        Shot("24a-menu-rising"),
+        Wait(0.1),
+        Shot("24b-menu-rising"),
+        Wait(0.6),
+        Shot("24c-menu"),
+        Press(RESUME),
+        Wait(0.12),
+        Shot("24d-menu-sinking"),
+        Wait(0.5),
+        Check("the menu has gone", |g| g.is_playing()),
+        Shot("24e-resumed"),
+        Do(Action::Prepare(Setup::Stuck)),
+        Wait(0.6),
+        Check("there are no moves left", |g| {
+            g.is_playing() && !g.visible_sim().accepts_moves()
+        }),
+        Shot("24f-no-moves"),
+        Wait(1.7),
+        Shot("24g-result-rising"),
+        Wait(0.8),
+        Check("the game is over", |g| g.is_over() && g.score() > 0),
+        Shot("24h-result"),
+        Press(PLAY_AGAIN),
+        Wait(0.75),
+        Shot("24i-next-scene"),
+        Wait(2.5),
+        Check("another game of classic has started", |g| {
+            g.is_playing() && g.variant() == Variant::Classic && g.score() == 0
+        }),
     ]
 }
 

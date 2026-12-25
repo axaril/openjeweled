@@ -21,6 +21,8 @@ pub enum Setup {
     /// A swap that matches a row of this many but for one, which is still falling into place, see
     /// [`Setup::WAITS`]. Gives the match something to wait for if the swap is made at once.
     Waiting(usize),
+    /// A board without a move, which ends a game of classic.
+    Stuck,
 }
 
 /// The longest line that a swap can complete: two gems on each side of the one that moves. In a
@@ -71,9 +73,13 @@ impl Plan {
 
 impl Sim {
     /// Recolour a few gems to prepare `setup`, and return the swap that uses it. Does nothing
-    /// unless the board is settled.
+    /// unless the board is settled and the game goes on. There is no swap for [`Setup::Stuck`].
     pub fn prepare(&mut self, setup: Setup) -> Option<Swap> {
-        if !self.is_settled() {
+        if !self.is_settled() || !self.accepts_moves() {
+            return None;
+        }
+        if setup == Setup::Stuck {
+            self.prepare_stuck();
             return None;
         }
         if setup == Setup::Special(SpecialKind::Hypercube) {
@@ -94,6 +100,18 @@ impl Sim {
             spoiling.get_or_insert(plan);
         }
         spoiling.map(|plan| self.carry_out(&plan, setup))
+    }
+
+    /// Colour the board so that no two gems next to each other in a line, or with one between them, are
+    /// alike. A match needs such a pair before the swap.
+    fn prepare_stuck(&mut self) {
+        let first = self.rng.color();
+        for p in positions() {
+            if let Some(gem) = self.gem_mut(p) {
+                gem.color = (first + p.col + 3 * p.row) % COLORS;
+                gem.special = gem.special.filter(|kind| *kind != SpecialKind::Hypercube);
+            }
+        }
     }
 
     /// Turn a gem into a hypercube, and return the swap that uses it.
@@ -262,7 +280,7 @@ fn shapes(setup: Setup, to: Pos) -> Vec<Vec<Pos>> {
     let down = |length| lines(to, length, (1, 0));
     match setup {
         // It needs no match.
-        Setup::Special(SpecialKind::Hypercube) => Vec::new(),
+        Setup::Special(SpecialKind::Hypercube) | Setup::Stuck => Vec::new(),
         Setup::Special(_) => [across(3), down(3)].concat(),
         Setup::Line(length) => [across(length), down(length)].concat(),
         // The falling gem must land in a row, and be in sight all the way.

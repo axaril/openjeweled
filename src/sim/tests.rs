@@ -761,7 +761,7 @@ fn prepared_setups_take_one_swap_to_use() {
                     let kinds: Vec<_> = matched.unwrap().specials.iter().map(|e| e.kind).collect();
                     assert_eq!(kinds, [SpecialKind::Lightning, SpecialKind::Flame]);
                 }
-                Setup::Waiting(_) => unreachable!("has its own test"),
+                Setup::Waiting(_) | Setup::Stuck => unreachable!("has its own test"),
             }
             settle(&mut sim);
         }
@@ -1043,12 +1043,17 @@ fn levels() {
 #[test]
 fn frantic_play_keeps_the_board_intact() {
     let (mut exploded, mut struck, mut cubes) = (0, 0, 0);
-    for seed in 0..10 {
+    let (mut all_started, mut mid_fall) = (0, 0);
+    for seed in 0..40 {
         let mut sim = Sim::new(seed, Variant::Classic);
         let mut rng = Rng::new(seed);
-        let (mut started, mut finished, mut mid_fall) = (0, 0, 0);
+        let (mut started, mut finished) = (0, 0);
         let mut points = 0;
         for tick in 0..20_000 {
+            if !sim.accepts_moves() {
+                // The game has ended without a move left.
+                break;
+            }
             if tick % 17 == 0 {
                 let moves = sim.available_moves();
                 if !moves.is_empty() {
@@ -1087,10 +1092,11 @@ fn frantic_play_keeps_the_board_intact() {
                 points += p;
             }
         }
-        assert!(started > 100 && mid_fall > 100);
+        all_started += started;
         assert!(finished == started && sim.active.is_empty());
         assert_eq!(points, sim.score, "every point belongs to a move");
     }
+    assert!(all_started > 1000 && mid_fall > 1000);
     assert!(exploded > 100 && struck > 10 && cubes > 0);
 }
 
@@ -1154,6 +1160,62 @@ fn classic_has_no_time_limit() {
         assert!(!events.contains(&Event::TimeUp) && !events.contains(&Event::GameOver));
     }
     assert!(sim.time_left().is_none() && sim.accepts_moves());
+}
+
+/// Prepared, as few boards get there by themselves. In blitz new gems take their place.
+#[test]
+fn classic_is_over_when_there_is_no_move_left() {
+    for seed in 0..COLORS as u64 * 3 {
+        for variant in [Variant::Classic, Variant::Blitz] {
+            let mut sim = Sim::new(seed, variant);
+            settle(&mut sim);
+            assert!(
+                sim.prepare(Setup::Special(SpecialKind::Hypercube))
+                    .is_some()
+            );
+            assert!(sim.prepare(Setup::Stuck).is_none());
+            assert!(!has_match(&colors(&sim)) && !has_move(&colors(&sim)));
+            let first = sim.step();
+            if variant == Variant::Blitz {
+                assert_eq!(first, [Event::Shuffled]);
+                assert!(sim.suggest_move().is_some());
+                continue;
+            }
+            assert_eq!(first, [Event::NoMoves]);
+            assert!(!sim.accepts_moves() && !sim.swap(swap((0, 0), (0, 1))));
+            assert!(sim.prepare(Setup::Line(4)).is_none());
+            let later: Vec<Event> = (0..1000).flat_map(|_| sim.step()).collect();
+            assert_eq!(later, [Event::GameOver], "once, and nothing after it");
+        }
+    }
+}
+
+/// Moves are made at random, not always the best, until each game ends by itself.
+#[test]
+fn games_of_classic_end_only_without_a_move() {
+    let mut ended = 0;
+    for seed in 0..20 {
+        let mut sim = Sim::new(seed, Variant::Classic);
+        for _ in 0..60_000 {
+            if sim.is_settled()
+                && let Some(swap) = sim.suggest_move()
+            {
+                sim.swap(swap);
+            }
+            let events = sim.step();
+            assert!(!events.contains(&Event::Shuffled));
+            if events.contains(&Event::NoMoves) {
+                assert!(sim.is_idle() && !has_move(&colors(&sim)) && !sim.has_hypercube());
+                assert!(
+                    level_for(sim.score) > 1,
+                    "the first level always leaves a move"
+                );
+                ended += 1;
+                break;
+            }
+        }
+    }
+    assert!(ended > 0);
 }
 
 #[test]

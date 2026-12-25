@@ -36,7 +36,7 @@ pub enum Mode {
     Debugging,
     /// The live game waits while this runs.
     Replaying(Box<Replay>),
-    /// The time was up, and the result is shown.
+    /// The time was up, or there were no moves left, and the result is shown.
     Over,
 }
 
@@ -151,6 +151,11 @@ impl Game {
 
     pub fn is_over(&self) -> bool {
         matches!(self.mode, Mode::Over)
+    }
+
+    /// Whether this was a game that is kept, but there is nothing left to go on with.
+    pub fn is_used_up(&self) -> bool {
+        self.is_over() && self.variant() == Variant::Classic
     }
 
     pub fn is_debugging(&self) -> bool {
@@ -287,7 +292,7 @@ impl Game {
                     earns_replay: true, ..
                 } => self.record(),
                 Event::MoveFinished { move_id, .. } => self.finish_recording(move_id),
-                Event::TimeUp => self.drop_gestures(),
+                Event::TimeUp | Event::NoMoves => self.drop_gestures(),
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
             }

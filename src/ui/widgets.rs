@@ -29,11 +29,10 @@ pub const LINE: f32 = 2.0;
 /// How far the light of an inverted row sticks out on both sides of its text.
 const BLEED: f32 = 14.0;
 
-/// An area that can be clicked, in design space.
+/// An area around its place that can be clicked.
 #[derive(Component)]
 pub struct Button {
     action: Action,
-    center: Vec2,
     half_size: Vec2,
     /// Whether the pointer is over it, and it can be used.
     over: bool,
@@ -44,8 +43,10 @@ impl Button {
         self.action
     }
 
-    fn contains(&self, p: Vec2) -> bool {
-        ((p - self.center) / self.half_size).abs().max_element() <= 1.0
+    /// `place` is where the button is now, as those of a dialog move.
+    fn contains(&self, place: &Transform, p: Vec2) -> bool {
+        let center = to_design(place.translation.xy());
+        ((p - center) / self.half_size).abs().max_element() <= 1.0
     }
 }
 
@@ -194,7 +195,6 @@ pub fn button(action: Action, place: Transform, size: Vec2) -> impl Bundle {
     (
         Button {
             action,
-            center: to_design(place.translation.xy()),
             half_size: size / 2.0,
             over: false,
         },
@@ -209,13 +209,13 @@ fn press_buttons(
     orientation: Res<Orientation>,
     mut pointer: ResMut<Pointer>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut buttons: Query<(&mut Button, &Shown)>,
+    mut buttons: Query<(&mut Button, &Shown, &Transform)>,
     mut actions: MessageWriter<Action>,
 ) {
     let shift = is_shift_held(&keys);
-    for (mut button, shown) in &mut buttons {
+    for (mut button, shown, place) in &mut buttons {
         let over = shown.usable(&game, *orientation)
-            && pointer.position.is_some_and(|p| button.contains(p));
+            && pointer.position.is_some_and(|p| button.contains(place, p));
         button.over = over;
         if over && pointer.just_pressed {
             pointer.just_pressed = false;

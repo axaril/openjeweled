@@ -4,7 +4,6 @@
 use super::{
     Places, Shown, When,
     places::{GAP, Grid},
-    spawn_dimmer,
     widgets::{MUTED, set_text, spawn_heading, spawn_rows, text},
 };
 use crate::{
@@ -72,6 +71,7 @@ const COLUMNS: [&[Group]; 2] = [
             rows: &[
                 ("WAIT FOR FOURTH", "9", Action::Prepare(Setup::Waiting(4))),
                 ("WAIT FOR FIFTH", "0", Action::Prepare(Setup::Waiting(5))),
+                ("NO MOVES", "Shift+9", Action::Prepare(Setup::Stuck)),
             ],
         },
     ],
@@ -160,7 +160,6 @@ fn setup(mut commands: Commands) {
 
 fn spawn(commands: &mut Commands, shown: Shown, places: &Places) {
     let z = z::DIALOG + 2.0;
-    spawn_dimmer(commands, shown, places);
     for (group, grid) in groups(places.middle) {
         let left = grid.first - ROW / 2.0 - Vec2::Y * HEADING;
         spawn_heading(commands, shown, group.title, left, ROW.x, SCALE, z);
@@ -206,6 +205,7 @@ mod tests {
             .chain(Setup::MULTIS.map(Setup::Multi))
             .chain(Setup::WAITS.map(Setup::Waiting))
             .chain(kinds.map(Setup::Special))
+            .chain([Setup::Stuck])
             .collect();
         for on in Orientation::ALL {
             for &setup in &setups {

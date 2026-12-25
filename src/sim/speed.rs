@@ -183,7 +183,7 @@ impl Speed {
 impl Sim {
     fn speed(&self) -> Option<&Speed> {
         match &self.rules {
-            Rules::Classic => None,
+            Rules::Classic(_) => None,
             Rules::Blitz(blitz) => Some(&blitz.speed),
         }
     }

@@ -136,6 +136,39 @@ fn blitz_ends_with_a_result_and_can_be_played_again() {
 }
 
 #[test]
+fn classic_ends_without_moves_and_is_not_gone_on_with() {
+    let mut game = settled_game();
+    game.setups.push_back(Setup::Stuck);
+    game.step();
+    // The board is shown for a moment. Until the result, the game is still kept.
+    assert!(game.is_playing() && !game.accepts_input());
+    let mut saved = SavedGame::default();
+    saved.keep(&game);
+    assert!(saved.sim().is_some());
+    for _ in 0..3 * TICK_HZ as u32 {
+        game.step();
+    }
+    assert!(game.is_over() && game.variant() == Variant::Classic);
+    let mut app = App::new();
+    app.insert_resource(game)
+        .insert_resource(saved)
+        .add_message::<Perform>()
+        .add_systems(Update, handle_actions);
+    let mut act = |action| {
+        app.world_mut().write_message(Perform(action));
+        app.update();
+        app.world().resource::<SavedGame>().sim().is_some()
+    };
+    assert!(!act(Action::MainMenu));
+    act(Action::Play(Variant::Classic));
+    let mut game = app.world_mut().resource_mut::<Game>();
+    for _ in 0..3 * TICK_HZ as u32 {
+        game.step();
+    }
+    assert!(game.is_playing() && game.accepts_input(), "a new game");
+}
+
+#[test]
 fn the_board_takes_no_input_until_lightning_is_over_and_gems_fall_again() {
     for kind in [SpecialKind::Lightning, SpecialKind::Hypercube] {
         let mut game = settled_game();

@@ -57,7 +57,7 @@ const DARKNESS: f32 = 0.7;
 const READY_FRAMES: u32 = 3;
 const PATIENCE: f32 = 6.0;
 /// The most time that a frame counts for, so that a slow one skips nothing.
-const LONGEST_FRAME: f32 = 0.04;
+pub(super) const LONGEST_FRAME: f32 = 0.04;
 
 /// How far it is.
 #[derive(Resource, Default)]
@@ -137,7 +137,7 @@ impl Intro {
 }
 
 /// Slows down towards the end.
-fn ease_out(x: f32) -> f32 {
+pub(super) fn ease_out(x: f32) -> f32 {
     1.0 - (1.0 - x).powi(3)
 }
 

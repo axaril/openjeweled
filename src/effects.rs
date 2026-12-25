@@ -99,6 +99,7 @@ fn spawn(
             Event::Leapt(leap) => stage.leap(leap, false),
             Event::Struck(gem) => stage.zap(gem),
             Event::Praised { tier, .. } => stage.show_compliment(*tier, &compliments),
+            Event::NoMoves => stage.announce("No more moves", 1.8),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
             Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::TimeUp => stage.announce("Time's up!", 1.8),
