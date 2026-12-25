@@ -8,6 +8,7 @@ mod tests;
 pub use controls::Action;
 
 use crate::{
+    Frame,
     layout::{BOARD, CELL},
     replay::{AWESOME_POINTS, Replay, Session},
     sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant, level_for},
@@ -19,6 +20,8 @@ const HINT_COOLDOWN: f32 = 8.0;
 const HINT_SHOWN: f32 = 4.0;
 /// The replay button goes away with this many moves after it came up.
 const REPLAY_OFFERED: MoveId = 3;
+/// How fast a replay runs, compared to the game.
+const REPLAY_SPEED: f32 = 0.75;
 /// How far to drag a gem, in cells, before it swaps.
 const DRAG: f32 = 0.4;
 
@@ -154,6 +157,15 @@ impl Game {
 
     pub fn is_replaying(&self) -> bool {
         matches!(self.mode, Mode::Replaying(_))
+    }
+
+    /// How fast everything runs. Below 1 in a replay.
+    pub fn speed(&self) -> f32 {
+        if self.is_replaying() {
+            REPLAY_SPEED
+        } else {
+            1.0
+        }
     }
 
     pub fn score(&self) -> u32 {
@@ -366,7 +378,8 @@ pub fn plugin(app: &mut App) {
         .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
         .add_message::<SimEvent>()
         .add_plugins(controls::plugin)
-        .add_systems(FixedUpdate, step);
+        .add_systems(FixedUpdate, step)
+        .add_systems(Update, set_pace.in_set(Frame::Draw));
 }
 
 fn clock_seed() -> u64 {
@@ -381,6 +394,15 @@ fn clock_seed() -> u64 {
 
 fn step(mut game: ResMut<Game>, mut events: MessageWriter<SimEvent>) {
     events.write_batch(game.step().into_iter().map(SimEvent));
+}
+
+/// Slow the clock down for a replay, and with it the simulation, the effects and the animations.
+/// `sound` slows the sounds down. Only acts on a change, as the demo sets the clock too.
+fn set_pace(game: Res<Game>, mut clock: ResMut<Time<Virtual>>, mut old: Local<Option<f32>>) {
+    let speed = game.speed();
+    if old.replace(speed).is_some_and(|old| old != speed) {
+        clock.set_relative_speed(speed);
+    }
 }
 
 /// The cell at a point in design space.

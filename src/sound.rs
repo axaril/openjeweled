@@ -241,6 +241,12 @@ fn play(
         } else {
             1.0
         };
+        // The buttons are not a part of the replay.
+        let speed = if sound == Sound::Button {
+            speed
+        } else {
+            speed * game.speed()
+        };
         debug!("{sound:?} at speed {speed:.2}");
         commands.spawn((
             AudioPlayer::new(clip.source.clone()),

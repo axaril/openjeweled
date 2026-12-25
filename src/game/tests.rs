@@ -253,6 +253,23 @@ fn a_replay_can_be_watched_again_until_three_moves_later() {
 }
 
 #[test]
+fn the_clock_is_slower_during_a_replay_only() {
+    let mut app = App::new();
+    app.insert_resource(settled_game())
+        .init_resource::<Time<Virtual>>()
+        .add_systems(Update, set_pace);
+    let mut speed_in = |mode| {
+        app.world_mut().resource_mut::<Game>().mode = mode;
+        app.update();
+        app.world().resource::<Time<Virtual>>().relative_speed()
+    };
+    let replay = settled_game().session.replay_of(0);
+    assert_eq!(speed_in(Mode::Playing), 1.0);
+    assert_eq!(speed_in(Mode::Replaying(Box::new(replay))), REPLAY_SPEED);
+    assert_eq!(speed_in(Mode::Playing), 1.0);
+}
+
+#[test]
 fn direction_keys_do_nothing_off_the_board_in_gaps_or_while_paused() {
     let corner = Pos::new(0, 0);
     assert_eq!(press_key(settled_game(), KeyCode::KeyW, corner), None);

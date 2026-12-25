@@ -21,7 +21,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
-/// How long the effect takes to come, in seconds. It goes at once.
+/// How long the effect takes to come, in seconds of the slowed clock. It goes at once.
 const EASE: f32 = 0.35;
 
 pub fn plugin(app: &mut App) {
