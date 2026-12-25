@@ -106,7 +106,7 @@ impl Sim {
     /// Whether the player may still swap gems.
     pub fn accepts_moves(&self) -> bool {
         match &self.rules {
-            Rules::Classic(classic) => !classic.is_stuck(),
+            Rules::Classic(classic) => !classic.is_stuck() && !classic.is_done(),
             Rules::Timed { blitz, .. } => !blitz.is_time_up(),
         }
     }

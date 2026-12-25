@@ -16,7 +16,7 @@ const CLEAR: f32 = 0.3;
 #[derive(Message, Clone, Copy)]
 pub struct Perform(pub Action);
 
-/// What a transition looks like. For now all are a gem, see [`Action::transition`].
+/// What a transition looks like, see [`Action::transition`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[allow(dead_code)]
 pub enum Style {
@@ -73,12 +73,18 @@ impl Transition {
 impl Action {
     /// How the picture goes from one scene to the next, if this leads to another.
     fn transition(self) -> Option<Style> {
-        self.changes_scene().then_some(Style::Gem)
+        match self {
+            Self::NextLevel => Some(Style::Whirl),
+            _ => self.changes_scene().then_some(Style::Gem),
+        }
     }
 
-    /// Whether this leads to another scene.
+    /// Whether this leads to another scene, or to another board.
     pub fn changes_scene(self) -> bool {
-        matches!(self, Self::Play(_) | Self::NewGame | Self::MainMenu)
+        matches!(
+            self,
+            Self::Play(_) | Self::NewGame | Self::MainMenu | Self::NextLevel
+        )
     }
 }
 
@@ -107,6 +113,11 @@ pub(super) fn direct(
 /// For systems that take what the player chooses.
 pub fn is_not_closing(transition: Res<Transition>) -> bool {
     !transition.is_closing()
+}
+
+/// For systems that need the game to be seen.
+pub(super) fn is_not_covering(transition: Res<Transition>) -> bool {
+    !transition.is_covering()
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ mod transition;
 
 pub use controls::Action;
 pub use save::SavedGame;
+use transition::is_not_covering;
 pub use transition::{Perform, Style, Transition, is_not_closing};
 
 use crate::{
@@ -202,6 +203,17 @@ impl Game {
         self.session.sim().level()
     }
 
+    /// Whether the picture should change to the next level now. Not while a replay or a dialog is up.
+    fn awaits_next_level(&self) -> bool {
+        self.is_playing() && self.session.sim().is_level_over()
+    }
+
+    fn next_level(&mut self) {
+        if self.session.next_level() {
+            self.drop_gestures();
+        }
+    }
+
     /// Only alchemy blitz has one.
     pub fn multiplier(&self) -> Option<u32> {
         self.session.sim().multiplier()
@@ -277,7 +289,9 @@ impl Game {
 
     /// Prepare the next thing asked for in debug mode, and point out how to use it.
     fn prepare(&mut self) {
+        // Those asked for as a level ends are for the next one.
         if self.session.sim().is_settled()
+            && !self.session.sim().is_level_done()
             && let Some(setup) = self.setups.pop_front()
             && let Some(swap) = self.session.prepare(setup)
         {
@@ -301,7 +315,7 @@ impl Game {
                     earns_replay: true, ..
                 } => self.record(),
                 Event::MoveFinished { move_id, .. } => self.finish_recording(move_id),
-                Event::TimeUp | Event::NoMoves => self.drop_gestures(),
+                Event::TimeUp | Event::NoMoves | Event::LevelDone => self.drop_gestures(),
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
             }
@@ -423,10 +437,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
         .add_message::<SimEvent>()
         .add_plugins((controls::plugin, save::plugin))
-        .add_systems(
-            FixedUpdate,
-            step.run_if(|transition: Res<Transition>| !transition.is_covering()),
-        )
+        .add_systems(FixedUpdate, step.run_if(is_not_covering))
         .add_systems(Update, set_pace.in_set(Frame::Draw));
 }
 

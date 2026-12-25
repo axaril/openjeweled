@@ -1085,7 +1085,7 @@ fn levels() {
 
 #[test]
 fn a_level_ends_once_its_progress_is_made() {
-    // The first match on level 4, which is worth 50, after this much progress.
+    // The first match on level 4, which is worth 50, after this much progress. Then all that follows.
     let play = |progress| {
         let mut sim = board(PLAIN);
         sim.rules = variant::Rules::Classic(Classic::new(4, progress));
@@ -1094,31 +1094,58 @@ fn a_level_ends_once_its_progress_is_made() {
             let events = sim.step();
             if let [first] = matches(&events)[..] {
                 assert_eq!((first.points, sim.score), (200, 200), "times the level");
-                let variant::Rules::Classic(classic) = sim.rules else {
-                    unreachable!()
-                };
-                return (classic.level, classic.progress);
+                let is_done = sim.is_level_done();
+                assert_ne!(sim.accepts_moves(), is_done);
+                return (sim, is_done);
             }
         }
     };
-    assert_eq!(play(0), (4, 50), "progress is not multiplied");
-    assert_eq!(play(4_699), (4, 4_749));
-    assert_eq!(play(4_700), (5, 0));
-    assert_eq!(play(4_740), (5, 0), "nothing is carried over");
+    let state = |sim: &Sim| match sim.rules {
+        variant::Rules::Classic(classic) => (classic.level, classic.progress),
+        variant::Rules::Timed { .. } => unreachable!(),
+    };
+    for (before, after) in [(0, 50), (4_699, 4_749)] {
+        let (mut sim, is_done) = play(before);
+        assert!(!is_done && !sim.next_level());
+        assert_eq!(state(&sim), (4, after), "progress is not multiplied");
+    }
+    for progress in [4_700, 4_740] {
+        let (mut sim, is_done) = play(progress);
+        assert!(is_done && !sim.next_level(), "the match has yet to clear");
+        let later = settle(&mut sim);
+        assert!(!sim.is_level_over(), "it is shown for a moment");
+        let done = later.iter().filter(|e| **e == Event::LevelDone).count();
+        assert!(done == 1 && later.last() == Some(&Event::LevelDone));
+        // It waits for as long as it takes.
+        let waiting: Vec<Event> = (0..1_000).flat_map(|_| sim.step()).collect();
+        assert!(waiting.is_empty() && sim.is_level_over());
+        assert!(sim.available_moves().is_empty() && sim.save().unwrap().level == 5);
+        let score = sim.score;
+        let saved = sim.save();
+        assert!(sim.next_level() && !sim.next_level());
+        assert_eq!(state(&sim), (5, 0), "nothing is carried over");
+        assert_eq!((sim.score, sim.save()), (score, saved));
+        assert!(sim.accepts_moves() && sim.has_low_moves());
+        assert!((0..1_000).all(|_| sim.step().is_empty()), "nothing matches");
+    }
 }
 
 /// Swap constantly, including mid-cascade, and check the board stays coherent.
 #[test]
 fn frantic_play_keeps_the_board_intact() {
     let (mut exploded, mut struck, mut cubes) = (0, 0, 0);
-    let (mut all_started, mut mid_fall) = (0, 0);
+    let (mut all_started, mut mid_fall, mut levels) = (0, 0, 0);
     for seed in 0..40 {
         let mut sim = Sim::new(seed, Variant::Classic);
         let mut rng = Rng::new(seed);
         let (mut started, mut finished) = (0, 0);
         let mut points = 0;
         for tick in 0..20_000 {
-            if !sim.accepts_moves() {
+            if sim.is_level_over() {
+                assert!(sim.next_level());
+                levels += 1;
+            }
+            if !sim.accepts_moves() && !sim.is_level_done() {
                 // The game has ended without a move left.
                 break;
             }
@@ -1164,7 +1191,7 @@ fn frantic_play_keeps_the_board_intact() {
         assert!(finished == started && sim.active.is_empty());
         assert_eq!(points, sim.score, "every point belongs to a move");
     }
-    assert!(all_started > 1000 && mid_fall > 1000);
+    assert!(all_started > 1000 && mid_fall > 1000 && levels > 40);
     assert!(exploded > 100 && struck > 10 && cubes > 0);
 }
 
@@ -1265,6 +1292,7 @@ fn games_of_classic_end_only_without_a_move() {
     for seed in 0..20 {
         let mut sim = Sim::new(seed, Variant::Classic);
         for _ in 0..60_000 {
+            sim.next_level();
             if sim.is_settled()
                 && let Some(swap) = sim.suggest_move()
             {

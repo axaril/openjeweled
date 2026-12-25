@@ -145,6 +145,9 @@ pub enum Event {
         tier: usize,
         earns_replay: bool,
     },
+    /// The progress for this level of classic is made, and all has come to rest. The next one begins in
+    /// a moment.
+    LevelDone,
     /// There are no moves left in classic, so the game will be over in a moment.
     NoMoves,
     /// There were no moves left, and it is not classic, so the board was recoloured.

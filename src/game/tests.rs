@@ -230,6 +230,9 @@ fn only_classic_offers_replays() {
             {
                 game.swap(swap.from, swap.to);
             }
+            if game.awaits_next_level() {
+                game.next_level();
+            }
             game.step();
             is_offered |= game.replay_offered();
         }
@@ -249,6 +252,9 @@ fn a_replay_is_offered_once_the_moves_that_earned_it_have_finished() {
                 && let Some(swap) = game.session.sim().suggest_move()
             {
                 game.swap(swap.from, swap.to);
+            }
+            if game.awaits_next_level() {
+                game.next_level();
             }
             let before = game
                 .recording
@@ -326,6 +332,56 @@ fn a_replay_can_be_watched_again_until_three_moves_later() {
         let is_same = game.offer.as_ref().is_some_and(|o| o.until == until);
         assert_eq!(is_same, left > 0, "{left} left");
     }
+}
+
+#[test]
+fn the_next_level_begins_once_the_last_is_over_and_replays_only_itself() {
+    let mut checked = 0;
+    for seed in 0..5 {
+        let mut game = settled_game_of(seed);
+        let play_until = |game: &mut Game, holds: fn(&Game) -> bool| {
+            for _ in 0..100_000 {
+                if holds(game) {
+                    return true;
+                }
+                if game.accepts_input()
+                    && let Some(swap) = game.session.sim().suggest_move()
+                {
+                    game.swap(swap.from, swap.to);
+                }
+                game.step();
+            }
+            false
+        };
+        assert!(play_until(&mut game, |game| game.awaits_next_level()));
+        // What is asked for now is kept for the next level.
+        game.setups.push_back(Setup::Line(4));
+        game.step();
+        assert_eq!((game.level(), game.queued()), (Some(1), 1));
+        let old = game.offer.as_ref().map(|offer| offer.replay.sim().clone());
+
+        game.next_level();
+        assert!(!game.awaits_next_level() && game.accepts_input());
+        assert_eq!(game.level(), Some(2));
+        let kept = game.offer.as_ref().map(|offer| offer.replay.sim().clone());
+        assert_eq!(kept, old, "that of the last level can still be watched");
+        let first = game.session.sim().next_move_id();
+        game.step();
+        assert!(game.queued() == 0 && game.hint.is_some());
+        let swap = game.session.sim().available_moves()[0];
+        game.swap(swap.from, swap.to);
+        let mut replay = game.session.replay_of(first);
+        assert_eq!(replay.sim().level(), Some(2));
+        for _ in 0..300 {
+            game.step();
+        }
+        while replay.sim().tick < game.session.sim().tick {
+            replay.step();
+        }
+        assert_eq!(replay.sim(), game.session.sim());
+        checked += 1;
+    }
+    assert_eq!(checked, 5);
 }
 
 #[test]

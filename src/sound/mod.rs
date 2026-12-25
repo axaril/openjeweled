@@ -377,7 +377,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),
             Event::BoardGilded { .. } => sounds.push(Sound::Gild),
-            Event::MoveFinished { .. } | Event::GameOver => {}
+            Event::LevelDone | Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }
     sounds.extend(deepest.map(match_sound));
@@ -421,7 +421,7 @@ fn is_click(action: Action, game: &Game) -> bool {
         // Not if they were ignored.
         Action::ToggleDebug => game.is_debugging() || game.is_playing(),
         Action::Prepare(_) => game.is_playing(),
-        Action::Hint | Action::Quit => false,
+        Action::Hint | Action::NextLevel | Action::Quit => false,
     }
 }
 

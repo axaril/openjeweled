@@ -135,11 +135,21 @@ impl Stage<'_, '_> {
         tier: usize,
         earlier: &Query<Entity, With<Compliment>>,
     ) {
-        for compliment in earlier {
-            self.commands.entity(compliment).despawn();
-        }
+        self.end_compliments(earlier);
         self.commands
             .spawn((announcement(COMPLIMENTS[tier], 1.8), Compliment));
+    }
+
+    /// The text at the end of a level takes the place of a compliment for the last move.
+    pub(super) fn show_level_end(&mut self, compliments: &Query<Entity, With<Compliment>>) {
+        self.end_compliments(compliments);
+        self.announce("Level complete!", 2.0);
+    }
+
+    fn end_compliments(&mut self, compliments: &Query<Entity, With<Compliment>>) {
+        for compliment in compliments {
+            self.commands.entity(compliment).despawn();
+        }
     }
 
     /// The gems of the main menu come together around a star.

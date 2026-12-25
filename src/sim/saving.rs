@@ -53,6 +53,8 @@ impl Sim {
             }
             sim.step();
         }
+        // A level that is done is not kept, but the next one is.
+        sim.next_level();
         let Rules::Classic(classic) = sim.rules else {
             return None;
         };

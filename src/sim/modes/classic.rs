@@ -1,12 +1,19 @@
 //! The rules that only classic has: its levels, and that the game is over once there is no move left.
 //!
+//! A level is over once the board has come to rest after its progress is made. The simulation then waits
+//! for [`Sim::next_level`], which `game` calls while the board is out of sight, as it shuffles the gems.
+//!
 //! The levels are after `old_assets/classic-level-threshold.md`. In the original, progress also grows
 //! more slowly the more a move has scored already. How much is not known, so here it does not.
 
+use super::variant::Rules;
 use crate::sim::{Event, Sim, TICK_HZ};
 
 /// How long the board is shown after that before the game is over, in ticks.
 const OUTRO: u32 = (2.0 * TICK_HZ) as u32;
+/// The same for the end of a level. A replay of the last move ends sooner, see `LEAD_OUT` in
+/// `game/replay.rs`.
+const LEVEL_OUTRO: u32 = (0.75 * TICK_HZ) as u32;
 
 /// The progress needed to finish the first level, and how much more each one after it takes.
 const FIRST_LEVEL: u32 = 2_500;
@@ -26,6 +33,8 @@ pub(in crate::sim) struct Classic {
     pub(in crate::sim) progress: u32,
     /// Ticks since the board came to rest without a move.
     stuck: u32,
+    /// Ticks since the board came to rest with the level done.
+    done: u32,
 }
 
 impl Classic {
@@ -34,23 +43,32 @@ impl Classic {
             level,
             progress,
             stuck: 0,
+            done: 0,
         }
     }
 
     pub(in crate::sim) fn is_stuck(&self) -> bool {
         self.stuck > 0
     }
+
+    /// Whether the progress for this level is made. Nothing more can be swapped on it.
+    pub(in crate::sim) fn is_done(&self) -> bool {
+        self.progress >= progress_needed(self.level)
+    }
 }
 
 impl Sim {
     /// `classic` is put back in `self.rules` afterwards, so change that and not the original.
     pub(in crate::sim) fn step_classic(&mut self, classic: &mut Classic, events: &mut Vec<Event>) {
-        if classic.progress >= progress_needed(classic.level) {
-            // What is left over does not count for the next level.
-            classic.level += 1;
-            classic.progress = 0;
-        }
-        if classic.is_stuck() {
+        if classic.is_done() {
+            // It does not matter whether there is a move left, as the shuffle brings some.
+            if self.is_idle() && classic.done < LEVEL_OUTRO {
+                if classic.done == 0 {
+                    events.push(Event::LevelDone);
+                }
+                classic.done += 1;
+            }
+        } else if classic.is_stuck() {
             if classic.stuck < OUTRO {
                 classic.stuck += 1;
                 if classic.stuck == OUTRO {
@@ -61,5 +79,30 @@ impl Sim {
             classic.stuck = 1;
             events.push(Event::NoMoves);
         }
+    }
+
+    /// Whether the progress for this level is made, though things may still be going on.
+    pub fn is_level_done(&self) -> bool {
+        matches!(&self.rules, Rules::Classic(classic) if classic.is_done())
+    }
+
+    /// Whether the level is over, and has been shown for long enough.
+    pub fn is_level_over(&self) -> bool {
+        matches!(&self.rules, Rules::Classic(classic) if classic.done == LEVEL_OUTRO)
+    }
+
+    /// Shuffle the board and begin the next level. Does nothing, and returns false, unless this one is done
+    /// and everything has come to rest.
+    pub fn next_level(&mut self) -> bool {
+        let Rules::Classic(classic) = self.rules else {
+            return false;
+        };
+        if !classic.is_done() || !self.is_idle() {
+            return false;
+        }
+        // What is left over does not count for the next level.
+        self.rules = Rules::Classic(Classic::new(classic.level + 1, 0));
+        self.shuffle();
+        true
     }
 }

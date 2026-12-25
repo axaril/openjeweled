@@ -71,6 +71,18 @@ impl Session {
         self.sim.prepare(setup)
     }
 
+    /// See [`Sim::next_level`]. What came before cannot be replayed any more, but a [`Replay`] of it
+    /// that has been made already can.
+    pub fn next_level(&mut self) -> bool {
+        let has_begun = self.sim.next_level();
+        if has_begun {
+            self.snapshots = VecDeque::from([self.sim.clone()]);
+            self.inputs.clear();
+            self.move_starts.clear();
+        }
+        has_begun
+    }
+
     pub fn step(&mut self) -> Vec<Event> {
         let events = self.sim.step();
         // Inputs are logged against the tick they follow, so snapshots are taken here,

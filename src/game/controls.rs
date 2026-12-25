@@ -2,7 +2,7 @@
 
 use super::{
     Game, Mode, clock_seed,
-    transition::{Perform, Transition, direct, is_not_closing},
+    transition::{Perform, Transition, direct, is_not_closing, is_not_covering},
 };
 use crate::{
     Frame,
@@ -32,6 +32,8 @@ pub enum Action {
     Prepare(Setup),
     /// The same, but keep the dialog open to add more.
     Queue(Setup),
+    /// Go on to the next level. Not for the player to choose: the game asks when a level is over.
+    NextLevel,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Quit,
 }
@@ -46,7 +48,15 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (direct, handle_actions, board_gestures, direction_keys)
+            (
+                finish_level.run_if(is_not_closing),
+                direct,
+                handle_actions,
+                // Not on a board that cannot be seen.
+                (board_gestures, direction_keys)
+                    .chain()
+                    .run_if(is_not_covering),
+            )
                 .chain()
                 .in_set(Frame::Act),
         );
@@ -127,6 +137,13 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
     }
 }
 
+/// Leave a level that is over.
+fn finish_level(game: Res<Game>, mut actions: MessageWriter<Action>) {
+    if game.awaits_next_level() {
+        actions.write(Action::NextLevel);
+    }
+}
+
 pub(super) fn handle_actions(
     mut game: ResMut<Game>,
     mut saved: ResMut<SavedGame>,
@@ -188,6 +205,7 @@ pub(super) fn handle_actions(
                     game.setups.push_back(*setup);
                 }
             }
+            Action::NextLevel => game.next_level(),
             Action::Quit => {
                 exit.write(AppExit::Success);
             }

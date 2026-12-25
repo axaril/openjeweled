@@ -43,6 +43,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("speed", speed()),
         ("alchemy", alchemy()),
         ("over", over()),
+        ("level", level()),
     ]
     .into_iter()
     .filter(|(name, _)| part.is_none_or(|part| part == *name))
@@ -655,6 +656,37 @@ fn over() -> Vec<Step> {
             g.is_playing() && g.variant() == Variant::Classic && g.score() == 0
         }),
     ]
+}
+
+/// The end of the first level of classic, and the way to the next.
+fn level() -> Vec<Step> {
+    use Step::*;
+    let mut steps = vec![
+        NewGame(7),
+        Wait(2.5),
+        PlayUntil(|g| g.visible_sim().is_level_done()),
+        WaitUntil(|g| g.visible_sim().is_settled()),
+        Wait(0.3),
+        Shot("26a-level-complete"),
+        WaitUntil(|g| g.visible_sim().is_level_over()),
+        Speed(0.25),
+    ];
+    let names = [
+        "26b1", "26b2", "26b3", "26b4", "26b5", "26b6", "26b7", "26b8", "26b9",
+    ];
+    steps.extend(names.into_iter().flat_map(|name| [Shot(name), Wait(0.14)]));
+    steps.extend([
+        Speed(1.0),
+        Wait(1.5),
+        Check("the second level has begun", |g| {
+            g.level() == Some(2) && g.visible_sim().accepts_moves()
+        }),
+        Shot("26c-next-level"),
+        DragSwap,
+        Wait(2.0),
+        Check("it can be played", |g| g.visible_sim().next_move_id() > 0),
+    ]);
+    steps
 }
 
 /// Being quick in blitz, until it leads to blazing speed.
