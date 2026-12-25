@@ -12,6 +12,8 @@ pub mod aura;
 mod cuts;
 pub mod flame;
 pub mod hypercube;
+#[cfg(test)]
+mod icon;
 pub mod lightning;
 mod looks;
 mod mesh;

@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 /// Distance of the eye, for a little perspective. Must match the constant in `gem.wesl`.
-const EYE: f32 = 5.0;
+pub const EYE: f32 = 5.0;
 
 /// Corners closer together than this are the same corner.
 const SAME_CORNER: f32 = 2e-3;
