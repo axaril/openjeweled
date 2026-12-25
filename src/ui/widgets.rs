@@ -4,8 +4,10 @@ use super::{Shown, intro, places::Grid};
 use crate::{
     Frame,
     game::{Action, Game, is_not_closing},
-    input::{Pointer, is_shift_held},
-    layout::{Orientation, at, to_design},
+    window::{
+        input::{Pointer, is_shift_held},
+        layout::{Orientation, at, to_design},
+    },
 };
 use bevy::{
     prelude::*,

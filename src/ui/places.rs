@@ -1,7 +1,7 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
 use super::{MENU, RESULT};
-use crate::layout::{
+use crate::window::layout::{
     BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
 use bevy::prelude::*;

@@ -3,10 +3,9 @@ use super::{
     *,
 };
 use crate::{
-    input::Pointer,
-    layout::pos_center,
-    save::SavedGame,
+    game::SavedGame,
     sim::{GemState, SpecialKind},
+    window::{input::Pointer, layout::pos_center},
 };
 
 /// Press a key with the pointer over a cell, and return where the gem there is going.

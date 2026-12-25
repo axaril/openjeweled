@@ -8,7 +8,7 @@ fn main() {
         return;
     }
     winresource::WindowsResource::new()
-        // Must match `RESOURCE` in `src/icon.rs`.
+        // Must match `RESOURCE` in `src/window/icon.rs`.
         .set_icon_with_id("desktop/icon.ico", "1")
         .set("ProductName", "Openjeweled")
         .set("FileDescription", "Openjeweled")

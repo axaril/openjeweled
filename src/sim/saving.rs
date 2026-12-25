@@ -2,9 +2,11 @@
 
 use super::{
     COLORS, Rng, SIZE, Sim, SpecialKind, Variant,
-    classic::{Classic, progress_needed},
+    modes::{
+        classic::{Classic, progress_needed},
+        variant::Rules,
+    },
     positions,
-    variant::Rules,
 };
 use serde::{Deserialize, Serialize};
 

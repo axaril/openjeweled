@@ -22,7 +22,7 @@ pub use places::Places;
 
 use crate::{
     game::{Action, Game},
-    layout::{Orientation, at, visible_if, z},
+    window::layout::{Orientation, at, visible_if, z},
 };
 use bevy::prelude::*;
 use dialog::Dialogs;

@@ -9,8 +9,8 @@ use super::{
 use crate::{
     Frame,
     game::{Action, Game},
-    layout::{Orientation, at, z},
     sim::{Setup, SpecialKind},
+    window::layout::{Orientation, at, z},
 };
 use bevy::{prelude::*, sprite::Anchor};
 

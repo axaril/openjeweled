@@ -2,8 +2,8 @@
 
 use super::{Places, When, dialog::dialogs};
 use crate::{
-    layout::{BOARD, BOARD_SIZE, Orientation, at, z},
-    material::premultiplied_material,
+    graphics::material::premultiplied_material,
+    window::layout::{BOARD, BOARD_SIZE, Orientation, at, z},
 };
 use bevy::{
     asset::embedded_asset,

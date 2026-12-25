@@ -6,9 +6,9 @@ use super::{
 };
 use crate::{
     Frame,
-    effects::{FIERY, GOLDEN},
     game::{Action, Game},
-    layout::{Orientation, at, visible_if, z},
+    graphics::effects::{FIERY, GOLDEN},
+    window::layout::{Orientation, at, visible_if, z},
 };
 use bevy::{prelude::*, sprite::Anchor};
 

@@ -6,9 +6,9 @@ use super::{
 };
 use crate::{
     Frame,
-    input::{Pointer, is_shift_held},
-    save::SavedGame,
+    game::SavedGame,
     sim::{Setup, SpecialKind, Variant},
+    window::input::{Pointer, is_shift_held},
 };
 use bevy::prelude::*;
 

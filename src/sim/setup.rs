@@ -3,7 +3,7 @@
 
 use super::{
     COLORS, Gem, Pos, SIZE, Sim, SpecialKind, Swap,
-    matching::{Colors, match_groups, moves_in},
+    board::matching::{Colors, match_groups, moves_in},
     positions,
 };
 use std::ops::RangeInclusive;

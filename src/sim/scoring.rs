@@ -4,8 +4,10 @@
 //! game does not have. The awards here are base points, see [`Sim::award`].
 
 use super::{
-    Cause, Event, MoveId, Sim, SpecialKind, alchemy::Alchemy, compliments::Tally, gem::Cell,
-    variant::Rules,
+    Cause, Event, MoveId, Sim, SpecialKind,
+    board::gem::Cell,
+    compliments::Tally,
+    modes::{alchemy::Alchemy, variant::Rules},
 };
 
 /// What a flame gem earns for going off.
@@ -110,7 +112,7 @@ pub(super) fn explosion_points(kind: SpecialKind, is_blaze: bool, gems: u32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::{Variant, classic::Classic};
+    use crate::sim::{Variant, modes::classic::Classic};
 
     #[test]
     fn matches_score_by_their_size_and_position() {

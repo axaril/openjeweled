@@ -3,24 +3,14 @@
     windows_subsystem = "windows"
 )]
 
-mod background;
-mod board;
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod demo;
-mod effects;
 mod game;
-mod gem;
-#[cfg(not(target_arch = "wasm32"))]
-mod icon;
-mod input;
-mod layout;
-mod marker;
-mod material;
-mod replay;
-mod save;
+mod graphics;
 mod sim;
 mod sound;
 mod ui;
+mod window;
 
 use bevy::{asset::AssetMetaCheck, prelude::*};
 
@@ -61,21 +51,12 @@ fn main() -> AppExit {
         (Frame::Read, Frame::Buttons, Frame::Act, Frame::Draw).chain(),
     )
     .add_plugins((
-        layout::plugin,
-        background::plugin,
-        input::plugin,
+        window::plugin,
         game::plugin,
-        save::plugin,
-        material::plugin,
-        gem::plugin,
-        board::plugin,
-        marker::plugin,
-        effects::plugin,
+        graphics::plugin,
         sound::plugin,
         ui::plugin,
     ));
-    #[cfg(not(target_arch = "wasm32"))]
-    app.add_plugins(icon::plugin);
     #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
     app.add_plugins(demo::plugin);
     // Returned so that a failed demo gives an exit code.

@@ -1,21 +1,25 @@
 //! Connects the simulation to the player: gestures, hints, pausing and replays. `controls` turns
 //! keys, buttons and the pointer into these, and `transition` holds back those that lead to another scene.
+//! `replay` keeps and repeats what has happened, and `save` keeps games between sessions.
 
 mod controls;
+mod replay;
+mod save;
 #[cfg(test)]
 mod tests;
 mod transition;
 
 pub use controls::Action;
+pub use save::SavedGame;
 pub use transition::{Perform, Style, Transition, is_not_closing};
 
 use crate::{
     Frame,
-    layout::{BOARD, CELL},
-    replay::{Replay, Session},
     sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant},
+    window::layout::{BOARD, CELL},
 };
 use bevy::prelude::*;
+use replay::{Replay, Session};
 use std::collections::VecDeque;
 
 const HINT_COOLDOWN: f32 = 2.5;
@@ -418,7 +422,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Game::at_title(clock_seed()))
         .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
         .add_message::<SimEvent>()
-        .add_plugins(controls::plugin)
+        .add_plugins((controls::plugin, save::plugin))
         .add_systems(
             FixedUpdate,
             step.run_if(|transition: Res<Transition>| !transition.is_covering()),

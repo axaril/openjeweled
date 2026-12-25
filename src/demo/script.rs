@@ -3,9 +3,9 @@
 use super::{Spot, Step};
 use crate::{
     game::{Action, Game},
-    layout::{Orientation, pos_center},
     sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
     ui::Places,
+    window::layout::{Orientation, pos_center},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;

@@ -17,13 +17,14 @@ mod script;
 
 use crate::{
     Frame,
-    game::{Action, Game},
-    input::{Pointer, read_pointer},
-    layout::{Orientation, pos_center},
-    save::SavedGame,
+    game::{Action, Game, SavedGame},
     sim::{Event, Sim, Swap, Variant},
     sound::Muted,
     ui::{Intro, Places},
+    window::{
+        input::{Pointer, read_pointer},
+        layout::{Orientation, pos_center},
+    },
 };
 use bevy::{
     prelude::*,

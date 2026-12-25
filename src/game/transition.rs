@@ -1,5 +1,5 @@
 //! Going from one scene to another: the picture closes over the old one, then the new one takes its
-//! place, and the picture opens again. `effects/portal.rs` draws it.
+//! place, and the picture opens again. `graphics/effects/screen/portal.rs` draws it.
 
 use super::Action;
 use bevy::prelude::*;

@@ -7,50 +7,41 @@
 //! Everything that affects the outcome (including the RNG) lives in [`Sim`], so a clone
 //! of it plus the swaps (and debug setups) that followed reproduces the same game. Replays rely on this.
 
-mod alchemy;
-mod blitz;
-mod classic;
-mod clearing;
+mod board;
 mod compliments;
 mod event;
-mod explosions;
-mod falling;
-mod gem;
-mod generation;
-mod grid;
-mod hurrah;
-mod leaps;
-mod matching;
+mod modes;
 mod rng;
 mod saving;
 mod scoring;
 mod setup;
-mod speed;
-mod swapping;
+mod specials;
 #[cfg(test)]
 mod tests;
-mod variant;
-mod waiting;
 
-pub use alchemy::Metal;
+pub use board::{
+    gem::{Ending, Gem, GemState, SWELL},
+    grid::*,
+};
 pub use compliments::COMPLIMENT_TIERS;
 pub use event::*;
-pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach};
-pub use gem::{Ending, Gem, GemState, SWELL};
-pub use grid::*;
-pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
+pub use modes::{alchemy::Metal, speed::TOP_STREAK, variant::Variant};
 pub use saving::SavedSim;
 pub use setup::Setup;
-pub use speed::TOP_STREAK;
-pub use variant::Variant;
+pub use specials::{
+    explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach},
+    leaps::{CUBE_CHARGE, GEM_CHARGE},
+};
 
-use explosions::Storm;
-use gem::Cell;
-use generation::Batch;
-use matching::{Colors, has_move};
+use board::{
+    gem::Cell,
+    generation::Batch,
+    matching::{Colors, has_move},
+};
+use modes::variant::Rules;
 use rng::Rng;
 use scoring::ActiveMove;
-use variant::Rules;
+use specials::explosions::Storm;
 
 /// Rows and columns of the board.
 pub const SIZE: usize = 8;

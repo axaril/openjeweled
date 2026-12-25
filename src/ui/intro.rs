@@ -6,9 +6,11 @@ use super::{Places, Shown, When};
 use crate::{
     Frame,
     game::Game,
-    input::{Pointer, read_pointer},
-    layout::{CELL, DESIGN, Orientation, at, visible_if, z},
     sim::COLORS,
+    window::{
+        input::{Pointer, read_pointer},
+        layout::{CELL, DESIGN, Orientation, at, visible_if, z},
+    },
 };
 use bevy::{
     prelude::*,

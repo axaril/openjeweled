@@ -1,0 +1,176 @@
+//! Screen layout, in the 1920x1080 design space the art was drawn for.
+//!
+//! Positions are written as in an image editor: origin at the top left, y pointing down.
+//! [`at`] converts them to Bevy's world space.
+//!
+//! The board is always in the same place. In a tall window the camera shows another area around it,
+//! and the interface is above and below the board instead of beside it: see [`Orientation`].
+
+use crate::sim::{Pos, SIZE};
+use bevy::{camera::ScalingMode, prelude::*};
+
+pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
+/// The area that is always visible in landscape. Taller than the design space, for a margin and
+/// the replay button.
+const VIEW: Vec2 = Vec2::new(1920.0, 1200.0);
+/// Middle of that, level with the middle of the board.
+pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
+pub const CELL: f32 = 128.0;
+pub const BOARD_SIZE: f32 = CELL * SIZE as f32;
+/// In landscape, the width of the panels to the left of the board.
+pub const SIDEBAR: f32 = 440.0;
+/// Between the panel of the board and those around it.
+pub const PANEL_GAP: f32 = 40.0;
+/// Top left corner of the board. With the panels beside it, it is in the middle of the view.
+pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR + PANEL_GAP) / 2.0, 46.0);
+
+/// In portrait, the heights of the panels above and below the board.
+pub const HEADER: f32 = 290.0;
+pub const FOOTER: f32 = 160.0;
+/// In portrait, the room around the panels, and below them for the replay button.
+const MARGIN: f32 = 28.0;
+const BELOW: f32 = 132.0;
+
+/// Which of the two arrangements of the interface is on screen.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Orientation {
+    /// The score and the buttons are to the left of the board, at the top and the bottom.
+    #[default]
+    Landscape,
+    /// The score is above the board, and the buttons are below it.
+    Portrait,
+}
+
+impl Orientation {
+    pub const ALL: [Self; 2] = [Self::Landscape, Self::Portrait];
+
+    /// The one that shows the board larger in a window of this size.
+    fn best_for(window: Vec2) -> Self {
+        let scale = |orientation: Self| (window / orientation.view().size()).min_element();
+        if scale(Self::Portrait) > scale(Self::Landscape) {
+            Self::Portrait
+        } else {
+            Self::Landscape
+        }
+    }
+
+    /// The area that is always visible, in design space.
+    fn view(self) -> Rect {
+        match self {
+            Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
+            Self::Portrait => Rect::from_corners(
+                BOARD - Vec2::new(MARGIN, PANEL_GAP + HEADER + MARGIN),
+                BOARD + BOARD_SIZE + Vec2::new(MARGIN, PANEL_GAP + FOOTER + BELOW),
+            ),
+        }
+    }
+}
+
+/// Draw order, back to front.
+pub mod z {
+    pub const BACKGROUND: f32 = 0.0;
+    pub const PANEL: f32 = 0.5;
+    pub const TILES: f32 = 1.0;
+    pub const GEMS: f32 = 10.0;
+    pub const MARKERS: f32 = 15.0;
+    /// Between the board and the effects, see `graphics/effects/screen/dim.rs`.
+    pub const DIM: f32 = 18.0;
+    pub const SHARDS: f32 = 20.0;
+    pub const HUD: f32 = 40.0;
+    pub const POPUPS: f32 = 50.0;
+    pub const DIALOG: f32 = 100.0;
+    /// Over everything, see `ui/intro.rs`.
+    pub const CURTAIN: f32 = 200.0;
+}
+
+/// A transform for a point in design space.
+pub fn at(p: Vec2, z: f32) -> Transform {
+    Transform::from_xyz(p.x - DESIGN.x / 2.0, DESIGN.y / 2.0 - p.y, z)
+}
+
+/// Convert a world position to design space.
+pub fn to_design(world: Vec2) -> Vec2 {
+    Vec2::new(world.x + DESIGN.x / 2.0, DESIGN.y / 2.0 - world.y)
+}
+
+/// Centre of a cell. Fractions are positions between cells.
+pub fn cell_center(row: f32, col: f32) -> Vec2 {
+    BOARD + Vec2::new(col + 0.5, row + 0.5) * CELL
+}
+
+/// The same for a place on the board.
+pub fn pos_center(p: Pos) -> Vec2 {
+    cell_center(p.row as f32, p.col as f32)
+}
+
+/// For something that is only there at times.
+pub fn visible_if(is_shown: bool) -> Visibility {
+    if is_shown {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.insert_resource(ClearColor(Color::BLACK))
+        .init_resource::<Orientation>()
+        .add_systems(Startup, setup)
+        .add_systems(PreUpdate, fit_window);
+}
+
+fn setup(mut commands: Commands) {
+    // `fit_window` points it at the right area.
+    commands.spawn((
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection::default_2d()),
+    ));
+}
+
+/// Choose the orientation, and fit its view in the window. The background fills what is left.
+fn fit_window(
+    window: Single<&Window>,
+    mut orientation: ResMut<Orientation>,
+    camera: Single<(&mut Projection, &mut Transform), With<Camera2d>>,
+    mut shown: Local<Option<Rect>>,
+) {
+    let size = window.size();
+    // A minimized window has no size.
+    if size.min_element() <= 0.0 {
+        return;
+    }
+    let best = Orientation::best_for(size);
+    orientation.set_if_neq(best);
+    let view = best.view();
+    if *shown == Some(view) {
+        return;
+    }
+    *shown = Some(view);
+    let (mut projection, mut place) = camera.into_inner();
+    *place = at(view.center(), 0.0);
+    if let Projection::Orthographic(projection) = &mut *projection {
+        projection.scaling_mode = ScalingMode::AutoMin {
+            min_width: view.width(),
+            min_height: view.height(),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_orientation_follows_the_window() {
+        for (width, height, expected) in [
+            (1280.0, 720.0, Orientation::Landscape),
+            (844.0, 390.0, Orientation::Landscape),
+            (1024.0, 768.0, Orientation::Landscape),
+            (390.0, 844.0, Orientation::Portrait),
+            (768.0, 1024.0, Orientation::Portrait),
+        ] {
+            let window = Vec2::new(width, height);
+            assert_eq!(Orientation::best_for(window), expected, "{window}");
+        }
+    }
+}

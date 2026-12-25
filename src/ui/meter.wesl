@@ -4,8 +4,8 @@
 // Space: 1 unit is half a cell, as for the gems, with y up, from the middle of the bar.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
-import openjeweled::common::{cover, flicker, hash, over, to_output};
-import openjeweled::fire::{embers, fire, turbulence};
+import openjeweled::graphics::material::common::{cover, flicker, hash, over, to_output};
+import openjeweled::graphics::material::fire::{embers, fire, turbulence};
 
 /// Half a cell in design pixels.
 const UNIT: f32 = 64.0;

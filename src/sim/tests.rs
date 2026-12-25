@@ -1,10 +1,16 @@
 use super::{
-    classic::{Classic, progress_needed},
-    gem::{CLEAR_TICKS, SWAP_TICKS},
-    generation::Batch,
-    matching::{
-        Colors, crossing, earned_specials, has_match, has_move, has_special_move, match_groups,
-        moves_in,
+    board::{
+        gem::{self, CLEAR_TICKS, SWAP_TICKS},
+        generation::Batch,
+        matching::{
+            Colors, crossing, earned_specials, has_match, has_move, has_special_move, match_groups,
+            moves_in,
+        },
+    },
+    modes::{
+        alchemy, blitz,
+        classic::{Classic, progress_needed},
+        variant,
     },
     *,
 };
@@ -1550,7 +1556,7 @@ fn a_hypercube_in_the_final_hurrah_goes_off_with_a_gem_beside_it() {
 
 #[test]
 fn the_board_protects_the_streak() {
-    use speed::Protection;
+    use modes::speed::Protection;
     let sim = blitz_board(false);
     assert_eq!(sim.protection(), Protection::None);
 

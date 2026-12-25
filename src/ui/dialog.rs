@@ -8,7 +8,7 @@ use super::{
 use crate::{
     Frame,
     game::{Game, Transition},
-    layout::{DESIGN, Orientation, at, z},
+    window::layout::{DESIGN, Orientation, at, z},
 };
 use bevy::prelude::*;
 

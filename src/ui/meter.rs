@@ -4,8 +4,8 @@
 use crate::{
     Frame,
     game::Game,
-    layout::{BOARD, BOARD_SIZE, CELL, PANEL_GAP, at, visible_if, z},
-    material::premultiplied_material,
+    graphics::material::premultiplied_material,
+    window::layout::{BOARD, BOARD_SIZE, CELL, PANEL_GAP, at, visible_if, z},
 };
 use bevy::{
     asset::embedded_asset,

@@ -5,7 +5,7 @@
 // Space: design pixels with y up, from the middle of the panel.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
-import openjeweled::common::{cover, over, to_output};
+import openjeweled::graphics::material::common::{cover, over, to_output};
 
 /// In sRGB.
 const GROUND: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);

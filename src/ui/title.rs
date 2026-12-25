@@ -8,11 +8,10 @@ use super::{
 };
 use crate::{
     Frame,
-    game::{Action, Game},
-    gem::{self, GemMaterial},
-    layout::{CELL, Orientation, at, z},
-    save::SavedGame,
+    game::{Action, Game, SavedGame},
+    graphics::gem::{self, GemMaterial},
     sim::{COLORS, Variant},
+    window::layout::{CELL, Orientation, at, z},
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use std::f32::consts::TAU;
