@@ -57,7 +57,7 @@ impl Blitz {
 impl Sim {
     /// Whether gems are being matched or destroyed, or lightning holds up the board. Falling gems do
     /// not count.
-    fn is_matching(&self) -> bool {
+    pub(super) fn is_matching(&self) -> bool {
         self.hold > 0 || !self.waiting.is_empty() || self.gems().any(|(_, gem)| gem.is_doomed())
     }
 

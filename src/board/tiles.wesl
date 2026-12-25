@@ -20,7 +20,6 @@ const LEAD: vec3<f32> = vec3<f32>(0.13, 0.15, 0.185);
 const LEAD_LIGHT: vec3<f32> = vec3<f32>(0.27, 0.30, 0.35);
 const GOLD: vec3<f32> = vec3<f32>(0.33, 0.205, 0.03);
 const GOLD_LIGHT: vec3<f32> = vec3<f32>(0.62, 0.43, 0.10);
-const FLARE: vec3<f32> = vec3<f32>(1.0, 0.87, 0.50);
 
 /// A gleam that crosses the gold: how often, in crossings per second, and how wide it is in cells.
 const GLEAM_RATE: f32 = 0.2;
@@ -29,7 +28,7 @@ const GLEAM_WIDTH: f32 = 0.9;
 /// As `Look` in tiles.rs.
 struct Look {
     /// Row by row. What it was and what it becomes, 0 for stone, 1 for lead and 2 for
-    /// gold; how far it has faded into that; and how brightly it flares.
+    /// gold; how far it has faded into that; and how opaque the board is.
     tiles: array<vec4<f32>, 64>,
 }
 
@@ -72,6 +71,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if tile.z > 0.0 {
         color = mix(color, plate(tile.y, at, cell), tile.z);
     }
-    color = over(color, FLARE, 0.85 * tile.w * tile.w);
-    return to_output(color);
+    // Premultiplied, so this fades all of it.
+    return to_output(color) * tile.w;
 }

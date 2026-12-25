@@ -57,6 +57,8 @@ pub(super) struct Alchemy {
     pub(super) tiles: [[Metal; SIZE]; SIZE],
     /// How many boards have been turned to gold.
     boards: u32,
+    /// Where the last tile was turned, if all are gold but the board is not complete yet.
+    finished_from: Option<Pos>,
 }
 
 impl Alchemy {
@@ -81,9 +83,15 @@ impl Alchemy {
         self.tiles.iter().flatten().all(|tile| *tile == Metal::Gold)
     }
 
-    /// Flip the tiles for all that has happened on this tick, and reward the board if that makes it all
-    /// gold. Adds what it does to `events`.
-    pub(super) fn apply_events(&mut self, blitz: &mut Blitz, events: &mut Vec<Event>) {
+    /// Flip the tiles for all that has happened on this tick, and reward the board once it is all gold.
+    /// While `is_matching`, which is when the clock stands still, it is not complete yet, so that
+    /// special gems finish going off over the board they have turned. Adds what it does to `events`.
+    pub(super) fn apply_events(
+        &mut self,
+        blitz: &mut Blitz,
+        is_matching: bool,
+        events: &mut Vec<Event>,
+    ) {
         // A flame can go off before its match appears in the event list.
         let mut matched = [[false; SIZE]; SIZE];
         for event in events.iter() {
@@ -120,9 +128,10 @@ impl Alchemy {
                 });
             }
         }
-        if let Some(from) = last
-            && self.is_all_gold()
-        {
+        if last.is_some() && self.is_all_gold() {
+            self.finished_from = last;
+        }
+        if !is_matching && let Some(from) = self.finished_from.take() {
             events.push(self.gild(blitz, from));
         }
     }

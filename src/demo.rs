@@ -90,6 +90,10 @@ enum Step {
     PlayUntil(fn(&Game) -> bool),
     /// Keep swapping until there is a swap that causes such an event, and make it.
     PlayFor(fn(&Event) -> bool),
+    /// The same, but the event may take a while to follow: up to so many ticks.
+    PlayForWithin(u32, fn(&Event) -> bool),
+    /// Leave the game alone until this holds.
+    WaitUntil(fn(&Game) -> bool),
     /// Fail unless this holds.
     Check(&'static str, fn(&Game) -> bool),
     /// Fail if a shader is missing or broken.
@@ -156,7 +160,7 @@ impl Demo {
     fn pace(&self) -> f32 {
         let is_playing_on = matches!(
             self.steps.front(),
-            Some(Step::PlayUntil(_) | Step::PlayFor(_))
+            Some(Step::PlayUntil(_) | Step::PlayFor(_) | Step::PlayForWithin(..))
         );
         if self.speed == 1.0 && (is_playing_on || self.wait > UNHURRIED) {
             HURRY
@@ -216,11 +220,14 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, run.in_set(Frame::Read).after(read_pointer));
 }
 
-/// A swap that causes such an event at once, found by trying them all on a copy.
-fn swap_for(sim: &Sim, wanted: fn(&Event) -> bool) -> Option<Swap> {
+/// How soon an event has to follow a swap to be caused by it at once, in ticks.
+const AT_ONCE: u32 = 30;
+
+/// A swap that causes such an event within so many ticks, found by trying them all on a copy.
+fn swap_for(sim: &Sim, within: u32, wanted: fn(&Event) -> bool) -> Option<Swap> {
     sim.available_moves().into_iter().find(|&swap| {
         let mut sim = sim.clone();
-        sim.swap(swap) && (0..30).any(|_| sim.step().iter().any(wanted))
+        sim.swap(swap) && (0..within).any(|_| sim.step().iter().any(wanted))
     })
 }
 
@@ -313,11 +320,17 @@ fn run(
                 demo.play_on(sim, step);
             }
         }
-        Step::PlayFor(wanted) => {
+        Step::WaitUntil(holds) => {
+            if !holds(&game) {
+                demo.steps.push_front(step);
+            }
+        }
+        Step::PlayFor(wanted) => demo.steps.push_front(Step::PlayForWithin(AT_ONCE, wanted)),
+        Step::PlayForWithin(within, wanted) => {
             // Settled, so that what the swap leads to does not change before it is made.
             if !sim.is_settled() {
                 demo.steps.push_front(step);
-            } else if let Some(swap) = swap_for(sim, wanted) {
+            } else if let Some(swap) = swap_for(sim, within, wanted) {
                 demo.drag(swap);
             } else {
                 demo.play_on(sim, step);

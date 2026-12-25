@@ -123,9 +123,9 @@ impl Sim {
                 mut blitz,
                 mut alchemy,
             } => {
-                // A board completed on the last tick earns time before the clock advances.
+                // A board that was held up earns its time before the clock goes on.
                 if let Some(alchemy) = &mut alchemy {
-                    alchemy.apply_events(&mut blitz, events);
+                    alchemy.apply_events(&mut blitz, self.is_matching(), events);
                 }
                 self.step_blitz(&mut blitz, events);
                 self.rules = Rules::Timed { blitz, alchemy };

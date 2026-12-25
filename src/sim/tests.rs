@@ -1794,7 +1794,10 @@ fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
         // Far from full, so that all of the reward fits.
         sim.rules.blitz_mut().unwrap().set_time_left(60 * 120);
         assert!(sim.swap(swap((7, 2), (6, 2))));
-        let before = loop {
+        // The match itself still scores as before.
+        let events = step_to_flip(&mut sim);
+        assert_eq!(matches(&events)[0].points, 250 * multiplier);
+        let expected = loop {
             let before = sim.time_left().unwrap();
             let events = sim.step();
             let gilded = events.iter().find_map(|e| match e {
@@ -1804,19 +1807,84 @@ fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
                 _ => None,
             });
             if let Some((now, reward)) = gilded {
-                // The match itself still scores as before.
-                assert_eq!(matches(&events)[0].points, 250 * multiplier);
                 multiplier += 1;
                 assert_eq!((now, sim.multiplier()), (multiplier, Some(multiplier)));
                 earned.push(reward / 120);
-                break before + reward;
+                // The clock goes on at once.
+                break before + reward - 1;
             }
         };
-        assert_eq!(sim.time_left(), Some(before));
+        assert_eq!(sim.time_left(), Some(expected));
         assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
         state = sim.rules;
     }
     assert_eq!(earned, [105, 60, 30, 25, 20]);
+}
+
+#[test]
+fn a_board_is_not_complete_until_special_gems_have_gone_off() {
+    for kind in [SpecialKind::Flame, SpecialKind::Lightning] {
+        let mut sim = alchemy_board();
+        gild_all_but_the_bottom(&mut sim);
+        make_special(&mut sim, 6, 2, kind);
+        assert!(sim.swap(swap((7, 2), (6, 2))));
+        step_to_flip(&mut sim);
+        let time = sim.time_left();
+        let mut held = 0;
+        // All gold already, and stays so for as long as the clock stands still.
+        while sim.is_matching() {
+            assert_eq!(tiles_of(&sim, Metal::Gold).len(), 64);
+            assert_eq!((sim.multiplier(), sim.time_left()), (Some(1), time));
+            let events = sim.step();
+            let is_gilded = events
+                .iter()
+                .any(|e| matches!(e, Event::BoardGilded { .. }));
+            assert_eq!(is_gilded, !sim.is_matching());
+            held += 1;
+        }
+        assert!(held > if kind.strikes() { 120 } else { 10 }, "{held}");
+        assert_eq!(sim.multiplier(), Some(2));
+        // Nothing of what went off before has turned a tile of the new board.
+        assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
+    }
+}
+
+#[test]
+fn two_hypercubes_leave_nothing_turned_on_the_next_board() {
+    for (row, col) in [(0, 0), (3, 3), (4, 4), (7, 6)] {
+        let mut sim = alchemy_board();
+        for p in positions() {
+            let is_top = p.row < SIZE / 2;
+            alchemy(&mut sim).tiles[p.row][p.col] = if is_top { Metal::Gold } else { Metal::Lead };
+        }
+        make_special(&mut sim, row, col, SpecialKind::Hypercube);
+        make_special(&mut sim, row, col + 1, SpecialKind::Hypercube);
+        assert!(sim.swap(swap((row, col), (row, col + 1))));
+        let mut last_struck = 0;
+        let gilded = loop {
+            let events = sim.step();
+            if events.iter().any(|e| matches!(e, Event::Struck(_))) {
+                last_struck = sim.tick;
+            }
+            if events
+                .iter()
+                .any(|e| matches!(e, Event::BoardGilded { .. }))
+            {
+                break sim.tick;
+            }
+            assert!(sim.tick < 5_000);
+        };
+        assert!(gilded > last_struck);
+        assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
+        for _ in 0..240 {
+            let events = sim.step();
+            assert!(!events.iter().any(|e| matches!(e, Event::Struck(_))));
+            if events.iter().any(|e| matches!(e, Event::Matched(_))) {
+                break;
+            }
+            assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
+        }
+    }
 }
 
 #[test]
@@ -1837,7 +1905,8 @@ fn the_clock_never_shows_more_than_five_minutes() {
             break *reward;
         }
     };
-    assert_eq!(sim.time_left(), Some(5 * 60 * 120));
+    // The clock goes on at once.
+    assert_eq!(sim.time_left(), Some(5 * 60 * 120 - 1));
     assert!((60 * 120..62 * 120).contains(&reward), "{reward}");
 }
 

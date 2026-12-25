@@ -731,13 +731,15 @@ fn alchemy() -> Vec<Step> {
         Wait(1.5),
         Shot("25e-mostly-gold"),
         // Looks for the last flip itself, to be there when it happens.
-        PlayFor(|e| matches!(e, Event::BoardGilded { .. })),
+        // The board is only complete once the clock goes on.
+        PlayForWithin(360, |e| matches!(e, Event::BoardGilded { .. })),
+        WaitUntil(|g| g.visible_sim().multiplier() >= Some(2)),
         Wait(0.5),
         Shot("25f-all-gold"),
         Wait(0.35),
-        Shot("25g-wave"),
+        Shot("25g-lifting"),
         Wait(0.35),
-        Shot("25h-wave"),
+        Shot("25h-lifting"),
         Wait(1.5),
         Check("the multiplier has gone up", |g| {
             g.is_playing() && g.visible_sim().multiplier() >= Some(2)
