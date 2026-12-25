@@ -1,8 +1,10 @@
-//! The main menu: the name of the game, a row of turning gems, and what there is to play.
+//! The main menu: the name of the game, a row of turning gems, and what there is to play:
+//! a panel for each set of rules, side by side.
 
 use super::{
     Dialog, Places, When,
     intro::{Flying, Intro, Name},
+    places::PADDING,
     spawn_dialog,
     widgets::{Button, INK, Note, set_text, text},
 };
@@ -10,7 +12,7 @@ use crate::{
     Frame,
     game::{Action, Game},
     gem::{self, GemMaterial},
-    layout::{CELL, Orientation, at, z},
+    layout::{BOARD_SIZE, CELL, Orientation, PANEL_GAP, at, z},
     save::SavedGame,
     sim::{COLORS, Variant},
 };
@@ -19,15 +21,32 @@ use std::f32::consts::TAU;
 
 const CLASSIC_KEY: &str = "Enter";
 
-/// A new way to play gets a row here.
-const ROWS: &[(&str, &str, Action)] = &[
-    ("CLASSIC", CLASSIC_KEY, Action::Play(Variant::Classic)),
-    ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
-    ("TWIST", "Turn 2x2", Action::Play(Variant::Twist)),
-    // A web page has nothing to quit to.
-    #[cfg(not(target_arch = "wasm32"))]
-    ("QUIT", "", Action::Quit),
-];
+/// A panel: its heading, and its rows, each with a note.
+type Menu = (
+    &'static str,
+    &'static [(&'static str, &'static str, Action)],
+);
+
+/// The ways to play with two gems to swap. A new way to play gets a row here or in [`TWIST`].
+const PLAY: Menu = (
+    "PLAY",
+    &[
+        ("CLASSIC", CLASSIC_KEY, Action::Play(Variant::Classic)),
+        ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
+        // A web page has nothing to quit to.
+        #[cfg(not(target_arch = "wasm32"))]
+        ("QUIT", "", Action::Quit),
+    ],
+);
+
+/// Those with four gems to turn, which have rules of their own.
+const TWIST: Menu = (
+    "TWIST",
+    &[("ENDLESS", "Turn 2x2", Action::Play(Variant::Twist))],
+);
+
+/// From left to right.
+const MENUS: [Menu; 2] = [PLAY, TWIST];
 
 /// The size of the name. As wide as fits in portrait.
 const NAME: f32 = 118.0;
@@ -36,7 +55,7 @@ const SPACING: f32 = 136.0;
 /// How long a gem takes to turn once, in seconds.
 const TURN: f32 = 9.0;
 
-/// How far things are above the middle of the view. For the panel, its top: it grows downwards.
+/// How far things are above the middle of the view. For the panels, their top: they grow downwards.
 const NAME_ABOVE: f32 = 340.0;
 const GEMS_ABOVE: f32 = 170.0;
 const PANEL_ABOVE: f32 = 40.0;
@@ -44,11 +63,23 @@ const PANEL_ABOVE: f32 = 40.0;
 const GEM_DEPTH: f32 = 0.01;
 
 impl Places {
-    /// The panel of the main menu.
-    pub fn title_menu(&self) -> Dialog {
-        let mut middle = self.middle - Vec2::Y * PANEL_ABOVE;
-        middle.y += self.dialog_size(ROWS.len()).y / 2.0;
-        self.dialog(middle, ROWS.len())
+    /// The panels of the main menu, in the order of [`MENUS`]. Together no wider than the board.
+    pub fn title_menus(&self) -> [Dialog; MENUS.len()] {
+        let [play, twist] = MENUS.map(|(_, rows)| rows.len());
+        let panel = |rows: usize, side: f32| {
+            let mut size = self.dialog_size(rows);
+            size.x = size.x.min((BOARD_SIZE - PANEL_GAP) / 2.0);
+            let from_middle = Vec2::new(side * (size.x + PANEL_GAP), size.y) / 2.0;
+            let middle = self.middle - Vec2::Y * PANEL_ABOVE + from_middle;
+            self.dialog_in(Rect::from_center_size(middle, size), PADDING, rows)
+        };
+        [panel(play, -1.0), panel(twist, 1.0)]
+    }
+
+    /// The area around all of them.
+    pub(super) fn title_area(&self) -> Rect {
+        let [play, twist] = self.title_menus();
+        play.area.union(twist.area)
     }
 
     /// The middle of the row of gems in the main menu.
@@ -106,8 +137,9 @@ fn setup(
                 at(middle + home, depth).with_scale(Vec3::new(CELL / 2.0, CELL / 2.0, 1.0)),
             ));
         }
-        let menu = places.title_menu();
-        spawn_dialog(&mut commands, shown, "PLAY", ROWS, &menu, z::HUD);
+        for ((title, rows), menu) in MENUS.into_iter().zip(places.title_menus()) {
+            spawn_dialog(&mut commands, shown, title, rows, &menu, z::HUD);
+        }
     }
 }
 
@@ -128,8 +160,9 @@ fn show_saved_game(
         let Action::Play(variant) = button.action() else {
             continue;
         };
-        let usual = ROWS
-            .iter()
+        let usual = MENUS
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
             .find(|(_, _, action)| *action == button.action());
         let content = match (saved.sim(variant), usual) {
             (Some(sim), _) => format!("Level {}", sim.level),

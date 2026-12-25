@@ -16,9 +16,9 @@ const REPLAY: Spot = |places| places.replay;
 const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
-const CLASSIC: Spot = |places| places.title_menu().buttons.middle(0);
-const BLITZ: Spot = |places| places.title_menu().buttons.middle(1);
-const TWIST: Spot = |places| places.title_menu().buttons.middle(2);
+const CLASSIC: Spot = |places| places.title_menus()[0].buttons.middle(0);
+const BLITZ: Spot = |places| places.title_menus()[0].buttons.middle(1);
+const TWIST: Spot = |places| places.title_menus()[1].buttons.middle(0);
 const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
@@ -663,7 +663,10 @@ fn twist() -> Vec<Step> {
     vec![
         Do(Action::MainMenu),
         Wait(1.8),
+        PointAt(TWIST),
+        Wait(0.2),
         Shot("25-title"),
+        PointNowhere,
         Press(TWIST),
         Wait(2.5),
         Check("a game of twist has started", |g| {

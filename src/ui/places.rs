@@ -7,7 +7,7 @@ use crate::layout::{
 use bevy::prelude::*;
 
 /// Between the edge of a panel and its text.
-const PADDING: f32 = 44.0;
+pub(super) const PADDING: f32 = 44.0;
 
 /// Between columns.
 pub(super) const GAP: f32 = 48.0;
@@ -184,15 +184,19 @@ impl Places {
 
     /// Such a dialog, around `middle`.
     pub(super) fn dialog(&self, middle: Vec2, rows: usize) -> Dialog {
-        let size = self.dialog_size(rows);
-        let area = Rect::from_center_size(middle, size);
+        let area = Rect::from_center_size(middle, self.dialog_size(rows));
+        self.dialog_in(area, PADDING * self.scale, rows)
+    }
+
+    /// Such a dialog, with this much room on both sides of its rows.
+    pub(super) fn dialog_in(&self, area: Rect, padding: f32, rows: usize) -> Dialog {
         let below_top = |x: f32, y: f32| Vec2::new(x, area.min.y + y * self.scale);
         Dialog {
             area,
-            heading: below_top(area.min.x + PADDING * self.scale, 67.0),
+            heading: below_top(area.min.x + padding, 67.0),
             buttons: Grid {
-                first: below_top(middle.x, 157.0),
-                size: Vec2::new(size.x - 2.0 * PADDING * self.scale, DIALOG_ROW * self.scale),
+                first: below_top(area.center().x, 157.0),
+                size: Vec2::new(area.width() - 2.0 * padding, DIALOG_ROW * self.scale),
                 per_column: rows,
                 scale: self.scale,
             },

@@ -249,9 +249,9 @@ fn find_menu(
             continue;
         }
         let to = transform.translation.y;
-        let area = Places::of(shown.on).title_menu().area;
+        let area = Places::of(shown.on).title_area();
         let below = (at(area.min, 0.0).translation.y - to) / area.height();
-        // The rows come after the panel, one by one.
+        // The rows come after the panels, one by one.
         let after = if is_panel { 0.0 } else { MENU_SPREAD * below };
         commands.entity(entity).insert(Rising { to, after });
     }

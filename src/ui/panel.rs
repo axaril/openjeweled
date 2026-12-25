@@ -76,9 +76,12 @@ fn setup(
         for area in [status, controls] {
             commands.spawn((shown, panel(area, blobs, 0.78, z::PANEL)));
         }
-        let title = places.title_menu().area;
+        // So do these.
+        let title = places.title_area();
         let blobs = Some((title.min.y, title.max.y));
-        commands.spawn((When::Title.on(on), panel(title, blobs, 0.78, z::PANEL)));
+        for menu in places.title_menus() {
+            commands.spawn((When::Title.on(on), panel(menu.area, blobs, 0.78, z::PANEL)));
+        }
         for (when, area) in dialogs(&places) {
             commands.spawn((when.on(on), panel(area, None, 1.0, z::DIALOG + 1.0)));
         }
