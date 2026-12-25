@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed` or `over` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `twist` or `over` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -16,9 +16,9 @@ use crate::{
     Frame,
     game::{Action, Game},
     input::{Pointer, read_pointer},
-    layout::{Orientation, pos_center},
+    layout::{Orientation, block_center, pos_center},
     save::SavedGame,
-    sim::{Event, Sim, Swap, Variant},
+    sim::{Event, Move, Sim, Swap, Variant},
     sound::Muted,
     ui::{Intro, Places},
 };
@@ -68,13 +68,15 @@ enum Step {
     ClickSpecial,
     /// Click one gem, then its neighbour.
     ClickSwap,
-    /// Make the swap that the hint shows.
+    /// Make the move that the hint shows.
     DragHint,
     /// What a key would do.
     Do(Action),
     DragSwap,
     /// Start a game of blitz, from this seed.
     NewBlitz(u64),
+    /// Start a game of twist, from this seed.
+    NewTwist(u64),
     /// Keep swapping until this holds.
     PlayUntil(fn(&Game) -> bool),
     /// Keep swapping until there is a swap that causes such an event, and make it.
@@ -122,6 +124,7 @@ impl Demo {
             position: Some(position),
             just_pressed,
             pressed,
+            ..default()
         })
     }
 
@@ -129,7 +132,16 @@ impl Demo {
         self.pointer.extend([(p, false), (p, true), (p, false)]);
     }
 
-    fn drag(&mut self, swap: Swap) {
+    /// Drag one gem to another, or click between those to twist. Drag one of them for clockwise.
+    fn make(&mut self, play: Move) {
+        let swap = match play {
+            Move::Swap(swap) => swap,
+            Move::Twist(twist) if twist.clockwise => Swap {
+                from: twist.corner,
+                to: play.target(twist.corner),
+            },
+            Move::Twist(twist) => return self.click(block_center(twist.corner)),
+        };
         let (from, to) = (pos_center(swap.from), pos_center(swap.to));
         self.pointer.extend([
             (from, true),
@@ -141,8 +153,8 @@ impl Demo {
 
     /// Make some swap, if there is one, and come back to `step` after a moment.
     fn play_on(&mut self, sim: &Sim, step: Step) {
-        if let Some(swap) = sim.suggest_move() {
-            self.drag(swap);
+        if let Some(play) = sim.suggest_move() {
+            self.make(play);
         }
         self.wait = 0.5;
         self.steps.push_front(step);
@@ -189,11 +201,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, run.in_set(Frame::Read).after(read_pointer));
 }
 
-/// A swap that causes such an event at once, found by trying them all on a copy.
-fn swap_for(sim: &Sim, wanted: fn(&Event) -> bool) -> Option<Swap> {
-    sim.available_moves().into_iter().find(|&swap| {
+/// A move that causes such an event at once, found by trying them all on a copy.
+fn move_for(sim: &Sim, wanted: fn(&Event) -> bool) -> Option<Move> {
+    sim.available_moves().into_iter().find(|&play| {
         let mut sim = sim.clone();
-        sim.swap(swap) && (0..30).any(|_| sim.step().iter().any(wanted))
+        sim.play(play) && (0..30).any(|_| sim.step().iter().any(wanted))
     })
 }
 
@@ -246,27 +258,29 @@ fn run(
         }
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed, Variant::Classic)),
         Step::NewBlitz(seed) => commands.insert_resource(Game::new(seed, Variant::Blitz)),
+        Step::NewTwist(seed) => commands.insert_resource(Game::new(seed, Variant::Twist)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
                 demo.click(pos_center(p));
             }
         }
         Step::ClickSwap => match sim.suggest_move() {
-            Some(swap) => {
+            Some(Move::Swap(swap)) => {
                 demo.click(pos_center(swap.from));
                 demo.click(pos_center(swap.to));
             }
+            Some(play) => demo.make(play),
             None => demo.steps.push_front(step),
         },
         Step::DragHint => match &game.hint {
-            Some(hint) => demo.drag(hint.swap),
+            Some(hint) => demo.make(hint.play),
             None => demo.steps.push_front(step),
         },
         Step::Do(action) => {
             commands.write_message(action);
         }
         Step::DragSwap => match sim.suggest_move() {
-            Some(swap) => demo.drag(swap),
+            Some(play) => demo.make(play),
             None => demo.steps.push_front(step),
         },
         Step::PlayUntil(holds) => {
@@ -278,8 +292,8 @@ fn run(
             // Settled, so that what the swap leads to does not change before it is made.
             if !sim.is_settled() {
                 demo.steps.push_front(step);
-            } else if let Some(swap) = swap_for(sim, wanted) {
-                demo.drag(swap);
+            } else if let Some(play) = move_for(sim, wanted) {
+                demo.make(play);
             } else {
                 demo.play_on(sim, step);
             }

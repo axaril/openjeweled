@@ -1,9 +1,9 @@
-//! Prepares something to try out, for debug mode: a match or a special gem that takes one swap
+//! Prepares something to try out, for debug mode: a match or a special gem that takes one move
 //! to use.
 
 use super::{
-    COLORS, Gem, Pos, SIZE, Sim, SpecialKind, Swap,
-    matching::{Colors, match_groups, moves_in},
+    COLORS, Gem, Move, Moves, Pos, SIZE, Sim, SpecialKind, Swap,
+    matching::{Colors, after_move, match_groups, moves_in},
     positions,
 };
 use std::ops::RangeInclusive;
@@ -42,39 +42,44 @@ impl Setup {
 
     /// Whether part of the line has to match already. The rules leave such a match alone until
     /// a move reaches it, as its gems have no [`Cause`](super::Cause).
-    fn is_ready_made(self) -> bool {
-        matches!(self, Self::Line(length) | Self::Multi(length) if length > LONGEST)
+    fn is_ready_made(self, moves: Moves) -> bool {
+        match self {
+            Self::Line(length) => length > LONGEST,
+            // A twist takes the gem from where the lines cross into one of them, so it has their colour,
+            // and the other line is whole before.
+            Self::Multi(length) => length > LONGEST || (moves == Moves::Twists && length > 3),
+            _ => false,
+        }
     }
 }
 
 /// One way to do it.
 struct Plan {
-    swap: Swap,
-    /// The cells that match after the swap, row by row.
+    play: Move,
+    /// Where it takes the gem that completes the match.
+    to: Pos,
+    /// The cells that match after the move, row by row.
     line: Vec<Pos>,
     color: usize,
 }
 
 impl Plan {
-    /// The cells that need the colour before the swap.
+    /// The cells that need the colour before the move.
     fn colored(&self) -> impl Iterator<Item = Pos> {
-        let Swap { from, to } = self.swap;
-        self.line
-            .iter()
-            .map(move |&p| if p == to { from } else { p })
+        self.line.iter().map(|&p| self.play.source(p))
     }
 
     /// The gem at the end of the row that is to fall into place, in [`Setup::Waiting`].
     fn last_to_land(&self) -> Pos {
         let (first, last) = (self.line[0], self.line[self.line.len() - 1]);
-        if self.swap.to == first { last } else { first }
+        if self.to == first { last } else { first }
     }
 }
 
 impl Sim {
-    /// Recolour a few gems to prepare `setup`, and return the swap that uses it. Does nothing
-    /// unless the board is settled and the game goes on. There is no swap for [`Setup::Stuck`].
-    pub fn prepare(&mut self, setup: Setup) -> Option<Swap> {
+    /// Recolour a few gems to prepare `setup`, and return the move that uses it. Does nothing
+    /// unless the board is settled and the game goes on. There is no move for [`Setup::Stuck`].
+    pub fn prepare(&mut self, setup: Setup) -> Option<Move> {
         if !self.is_settled() || !self.accepts_moves() {
             return None;
         }
@@ -86,12 +91,12 @@ impl Sim {
             return self.prepare_hypercube();
         }
         let others = self.worthwhile(&self.colors_at_rest());
-        let mut plans = plans(setup);
+        let mut plans = plans(setup, self.moves());
         let mut spoiling = None;
         while !plans.is_empty() {
             let pick = self.rng.next() as usize % plans.len();
             let plan = plans.swap_remove(pick);
-            if !self.is_possible(&plan, setup.is_ready_made()) {
+            if !self.is_possible(&plan, setup) {
                 continue;
             }
             if self.spares(&others, &plan) {
@@ -103,7 +108,7 @@ impl Sim {
     }
 
     /// Colour the board so that no two gems next to each other in a line, or with one between them, are
-    /// alike. A match needs such a pair before the swap.
+    /// alike. A match needs such a pair before the swap, or the twist.
     fn prepare_stuck(&mut self) {
         let first = self.rng.color();
         for p in positions() {
@@ -114,8 +119,8 @@ impl Sim {
         }
     }
 
-    /// Turn a gem into a hypercube, and return the swap that uses it.
-    fn prepare_hypercube(&mut self) -> Option<Swap> {
+    /// Turn a gem into a hypercube, and return the move that uses it.
+    fn prepare_hypercube(&mut self) -> Option<Move> {
         let is_plain = |p| self.gem(p).is_some_and(|gem| gem.special.is_none());
         let is_cube = |p| self.gem(p).is_some_and(Gem::is_hypercube);
         let beside = |from: Pos| positions().filter(move |to| from.adjacent(*to));
@@ -145,7 +150,7 @@ impl Sim {
         }
         let swap = swaps[self.rng.next() as usize % swaps.len()];
         self.gem_mut(swap.from)?.special = Some(SpecialKind::Hypercube);
-        Some(swap)
+        self.moves().carrying(swap.from, swap.to)
     }
 
     fn colors_after(&self, plan: &Plan) -> Colors {
@@ -156,29 +161,42 @@ impl Sim {
         colors
     }
 
-    /// Whether the plan makes just the match it should, and only once the swap is made. If
-    /// `ready_made`, parts of that match may be there before.
-    fn is_possible(&self, plan: &Plan, ready_made: bool) -> bool {
+    /// Whether the plan makes just the match it should, and only once the move is made. If
+    /// `setup` is ready-made, parts of that match may be there before.
+    fn is_possible(&self, plan: &Plan, setup: Setup) -> bool {
         let is_plain = |p| self.gem(p).is_some_and(|gem| gem.special.is_none());
-        // Swapping a hypercube would set it off.
-        let is_in_the_way = |gem: &Gem| gem.is_hypercube() || gem.color == plan.color;
-        if self.gem(plan.swap.to).is_some_and(is_in_the_way) || !plan.colored().all(is_plain) {
+        // Moving a hypercube would set it off.
+        let is_cube = |p| self.gem(p).is_some_and(Gem::is_hypercube);
+        if plan.play.cells().any(is_cube) || !plan.colored().all(is_plain) {
             return false;
         }
+        if let Setup::Waiting(_) = setup {
+            // A twist can reach into the column that is still falling.
+            let last = plan.last_to_land();
+            let is_falling = |p: Pos| p.col == last.col && p.row <= last.row;
+            if plan.play.cells().any(is_falling) {
+                return false;
+            }
+        }
         let before = self.colors_after(plan);
+        // With a twist, the gem that completes the match may be in line with a part that is ready-made.
+        let may_match = |p: &Pos| {
+            plan.line.contains(p)
+                || self.moves() == Moves::Twists && plan.colored().any(|colored| colored == *p)
+        };
         let is_early = |(_, cells): &(usize, Vec<Pos>)| {
             plan.colored().any(|p| cells.contains(&p))
-                && !(ready_made && cells.iter().all(|p| plan.line.contains(p)))
+                && !(setup.is_ready_made(self.moves()) && cells.iter().all(may_match))
         };
         if match_groups(&before).iter().any(is_early) {
             return false;
         }
-        let made = matches_of(&before, plan.swap);
+        let made = matches_of(&before, plan.play);
         made.len() == 1 && made[0] == plan.line
     }
 
     /// Whether what was prepared earlier, `others`, can still be used.
-    fn spares(&self, others: &[(Swap, Vec<Pos>)], plan: &Plan) -> bool {
+    fn spares(&self, others: &[(Move, Vec<Pos>)], plan: &Plan) -> bool {
         if others.is_empty() {
             return true;
         }
@@ -186,36 +204,30 @@ impl Sim {
         others.iter().all(|found| after.contains(found))
     }
 
-    /// The swaps that match a special gem, or five gems, each with the match it makes.
-    fn worthwhile(&self, colors: &Colors) -> Vec<(Swap, Vec<Pos>)> {
+    /// The moves that match a special gem, or five gems, each with the match it makes.
+    fn worthwhile(&self, colors: &Colors) -> Vec<(Move, Vec<Pos>)> {
         let mut found = Vec::new();
-        for swap in moves_in(colors) {
-            let Swap { from, to } = swap;
+        for play in moves_in(colors, self.moves()) {
             let is_special = |p: Pos| {
-                // Where the gem at `p` was before the swap.
-                let p = match p {
-                    p if p == from => to,
-                    p if p == to => from,
-                    p => p,
-                };
-                self.gem(p).is_some_and(|gem| gem.special.is_some())
+                self.gem(play.source(p))
+                    .is_some_and(|gem| gem.special.is_some())
             };
-            for cells in matches_of(colors, swap) {
+            for cells in matches_of(colors, play) {
                 if cells.len() >= 5 || cells.iter().any(|&p| is_special(p)) {
-                    found.push((swap, cells));
+                    found.push((play, cells));
                 }
             }
         }
         found
     }
 
-    fn carry_out(&mut self, plan: &Plan, setup: Setup) -> Swap {
+    fn carry_out(&mut self, plan: &Plan, setup: Setup) -> Move {
         for p in plan.colored() {
             if let Some(gem) = self.gem_mut(p) {
                 gem.color = plan.color;
             }
         }
-        if let Some(gem) = self.gem_mut(plan.swap.from) {
+        if let Some(gem) = self.gem_mut(plan.play.source(plan.to)) {
             gem.special = match setup {
                 Setup::Special(kind) => Some(kind),
                 _ => None,
@@ -224,7 +236,7 @@ impl Sim {
         if let Setup::Waiting(_) = setup {
             self.lift(plan.last_to_land());
         }
-        plan.swap
+        plan.play
     }
 
     /// Move a gem and all those above it up, to fall back to where they were.
@@ -237,25 +249,18 @@ impl Sim {
     }
 }
 
-/// The matches that a swap makes. Leaves out those that were there before, which only
+/// The matches that a move makes. Leaves out those that were there before, which only
 /// [`Setup::is_ready_made`] brings about.
-fn matches_of(colors: &Colors, swap: Swap) -> Vec<Vec<Pos>> {
-    match_groups(&swapped(*colors, swap))
+fn matches_of(colors: &Colors, play: Move) -> Vec<Vec<Pos>> {
+    match_groups(&after_move(colors, play))
         .into_iter()
         .map(|(_, cells)| cells)
-        .filter(|cells| cells.contains(&swap.from) || cells.contains(&swap.to))
+        .filter(|cells| play.cells().any(|p| cells.contains(&p)))
         .collect()
 }
 
-fn swapped(mut colors: Colors, Swap { from, to }: Swap) -> Colors {
-    let moved = colors[from.row][from.col];
-    colors[from.row][from.col] = colors[to.row][to.col];
-    colors[to.row][to.col] = moved;
-    colors
-}
-
 /// Every place, direction and colour, whether possible on this board or not.
-fn plans(setup: Setup) -> Vec<Plan> {
+fn plans(setup: Setup, moves: Moves) -> Vec<Plan> {
     let mut plans = Vec::new();
     for to in positions() {
         for line in shapes(setup, to) {
@@ -263,8 +268,12 @@ fn plans(setup: Setup) -> Vec<Plan> {
                 if line.contains(&from) {
                     continue;
                 }
+                let Some(play) = moves.carrying(from, to) else {
+                    continue;
+                };
                 plans.extend((0..COLORS).map(|color| Plan {
-                    swap: Swap { from, to },
+                    play,
+                    to,
                     line: line.clone(),
                     color,
                 }));

@@ -29,7 +29,7 @@ fn press_key(game: Game, key: KeyCode, over: Pos) -> Option<Pos> {
         .gem(over)?
         .state
     {
-        GemState::Swapping { with, .. } => Some(with),
+        GemState::Swapping { play, .. } => Some(play.target(over)),
         _ => None,
     }
 }
@@ -144,7 +144,7 @@ fn classic_ends_without_moves_and_is_not_gone_on_with() {
     assert!(game.is_playing() && !game.accepts_input());
     let mut saved = SavedGame::default();
     saved.keep(&game);
-    assert!(saved.sim().is_some());
+    assert!(saved.sim(Variant::Classic).is_some());
     for _ in 0..3 * TICK_HZ as u32 {
         game.step();
     }
@@ -157,7 +157,10 @@ fn classic_ends_without_moves_and_is_not_gone_on_with() {
     let mut act = |action| {
         app.world_mut().write_message(Perform(action));
         app.update();
-        app.world().resource::<SavedGame>().sim().is_some()
+        app.world()
+            .resource::<SavedGame>()
+            .sim(Variant::Classic)
+            .is_some()
     };
     assert!(!act(Action::MainMenu));
     act(Action::Play(Variant::Classic));
@@ -177,9 +180,9 @@ fn the_board_takes_no_input_until_lightning_is_over_and_gems_fall_again() {
         let elsewhere = |game: &Game| {
             let sim = game.session.sim();
             let mut gems = sim.gems().map(|(p, _)| p);
-            gems.find(|&p| sim.is_at_rest(p) && p != swap.from && p != swap.to)
+            gems.find(|&p| sim.is_at_rest(p) && swap.cells().all(|cell| cell != p))
         };
-        game.swap(swap.from, swap.to);
+        game.play(swap);
         game.press(pos_center(elsewhere(&game).unwrap()));
         assert!(game.selected.is_some());
         let mut locked = 0;
@@ -206,7 +209,7 @@ fn a_flame_gem_does_not_lock_the_board() {
     let mut game = settled_game();
     let flame = Setup::Special(SpecialKind::Flame);
     let swap = game.session.prepare(flame).unwrap();
-    game.swap(swap.from, swap.to);
+    game.play(swap);
     let mut has_exploded = false;
     for _ in 0..60 {
         let events = game.step();
@@ -217,20 +220,20 @@ fn a_flame_gem_does_not_lock_the_board() {
 }
 
 #[test]
-fn only_classic_offers_replays() {
-    for variant in [Variant::Classic, Variant::Blitz] {
+fn only_games_without_a_clock_offer_replays() {
+    for variant in [Variant::Classic, Variant::Twist, Variant::Blitz] {
         let mut game = Game::new(7, variant);
         let mut is_offered = false;
         for tick in 0..60 * TICK_HZ as u32 {
             if tick % 60 == 0
                 && let Some(swap) = game.session.sim().suggest_move()
             {
-                game.swap(swap.from, swap.to);
+                game.play(swap);
             }
             game.step();
             is_offered |= game.replay_offered();
         }
-        assert_eq!(is_offered, variant == Variant::Classic);
+        assert_eq!(is_offered, variant != Variant::Blitz);
     }
 }
 
@@ -245,7 +248,7 @@ fn a_replay_is_offered_once_the_moves_that_earned_it_have_finished() {
             if tick % 40 == 0
                 && let Some(swap) = game.session.sim().suggest_move()
             {
-                game.swap(swap.from, swap.to);
+                game.play(swap);
             }
             let before = game
                 .recording
@@ -282,7 +285,7 @@ fn a_replay_can_be_watched_again_until_three_moves_later() {
             }
             game.step();
         };
-        game.swap(swap.from, swap.to);
+        game.play(swap);
         game.step();
     };
     while !game.replay_offered() {
@@ -358,7 +361,7 @@ fn direction_keys_do_nothing_off_the_board_in_gaps_or_while_paused() {
 fn classic_goes_on_where_it_was_and_blitz_does_not() {
     let mut game = settled_game();
     let swap = game.visible_sim().available_moves()[0];
-    game.swap(swap.from, swap.to);
+    game.play(swap);
     for _ in 0..40 {
         game.step();
     }
@@ -387,4 +390,87 @@ fn classic_goes_on_where_it_was_and_blitz_does_not() {
     assert!(score == 0 && new != left);
     act(Action::MainMenu);
     assert_eq!(act(Action::Play(Variant::Classic)).2, new);
+}
+
+fn settled_twist() -> Game {
+    let mut game = Game::new(7, Variant::Twist);
+    while !game.visible_sim().is_settled() {
+        game.step();
+    }
+    game
+}
+
+/// The twist under way, if there is one.
+fn turning(game: &Game) -> Option<Twist> {
+    let mut gems = game.visible_sim().gems();
+    gems.find_map(|(_, gem)| match gem.state {
+        GemState::Swapping {
+            play: Move::Twist(twist),
+            ..
+        } => Some(twist),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_click_twists_the_four_gems_around_it() {
+    let middle = |row, col| pos_center(Pos::new(row, col));
+    for (point, corner) in [
+        (middle(3, 3) + 10.0, Some((3, 3))),
+        (middle(3, 3) - 10.0, Some((2, 2))),
+        (middle(3, 3) + Vec2::new(10.0, -10.0), Some((2, 3))),
+        // At the edge of the board there is no other.
+        (middle(0, 0) - 60.0, Some((0, 0))),
+        (middle(7, 7) + 60.0, Some((6, 6))),
+        (middle(0, 0) - 70.0, None),
+    ] {
+        let corner = corner.map(|(row, col)| Pos::new(row, col));
+        let mut game = settled_twist();
+        game.aim(Some(point));
+        assert_eq!(game.aimed, corner);
+        game.press(point);
+        assert!(game.selected.is_none() && turning(&game).is_none());
+        // Not far enough to be a drag.
+        game.drag_to(point + 20.0);
+        game.release();
+        assert_eq!(turning(&game), corner.and_then(|p| Twist::at(p, false)));
+        let mut game = settled_twist();
+        game.press_right(point);
+        assert_eq!(turning(&game), corner.and_then(|p| Twist::at(p, true)));
+    }
+}
+
+/// The gem that is dragged goes where it is pulled.
+#[test]
+fn a_drag_twists_either_way() {
+    let corner = Pos::new(3, 3);
+    let middle = block_center(corner);
+    for clockwise in [false, true] {
+        let play = Move::Twist(Twist::at(corner, clockwise).unwrap());
+        for gem in play.cells() {
+            let mut game = settled_twist();
+            let (from, to) = (pos_center(gem), pos_center(play.target(gem)));
+            // Nearer to the middle, so that it is this block and no other.
+            let start = from.lerp(middle, 0.2);
+            game.press(start);
+            game.drag_to(start + (to - from) * 0.5);
+            assert_eq!(turning(&game).map(Move::Twist), Some(play), "{gem:?}");
+            // Letting go does not turn it again.
+            assert!(game.grip.is_none());
+        }
+    }
+}
+
+#[test]
+fn a_right_click_does_nothing_unless_there_are_twists() {
+    let mut game = settled_game();
+    game.press_right(pos_center(Pos::new(3, 3)));
+    assert!(game.visible_sim().is_settled());
+}
+
+#[test]
+fn only_twist_marks_what_a_click_would_turn() {
+    let mut game = settled_game();
+    game.aim(Some(pos_center(Pos::new(3, 3))));
+    assert!(game.aimed.is_none());
 }

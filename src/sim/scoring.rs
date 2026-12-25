@@ -1,6 +1,6 @@
 //! Points, and the moves that earn them.
 
-use super::{Cause, Event, MoveId, Sim, compliments::Tally, gem::Cell, variant::Rules};
+use super::{Cause, Event, MoveId, Sim, compliments::Tally, gem::Cell};
 
 /// A move whose cascades are still running, and what it has scored so far.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -24,12 +24,12 @@ impl Sim {
     /// Add points to the score and to the move that earned them. Returns how many there are once
     /// they are multiplied by the level, if there are levels.
     pub(super) fn award(&mut self, points: u32, cause: Cause) -> u32 {
-        let points = match &mut self.rules {
-            Rules::Classic(classic) => {
-                classic.progress += points;
-                points * classic.level
+        let points = match self.rules.levels_mut() {
+            Some(levels) => {
+                levels.progress += points;
+                points * levels.level
             }
-            Rules::Blitz(_) => points,
+            None => points,
         };
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {

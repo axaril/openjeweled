@@ -1,5 +1,5 @@
-// The markers on the board: corners around the selected gem, and the arrow that points
-//  down at the gem to move.
+// The markers on the board: corners around the selected gem or the four to twist, and
+//  the arrow that points down at the gem to move.
 //
 // Space: design pixels with y up, from the middle of the marker. Both are symmetric.
 
@@ -21,12 +21,13 @@ const BLACK: vec3<f32> = vec3<f32>(0.0, 0.0, 0.0);
 /// The width of the black outline, which makes both stand out on a white gem.
 const OUTLINE: f32 = 4.0;
 
-/// The size of the quad, and in z whether to draw the arrow (1) or the corners (0).
+/// The size of the quad, and in z whether to draw the arrow (1) or the corners (0), and in w how much
+/// further out than around a single gem the corners are.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> marker: vec4<f32>;
 
 /// The distance to the four corners, which have square ends.
 fn corners(p: vec2<f32>) -> f32 {
-    let q = abs(p);
+    let q = abs(p) - marker.w;
     let across = abs(max(q.x, q.y) - CORNER) - CORNER_HALF;
     return max(across, CORNER_END - min(q.x, q.y));
 }

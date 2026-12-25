@@ -9,7 +9,7 @@ use crate::{
     game::Game,
     gem::{self, GemMaterial, Lights, aura, flame::FlameMaterial, lightning::LightningMaterial},
     layout::{BOARD, CELL, at, pos_center, visible_if, z},
-    sim::{COLORS, Gem, SpecialKind, positions},
+    sim::{COLORS, Gem, Move, SpecialKind, positions},
 };
 use bevy::{ecs::query::QueryData, mesh::MeshTag, platform::collections::HashMap, prelude::*};
 use pose::{Pose, look};
@@ -18,6 +18,8 @@ use std::f32::consts::TAU;
 
 /// How fast the selected gem turns, in radians per second.
 const SPIN: f32 = TAU / 2.0;
+/// How much of a twist the hint shows.
+const HINT_TURN: f32 = 0.25;
 
 /// What the gems are drawn with, and the entities that draw them.
 #[derive(Resource)]
@@ -174,9 +176,16 @@ fn draw_gems(
     for (p, gem) in sim.gems().filter(|_| !game.is_at_title()) {
         let mut pose = Pose::of(sim, p, gem);
         if let Some(hint) = &game.hint
-            && (hint.swap.from == p || hint.swap.to == p)
+            && hint.play.cells().any(|cell| cell == p)
         {
-            pose.scale += 0.07 * (time.elapsed_secs() * 9.0).sin();
+            match hint.play {
+                Move::Swap(_) => pose.scale += 0.07 * (time.elapsed_secs() * 9.0).sin(),
+                // Start to turn the right way, and go back, once a second.
+                Move::Twist(twist) => {
+                    let sway = 0.5 - 0.5 * (hint.age() * TAU).cos();
+                    pose.twist(p, twist, HINT_TURN * sway);
+                }
+            }
         }
         let entity = match unused.remove(&gem.id) {
             Some(entity) => entity,

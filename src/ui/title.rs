@@ -23,6 +23,7 @@ const CLASSIC_KEY: &str = "Enter";
 const ROWS: &[(&str, &str, Action)] = &[
     ("CLASSIC", CLASSIC_KEY, Action::Play(Variant::Classic)),
     ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
+    ("TWIST", "Turn 2x2", Action::Play(Variant::Twist)),
     // A web page has nothing to quit to.
     #[cfg(not(target_arch = "wasm32"))]
     ("QUIT", "", Action::Quit),
@@ -117,18 +118,24 @@ fn turn(time: Res<Time>, intro: Res<Intro>, mut gems: Query<(&Ornament, &mut Mes
     }
 }
 
-/// Beside CLASSIC, show the level of the game that it goes on with, or else the key.
+/// Beside a way to play, show the level of the game that it goes on with, or else its usual note.
 fn show_saved_game(
     saved: Res<SavedGame>,
     buttons: Query<(&Button, &Children)>,
     mut notes: Query<&mut Text2d, With<Note>>,
 ) {
-    let content = match saved.sim() {
-        Some(sim) => format!("Level {}", sim.level),
-        None => CLASSIC_KEY.to_string(),
-    };
-    let is_classic = |button: &Button| button.action() == Action::Play(Variant::Classic);
-    for (_, children) in buttons.iter().filter(|(button, _)| is_classic(button)) {
+    for (button, children) in &buttons {
+        let Action::Play(variant) = button.action() else {
+            continue;
+        };
+        let usual = ROWS
+            .iter()
+            .find(|(_, _, action)| *action == button.action());
+        let content = match (saved.sim(variant), usual) {
+            (Some(sim), _) => format!("Level {}", sim.level),
+            (None, Some((_, note, _))) => note.to_string(),
+            (None, None) => continue,
+        };
         for &child in children {
             if let Ok(mut note) = notes.get_mut(child) {
                 set_text(&mut note, content.clone());

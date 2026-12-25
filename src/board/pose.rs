@@ -2,10 +2,10 @@
 
 use crate::{
     layout::{CELL, at, cell_center, z},
-    sim::{COLORS, Ending, Gem, GemState, Pos, SWELL, Sim},
+    sim::{COLORS, Ending, Gem, GemState, Move, Pos, SWELL, Sim, Twist},
 };
 use bevy::prelude::*;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 /// How much nearer the gems of each colour are than those of the one before. Bevy sorts by depth, and
 /// draws those that follow each other and look the same in one go, so this saves draw calls. All of
@@ -40,7 +40,15 @@ impl Pose {
         let progress = gem.progress();
         match gem.state {
             GemState::Free => {}
-            GemState::Swapping { with, .. } => {
+            GemState::Swapping {
+                play: Move::Twist(twist),
+                ..
+            } => {
+                let t = progress * progress * (3.0 - 2.0 * progress);
+                pose.twist(p, twist, t);
+            }
+            GemState::Swapping { play, .. } => {
+                let with = play.target(p);
                 let t = progress * progress * (3.0 - 2.0 * progress);
                 pose.row = p.row as f32 + (with.row as f32 - p.row as f32) * t;
                 pose.col += (with.col as f32 - pose.col) * t;
@@ -90,6 +98,19 @@ impl Pose {
             pose.depth += 2.0;
         }
         pose
+    }
+
+    /// Take the gem at `p` this much of the way through a twist, from 0 to 1.
+    pub(super) fn twist(&mut self, p: Pos, twist: Twist, amount: f32) {
+        // As rows go down, a positive angle is clockwise.
+        let direction = if twist.clockwise { 1.0 } else { -1.0 };
+        let turn = Vec2::from_angle(direction * amount * FRAC_PI_2);
+        let place = |p: Pos| Vec2::new(p.col as f32, p.row as f32);
+        let middle = place(twist.corner) + 0.5;
+        let turned = middle + turn.rotate(place(p) - middle);
+        (self.row, self.col) = (turned.y, turned.x);
+        // The corners pass in front of the gems around the block.
+        self.depth += 1.0;
     }
 
     pub(super) fn transform(&self) -> Transform {

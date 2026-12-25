@@ -4,7 +4,7 @@
 //! for each recent second and a log of inputs, and a [`Replay`] re-runs the simulation
 //! from a snapshot taken shortly before the move.
 
-use crate::sim::{Event, MoveId, Setup, Sim, Swap, TICK_HZ, Variant};
+use crate::sim::{Event, Move, MoveId, Setup, Sim, TICK_HZ, Variant};
 use std::collections::VecDeque;
 
 /// In ticks, as are the times below.
@@ -18,7 +18,7 @@ const LEAD_OUT: u64 = SECOND / 2;
 /// Anything done to the simulation from outside.
 #[derive(Clone, Copy)]
 enum Input {
-    Swap(Swap),
+    Play(Move),
     /// In debug mode.
     Prepare(Setup),
 }
@@ -53,19 +53,19 @@ impl Session {
         &self.sim
     }
 
-    pub fn swap(&mut self, swap: Swap) -> bool {
+    pub fn play(&mut self, play: Move) -> bool {
         let id = self.sim.next_move_id();
-        let accepted = self.sim.swap(swap);
+        let accepted = self.sim.play(play);
         if accepted {
-            self.inputs.push_back((self.sim.tick, Input::Swap(swap)));
+            self.inputs.push_back((self.sim.tick, Input::Play(play)));
             self.move_starts.push_back((self.sim.tick, id));
         }
         accepted
     }
 
     /// See [`Sim::prepare`].
-    pub fn prepare(&mut self, setup: Setup) -> Option<Swap> {
-        // Also if it leads to no swap, as the board may have changed.
+    pub fn prepare(&mut self, setup: Setup) -> Option<Move> {
+        // Also if it leads to no move, as the board may have changed.
         self.inputs
             .push_back((self.sim.tick, Input::Prepare(setup)));
         self.sim.prepare(setup)
@@ -153,8 +153,8 @@ impl Replay {
             && tick <= self.sim.tick
         {
             match input {
-                Input::Swap(swap) => {
-                    self.sim.swap(swap);
+                Input::Play(play) => {
+                    self.sim.play(play);
                 }
                 Input::Prepare(setup) => {
                     self.sim.prepare(setup);
@@ -183,7 +183,7 @@ mod tests {
             if tick % every == 0 {
                 let moves = session.sim().available_moves();
                 if let Some(&m) = moves.get(tick as usize % moves.len().max(1)) {
-                    session.swap(m);
+                    session.play(m);
                 }
             }
             for event in session.step() {
@@ -197,7 +197,8 @@ mod tests {
         let mut checked = 0;
         let classic = (0..5).map(|seed| (seed, Variant::Classic));
         let blitz = (0..5).map(|seed| (seed, Variant::Blitz));
-        for game in classic.chain(blitz) {
+        let twist = (0..5).map(|seed| (seed, Variant::Twist));
+        for game in classic.chain(blitz).chain(twist) {
             // Fast enough that moves overlap.
             play(game, 40_000, 40, |session, event| {
                 let &Event::MoveFinished { move_id, .. } = event else {
@@ -228,21 +229,23 @@ mod tests {
             Setup::Waiting(4),
             Setup::Waiting(5),
         ] {
-            let mut session = Session::new(3, Variant::Classic);
-            while !session.sim().is_settled() {
-                session.step();
+            for variant in [Variant::Classic, Variant::Twist] {
+                let mut session = Session::new(3, variant);
+                while !session.sim().is_settled() {
+                    session.step();
+                }
+                let move_id = session.sim().next_move_id();
+                let play = session.prepare(setup).unwrap();
+                assert!(session.play(play));
+                for _ in 0..200 {
+                    session.step();
+                }
+                let mut replay = session.replay_of(move_id);
+                while replay.sim().tick < session.sim().tick {
+                    replay.step();
+                }
+                assert_eq!(replay.sim(), session.sim());
             }
-            let move_id = session.sim().next_move_id();
-            let swap = session.prepare(setup).unwrap();
-            assert!(session.swap(swap));
-            for _ in 0..200 {
-                session.step();
-            }
-            let mut replay = session.replay_of(move_id);
-            while replay.sim().tick < session.sim().tick {
-                replay.step();
-            }
-            assert_eq!(replay.sim(), session.sim());
         }
     }
 

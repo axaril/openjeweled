@@ -2,7 +2,7 @@
 //! all drawn again if the board they lead to is no good.
 
 use super::{
-    Pos, Sim,
+    Pos, Sim, Variant,
     matching::{has_match, has_move, has_special_move},
 };
 
@@ -49,14 +49,14 @@ impl Sim {
         }
         self.has_hypercube()
             || if attempt < PICKY_ATTEMPTS {
-                has_special_move(&landed)
+                has_special_move(&landed, self.moves())
             } else {
-                has_move(&landed)
+                has_move(&landed, self.moves())
             }
     }
 
     /// Whether new gems may leave no move: in classic, from the second level on.
     fn may_run_out_of_moves(&self) -> bool {
-        self.level().is_some_and(|level| level > 1)
+        self.variant() == Variant::Classic && self.level() > Some(1)
     }
 }

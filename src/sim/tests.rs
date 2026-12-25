@@ -1,5 +1,5 @@
 use super::{
-    classic::{Classic, progress_needed},
+    classic::{Classic, Levels, progress_needed},
     gem::{CLEAR_TICKS, SWAP_TICKS},
     generation::Batch,
     matching::{
@@ -54,6 +54,14 @@ fn swap(a: (usize, usize), b: (usize, usize)) -> Swap {
     }
 }
 
+/// Where a swap takes the gem that completes the match.
+fn end_of(play: Move) -> Pos {
+    match play {
+        Move::Swap(swap) => swap.to,
+        Move::Twist(_) => panic!("not a swap"),
+    }
+}
+
 #[test]
 fn new_boards_settle_without_matching() {
     for seed in 0..50 {
@@ -74,8 +82,10 @@ fn colors(sim: &Sim) -> Colors {
 #[test]
 fn new_boards_mostly_offer_a_special_gem() {
     let boards = || (0..200).map(|seed| colors(&Sim::new(seed, Variant::Classic)));
-    assert!(boards().all(|board| !has_match(&board) && has_move(&board)));
-    let special = boards().filter(has_special_move).count();
+    assert!(boards().all(|board| !has_match(&board) && has_move(&board, Moves::Swaps)));
+    let special = boards()
+        .filter(|board| has_special_move(board, Moves::Swaps))
+        .count();
     assert!((100..200).contains(&special), "{special} of 200");
 }
 
@@ -91,12 +101,10 @@ fn special_moves_are_four_in_a_line_or_crossing_lines() {
         colors
     };
     let three = with(&[(4, 0), (4, 1), (3, 2)], (4, 2));
-    assert!(has_move(&three) && !has_special_move(&three));
-    assert!(has_special_move(&with(
-        &[(4, 0), (4, 1), (3, 2), (4, 3)],
-        (4, 2)
-    )));
-    assert!(has_special_move(&with(
+    assert!(has_move(&three, Moves::Swaps) && !has_special_move(&three, Moves::Swaps));
+    let is_special = |board: Colors| has_special_move(&board, Moves::Swaps);
+    assert!(is_special(with(&[(4, 0), (4, 1), (3, 2), (4, 3)], (4, 2))));
+    assert!(is_special(with(
         &[(4, 0), (4, 1), (3, 2), (5, 2), (6, 2)],
         (4, 2)
     )));
@@ -115,7 +123,7 @@ fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
                     sim.gem_mut(p).unwrap().color = (p.col + 2 * p.row) % COLORS;
                 }
                 let before = colors(&sim);
-                assert!(!has_move(&before));
+                assert!(!has_move(&before, Moves::Swaps));
                 sim.draw_colors(&new, Batch::Refill);
                 let after = colors(&sim);
                 assert_eq!(before[2..], after[2..], "only new gems change");
@@ -123,11 +131,19 @@ fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
             })
             .collect();
         assert!(boards.iter().any(has_match), "cascades may go on");
-        boards.iter().filter(|board| !has_move(board)).count()
+        boards
+            .iter()
+            .filter(|board| !has_move(board, Moves::Swaps))
+            .count()
     };
     assert_eq!(refills(variant::Rules::new(Variant::Classic)), 0);
     assert_eq!(refills(variant::Rules::new(Variant::Blitz)), 0);
-    assert!(refills(variant::Rules::Classic(Classic::new(2, 0))) > 0);
+    assert!(
+        refills(variant::Rules::Classic(Classic::new(Levels {
+            level: 2,
+            progress: 0
+        }))) > 0
+    );
 }
 
 #[test]
@@ -143,7 +159,7 @@ fn a_refill_that_cannot_leave_a_move_is_taken_as_it_is() {
 #[test]
 fn matching_swap_clears_and_refills() {
     let mut sim = board(PLAIN);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     let events = settle(&mut sim);
     let first = matches(&events)[0];
     assert_eq!(
@@ -158,7 +174,7 @@ fn matching_swap_clears_and_refills() {
 #[test]
 fn landing_is_reported_when_gems_come_to_rest() {
     let mut sim = board(PLAIN);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     let mut landings = 0;
     for _ in 0..1000 {
         let falling = |sim: &Sim| -> Vec<u32> {
@@ -182,7 +198,7 @@ fn landing_is_reported_when_gems_come_to_rest() {
 fn swap_without_a_match_goes_back() {
     let mut sim = board(PLAIN);
     let before = sim.colors_where(|_| true);
-    assert!(sim.swap(swap((0, 0), (0, 1))));
+    assert!(sim.play(swap((0, 0), (0, 1))));
     let events = settle(&mut sim);
     assert!(events.contains(&Event::SwapRejected));
     assert_eq!(sim.colors_where(|_| true), before);
@@ -192,22 +208,22 @@ fn swap_without_a_match_goes_back() {
 #[test]
 fn rejects_distant_and_moving_gems() {
     let mut sim = board(PLAIN);
-    assert!(!sim.swap(swap((0, 0), (0, 2))));
-    assert!(!sim.swap(swap((0, 0), (1, 1))));
-    assert!(sim.swap(swap((0, 0), (0, 1))));
-    assert!(!sim.swap(swap((0, 1), (0, 2))), "already swapping");
+    assert!(!sim.play(swap((0, 0), (0, 2))));
+    assert!(!sim.play(swap((0, 0), (1, 1))));
+    assert!(sim.play(swap((0, 0), (0, 1))));
+    assert!(!sim.play(swap((0, 1), (0, 2))), "already swapping");
 }
 
 #[test]
 fn can_swap_while_other_gems_fall() {
     let mut sim = board(PLAIN);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     while sim.gem(Pos::new(0, 0)).is_some_and(|gem| gem.y >= 0.0) {
         sim.step();
     }
     assert!(!sim.is_settled());
-    assert!(!sim.can_swap(swap((0, 0), (0, 1))), "these are falling");
-    assert!(sim.swap(swap((0, 6), (0, 7))), "these are not");
+    assert!(!sim.can_play(swap((0, 0), (0, 1))), "these are falling");
+    assert!(sim.play(swap((0, 6), (0, 7))), "these are not");
 }
 
 /// Swapping (5,2) with (6,2) makes a row of four 0s.
@@ -253,7 +269,7 @@ fn is_clearing(sim: &Sim, row: usize, col: usize) -> bool {
 fn four_in_a_row_leaves_a_flame_gem_where_the_swap_was() {
     let mut sim = board(FOUR);
     let id = sim.gem(Pos::new(5, 2)).unwrap().id;
-    assert!(sim.swap(swap((5, 2), (6, 2))));
+    assert!(sim.play(swap((5, 2), (6, 2))));
     for _ in 0..SWAP_TICKS + CLEAR_TICKS / 2 {
         sim.step();
     }
@@ -295,7 +311,7 @@ fn matched_gems_join_the_nearest_special_gem_they_earn() {
 fn a_matched_flame_gem_destroys_the_3x3_around_it() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     let events = step_to_explosion(&mut sim);
     let blast = explosions(&events)[0];
     assert_eq!((blast.y, blast.col), (7.0, 2));
@@ -315,7 +331,7 @@ fn an_explosion_sets_off_other_flame_gems_after_a_moment() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);
     make_flame(&mut sim, 6, 3);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     assert!(!is_clearing(&sim, 6, 3) && !is_clearing(&sim, 5, 4));
     let events = step_to_explosion(&mut sim);
@@ -331,7 +347,7 @@ fn an_explosion_sets_off_other_flame_gems_after_a_moment() {
 fn what_a_flame_gem_destroys_stays_until_the_fire_covers_it() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     // 0.2 s.
     for _ in 1..gem::BURN_TICKS {
@@ -351,7 +367,7 @@ fn nothing_falls_until_a_flame_gem_set_off_by_another_has_exploded() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);
     make_flame(&mut sim, 6, 3);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     let is_falling = |sim: &Sim| sim.gems().any(|(p, gem)| gem.y < p.row as f32);
     // 0.15 s.
@@ -371,7 +387,7 @@ fn nothing_falls_until_a_flame_gem_set_off_by_another_has_exploded() {
 #[test]
 fn a_new_special_gem_is_safe_from_flame_gems_for_a_while() {
     let mut sim = board(FOUR);
-    assert!(sim.swap(swap((5, 2), (6, 2))));
+    assert!(sim.play(swap((5, 2), (6, 2))));
     while !sim.gem(Pos::new(6, 2)).unwrap().is_flame() {
         sim.step();
     }
@@ -386,7 +402,7 @@ fn a_new_special_gem_is_safe_from_flame_gems_for_a_while() {
         make_flame(&mut sim, 6, 2);
         make_flame(&mut sim, 6, 3);
         sim.gem_mut(Pos::new(6, 3)).unwrap().protected_until = until;
-        assert!(sim.swap(swap((6, 2), (7, 2))));
+        assert!(sim.play(swap((6, 2), (7, 2))));
         step_to_explosion(&mut sim);
         assert_eq!(sim.tick, explodes);
         assert_eq!(sim.gem(Pos::new(6, 3)).unwrap().fuse.is_none(), is_safe);
@@ -400,7 +416,7 @@ fn a_third_lightning_gem_waits_for_the_second() {
     // The first strikes both of these at the same moment.
     make_special(&mut sim, 7, 4, SpecialKind::Lightning);
     make_special(&mut sim, 5, 2, SpecialKind::Lightning);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     let mut started = Vec::new();
     for tick in 1..=300 {
@@ -417,7 +433,7 @@ fn a_flame_gem_in_a_match_of_four_explodes_and_leaves_a_new_one() {
     for flame in [(5, 2), (6, 1)] {
         let mut sim = board(FOUR);
         make_flame(&mut sim, flame.0, flame.1);
-        assert!(sim.swap(swap((5, 2), (6, 2))));
+        assert!(sim.play(swap((5, 2), (6, 2))));
         let events = step_to_explosion(&mut sim);
         assert_eq!(explosions(&events).len(), 1);
         let gem = sim.gem(Pos::new(6, 2)).unwrap();
@@ -435,7 +451,7 @@ const TEE: [&str; SIZE] = [
 fn a_t_leaves_a_lightning_gem_where_the_lines_cross() {
     let mut sim = board(TEE);
     let id = sim.gem(Pos::new(4, 2)).unwrap().id;
-    assert!(sim.swap(swap((4, 2), (5, 2))));
+    assert!(sim.play(swap((4, 2), (5, 2))));
     for _ in 0..SWAP_TICKS + CLEAR_TICKS / 2 {
         sim.step();
     }
@@ -456,7 +472,7 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     let mut sim = board(PLAIN);
     make_special(&mut sim, 6, 2, SpecialKind::Lightning);
     let struck_color = sim.gem(Pos { row: 6, col: 2 }).unwrap().color;
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     let events = step_to_explosion(&mut sim);
     let strike = explosions(&events)[0];
     assert_eq!(
@@ -519,7 +535,7 @@ fn nothing_falls_until_all_that_lightning_sets_off_is_gone() {
     // The lightning reaches the first last of all, and the first sets off the second.
     make_special(&mut sim, 7, 7, SpecialKind::Flame);
     make_special(&mut sim, 6, 6, SpecialKind::Flame);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     step_to_explosion(&mut sim);
     let mut went_off = 0;
     for _ in 0..500 {
@@ -541,7 +557,7 @@ fn special_gems_of_different_kinds_set_each_other_off() {
         let mut sim = board(PLAIN);
         make_special(&mut sim, 6, 2, first);
         make_special(&mut sim, 7, 3, second);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
+        assert!(sim.play(swap((6, 2), (7, 2))));
         let events = step_to_explosion(&mut sim);
         assert_eq!(explosions(&events)[0].kind, first);
         assert!(!is_clearing(&sim, 7, 3));
@@ -558,7 +574,7 @@ fn special_gems_of_different_kinds_set_each_other_off() {
 fn a_lightning_gem_in_a_match_of_four_goes_off_as_itself_and_becomes_a_flame_gem() {
     let mut sim = board(FOUR);
     make_special(&mut sim, 5, 2, SpecialKind::Lightning);
-    assert!(sim.swap(swap((5, 2), (6, 2))));
+    assert!(sim.play(swap((5, 2), (6, 2))));
     let events = step_to_explosion(&mut sim);
     assert_eq!(explosions(&events)[0].kind, SpecialKind::Lightning);
     assert!(sim.gem(Pos::new(6, 2)).unwrap().is_flame());
@@ -587,12 +603,12 @@ fn a_hypercube_matches_nothing_but_can_always_be_swapped() {
     let cube_moves = |sim: &Sim| {
         sim.available_moves()
             .iter()
-            .filter(|swap| swap.from == Pos::new(6, 2))
+            .filter(|play| matches!(play, Move::Swap(swap) if swap.from == Pos::new(6, 2)))
             .count()
     };
     assert_eq!(cube_moves(&sim), 4);
     assert!(sim.available_moves().len() >= moves);
-    assert!(!moves_in(&sim.colors_at_rest()).contains(&swap((6, 2), (7, 2))));
+    assert!(!moves_in(&sim.colors_at_rest(), Moves::Swaps).contains(&swap((6, 2), (7, 2)).into()));
 }
 
 /// Step until all that is being destroyed is gone, and gems fall again. Returns the events and the tick of each.
@@ -621,14 +637,14 @@ fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
     // Whichever of the two is picked up.
     for pair in [swap((3, 3), (3, 4)), swap((3, 4), (3, 3))] {
         let mut sim = sim.clone();
-        assert!(sim.swap(pair));
+        assert!(sim.play(pair));
         let events = step_to_explosion(&mut sim);
         let blast = explosions(&events)[0].clone();
         assert_eq!((blast.kind, blast.color), (SpecialKind::Hypercube, color));
         // Neither of the two has moved.
         assert_eq!((blast.y, blast.col), (3.0, 3));
         assert_eq!(sim.gem(Pos::new(3, 3)).unwrap().id, cube);
-        assert!(!sim.can_swap(pair));
+        assert!(!sim.can_play(pair));
         assert!(!events.contains(&Event::SwapRejected));
         assert_eq!(blast.targets.len(), doomed.len());
         let swapped = blast.swapped.unwrap();
@@ -674,7 +690,7 @@ fn two_hypercubes_destroy_the_whole_board() {
     make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
     make_special(&mut sim, 3, 4, SpecialKind::Hypercube);
     let before: Vec<u32> = sim.gems().map(|(_, gem)| gem.id).collect();
-    assert!(sim.swap(swap((3, 3), (3, 4))));
+    assert!(sim.play(swap((3, 3), (3, 4))));
     let events = step_to_explosion(&mut sim);
     let blast = explosions(&events)[0];
     assert_eq!((blast.color, blast.targets.len()), (EVERY_COLOR, 63));
@@ -697,7 +713,7 @@ fn a_hypercube_that_is_hit_destroys_the_colour_of_what_hit_it() {
         let mut sim = board(PLAIN);
         make_special(&mut sim, 6, 2, kind);
         make_special(&mut sim, 7, 3, SpecialKind::Hypercube);
-        assert!(sim.swap(swap((6, 2), (7, 2))));
+        assert!(sim.play(swap((6, 2), (7, 2))));
         assert_eq!(explosions(&step_to_explosion(&mut sim))[0].kind, kind);
         let events = step_to_explosion(&mut sim);
         let blast = explosions(&events)[0];
@@ -717,7 +733,7 @@ fn a_hypercube_sets_off_the_special_gems_it_hits() {
         .find(|(p, gem)| gem.color == color && p.row > 4)
         .unwrap();
     make_flame(&mut sim, hit.row, hit.col);
-    assert!(sim.swap(swap((3, 3), (3, 4))));
+    assert!(sim.play(swap((3, 3), (3, 4))));
     step_to_explosion(&mut sim);
     let events = step_to_explosion(&mut sim);
     let blast = explosions(&events)[0];
@@ -744,7 +760,7 @@ fn prepared_setups_take_one_swap_to_use() {
         // None has spoilt another.
         for (setup, swap) in setups.into_iter().zip(swaps) {
             let mut sim = sim.clone();
-            assert!(sim.swap(swap));
+            assert!(sim.play(swap));
             let mut events = Vec::new();
             for _ in 0..SWAP_TICKS {
                 events.extend(sim.step());
@@ -752,7 +768,7 @@ fn prepared_setups_take_one_swap_to_use() {
             // The gem that went the other way may have made a match too.
             let matched = matches(&events)
                 .into_iter()
-                .find(|m| m.cells.contains(&swap.to));
+                .find(|m| m.cells.contains(&end_of(swap)));
             let kinds: Vec<_> = explosions(&events).iter().map(|e| e.kind).collect();
             match setup {
                 Setup::Special(kind) => assert_eq!(kinds, [kind]),
@@ -776,14 +792,21 @@ fn matches_of_every_length_can_be_prepared() {
         lines.chain(Setup::MULTIS.map(Setup::Multi))
     };
     for (seed, setup) in (0..20).flat_map(|seed| setups().map(move |setup| (seed, setup))) {
-        let mut sim = Sim::new(seed, Variant::Classic);
+        let variant = if seed < 10 {
+            Variant::Classic
+        } else {
+            Variant::Twist
+        };
+        let mut sim = Sim::new(seed, variant);
         settle(&mut sim);
-        let swap = sim.prepare(setup).unwrap();
+        let swap = sim
+            .prepare(setup)
+            .unwrap_or_else(|| panic!("{setup:?} {variant:?}"));
         // Even if part of it matches already, it stays until the swap.
         for _ in 0..200 {
             assert_eq!(sim.step(), [], "{setup:?}");
         }
-        assert!(sim.swap(swap));
+        assert!(sim.play(swap));
         let events: Vec<Event> = (0..SWAP_TICKS).flat_map(|_| sim.step()).collect();
         let matched = matches(&events);
         assert_eq!(matched.len(), 1, "{setup:?}");
@@ -813,7 +836,7 @@ fn a_long_match_is_not_spoilt_by_what_is_prepared_after_it() {
         let swap = sim.prepare(Setup::Line(8)).unwrap();
         sim.prepare(Setup::Special(SpecialKind::Flame)).unwrap();
         sim.prepare(Setup::Line(4)).unwrap();
-        assert!(sim.swap(swap));
+        assert!(sim.play(swap));
         let events: Vec<Event> = (0..SWAP_TICKS).flat_map(|_| sim.step()).collect();
         assert!(matches(&events).iter().any(|m| m.cells.len() == 8));
     }
@@ -828,7 +851,7 @@ fn fourth_falling(y: f32) -> Sim {
         gem.y = y - (7 - row) as f32;
     }
     sim.gem_mut(Pos::new(7, 3)).unwrap().color = 0;
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     sim
 }
 
@@ -849,7 +872,7 @@ fn a_swapped_match_waits_for_a_falling_gem_that_makes_it_better() {
         assert!(matches(&sim.step()).is_empty());
     }
     // It has matched, so it can no longer be swapped away.
-    assert!(sim.is_at_rest(Pos::new(7, 1)) && !sim.can_swap(swap((7, 1), (6, 1))));
+    assert!(sim.is_at_rest(Pos::new(7, 1)) && !sim.can_play(swap((7, 1), (6, 1))));
     let m = step_to_match(&mut sim);
     assert_eq!(m.cells.len(), 4);
     assert_eq!((m.origin, m.cause.move_id), (Pos::new(7, 2), 0));
@@ -894,7 +917,7 @@ fn a_match_of_four_waits_for_a_fifth_and_becomes_a_hypercube() {
     for row in 0..=6 {
         sim.gem_mut(Pos::new(row, 4)).unwrap().y -= 6.0;
     }
-    assert!(sim.swap(swap((5, 2), (6, 2))));
+    assert!(sim.play(swap((5, 2), (6, 2))));
     assert_eq!(step_to_match(&mut sim).cells.len(), 5);
     assert!(sim.gem(Pos::new(6, 2)).unwrap().is_hypercube());
 }
@@ -905,7 +928,7 @@ fn the_waiting_setup_makes_a_match_wait() {
         let mut sim = Sim::new(seed, Variant::Classic);
         settle(&mut sim);
         let swap = sim.prepare(Setup::Waiting(length)).unwrap();
-        assert!(sim.swap(swap));
+        assert!(sim.play(swap));
         let mut waited = 0;
         let matched = loop {
             let events = sim.step();
@@ -917,7 +940,10 @@ fn the_waiting_setup_makes_a_match_wait() {
         };
         // Long enough to see.
         assert!(waited > 24, "waited {waited}");
-        assert_eq!((matched.cells.len(), matched.origin), (length, swap.to));
+        assert_eq!(
+            (matched.cells.len(), matched.origin),
+            (length, end_of(swap))
+        );
         assert!(matched.earns(if length == 4 {
             SpecialKind::Flame
         } else {
@@ -947,12 +973,12 @@ fn finds_where_the_lines_of_a_match_cross() {
 fn a_gem_hit_in_mid_swap_is_destroyed_when_the_swap_ends() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
+    assert!(sim.play(swap((6, 2), (7, 2))));
     for _ in 0..SWAP_TICKS / 2 {
         sim.step();
     }
     // Makes no match. Only (6,3) is within reach.
-    assert!(sim.swap(swap((6, 3), (6, 4))));
+    assert!(sim.play(swap((6, 3), (6, 4))));
     let hit = sim.gem(Pos::new(6, 3)).unwrap().id;
     step_to_explosion(&mut sim);
     assert!(!is_clearing(&sim, 6, 3));
@@ -1003,7 +1029,7 @@ fn a_t_with_a_line_of_four_leaves_a_flame_gem_too() {
         // Makes the row of 0s four long.
         sim.gem_mut(Pos::new(5, 4)).unwrap().color = 0;
         sim.gem_mut(Pos::new(5, 3)).unwrap().special = before;
-        assert!(sim.swap(swap((4, 2), (5, 2))));
+        assert!(sim.play(swap((4, 2), (5, 2))));
         let mut events = Vec::new();
         for _ in 0..SWAP_TICKS {
             events.extend(sim.step());
@@ -1048,8 +1074,8 @@ fn a_level_ends_once_its_progress_is_made() {
     // The first match on level 4, which is worth 50, after this much progress.
     let play = |progress| {
         let mut sim = board(PLAIN);
-        sim.rules = variant::Rules::Classic(Classic::new(4, progress));
-        assert!(sim.swap(swap((6, 2), (7, 2))));
+        sim.rules = variant::Rules::Classic(Classic::new(Levels { level: 4, progress }));
+        assert!(sim.play(swap((6, 2), (7, 2))));
         loop {
             let events = sim.step();
             if let [first] = matches(&events)[..] {
@@ -1057,7 +1083,7 @@ fn a_level_ends_once_its_progress_is_made() {
                 let variant::Rules::Classic(classic) = sim.rules else {
                     unreachable!()
                 };
-                return (classic.level, classic.progress);
+                return (classic.levels.level, classic.levels.progress);
             }
         }
     };
@@ -1087,7 +1113,7 @@ fn frantic_play_keeps_the_board_intact() {
                 if !moves.is_empty() {
                     let settled = sim.is_settled();
                     let m = moves[rng.next() as usize % moves.len()];
-                    assert!(sim.swap(m));
+                    assert!(sim.play(m));
                     started += 1;
                     mid_fall += u32::from(!settled);
                 }
@@ -1134,7 +1160,7 @@ fn play_blitz(sim: &mut Sim) -> Vec<Event> {
     while !events.contains(&Event::GameOver) {
         assert!(sim.tick < 200_000, "never over");
         if let Some(swap) = sim.suggest_move() {
-            assert!(sim.swap(swap));
+            assert!(sim.play(swap));
         }
         events.extend(sim.step());
     }
@@ -1202,7 +1228,7 @@ fn classic_is_over_when_there_is_no_move_left() {
                     .is_some()
             );
             assert!(sim.prepare(Setup::Stuck).is_none());
-            assert!(!has_match(&colors(&sim)) && !has_move(&colors(&sim)));
+            assert!(!has_match(&colors(&sim)) && !has_move(&colors(&sim), Moves::Swaps));
             let first = sim.step();
             if variant == Variant::Blitz {
                 assert_eq!(first, [Event::Shuffled]);
@@ -1210,7 +1236,7 @@ fn classic_is_over_when_there_is_no_move_left() {
                 continue;
             }
             assert_eq!(first, [Event::NoMoves]);
-            assert!(!sim.accepts_moves() && !sim.swap(swap((0, 0), (0, 1))));
+            assert!(!sim.accepts_moves() && !sim.play(swap((0, 0), (0, 1))));
             assert!(sim.prepare(Setup::Line(4)).is_none());
             let later: Vec<Event> = (0..1000).flat_map(|_| sim.step()).collect();
             assert_eq!(later, [Event::GameOver], "once, and nothing after it");
@@ -1228,12 +1254,14 @@ fn games_of_classic_end_only_without_a_move() {
             if sim.is_settled()
                 && let Some(swap) = sim.suggest_move()
             {
-                sim.swap(swap);
+                sim.play(swap);
             }
             let events = sim.step();
             assert!(!events.contains(&Event::Shuffled));
             if events.contains(&Event::NoMoves) {
-                assert!(sim.is_idle() && !has_move(&colors(&sim)) && !sim.has_hypercube());
+                assert!(
+                    sim.is_idle() && !has_move(&colors(&sim), Moves::Swaps) && !sim.has_hypercube()
+                );
                 assert!(
                     sim.level() > Some(1),
                     "the first level always leaves a move"
@@ -1289,7 +1317,7 @@ fn blazing_speed_quickens_swaps_and_has_them_explode() {
         if is_ablaze {
             sim.set_ablaze();
         }
-        assert!(sim.swap(swap((7, 2), (6, 2))));
+        assert!(sim.play(swap((7, 2), (6, 2))));
         let start = sim.tick;
         loop {
             let events = sim.step();
@@ -1330,7 +1358,7 @@ fn classic_has_no_speed_bonus() {
     let mut sim = Sim::new(5, Variant::Classic);
     for _ in 0..20_000 {
         if let Some(swap) = sim.suggest_move() {
-            sim.swap(swap);
+            sim.play(swap);
         }
         let events = sim.step();
         assert!(!events.iter().any(|e| matches!(e, Event::SpeedBonus { .. })));
@@ -1363,7 +1391,7 @@ fn blitz_stands_still_during_matches_except_for_the_time_during_blazing_speed() 
     {
         let mut sim = blitz_board(is_ablaze);
         sim.gem_mut(Pos::new(6, 2)).unwrap().special = special;
-        assert!(sim.swap(swap((7, 2), (6, 2))));
+        assert!(sim.play(swap((7, 2), (6, 2))));
         let mut frozen = 0;
         while !(sim.is_settled() && sim.active.is_empty()) {
             let (time, meter) = (sim.time_left(), sim.ignition());
@@ -1398,7 +1426,7 @@ fn blazing_speed_is_played_out_when_the_time_is_up() {
             assert!(sim.accepts_moves());
             if sim.tick - start == 240 {
                 assert_eq!(sim.time_left(), Some(0));
-                assert!(sim.swap(swap((7, 2), (6, 2))), "still playing");
+                assert!(sim.play(swap((7, 2), (6, 2))), "still playing");
             }
         }
         // A second, or eight of blazing speed, which stands still during the matches.
@@ -1524,7 +1552,7 @@ fn the_board_protects_the_streak() {
 
     // A swap does not, whether it matches or not.
     let mut wasted = sim.clone();
-    assert!(wasted.swap(swap((0, 0), (0, 1))));
+    assert!(wasted.play(swap((0, 0), (0, 1))));
     while !wasted.is_settled() {
         assert_eq!(wasted.protection(), Protection::None);
         wasted.step();
@@ -1532,7 +1560,7 @@ fn the_board_protects_the_streak() {
 
     // Matching and falling pause it, until all has landed.
     let mut plain = sim.clone();
-    assert!(plain.swap(swap((7, 2), (6, 2))));
+    assert!(plain.play(swap((7, 2), (6, 2))));
     while matches(&plain.step()).is_empty() {
         assert_eq!(plain.protection(), Protection::None);
     }
@@ -1546,7 +1574,7 @@ fn the_board_protects_the_streak() {
     for kind in [SpecialKind::Lightning, SpecialKind::Hypercube] {
         let mut sim = sim.clone();
         sim.gem_mut(Pos::new(6, 2)).unwrap().special = Some(kind);
-        assert!(sim.swap(swap((7, 2), (6, 2))));
+        assert!(sim.play(swap((7, 2), (6, 2))));
         let mut refreshed = 0;
         while refreshed == 0 || sim.is_detonating() {
             sim.step();
@@ -1572,7 +1600,7 @@ fn a_swap_that_makes_two_matches_charges_the_meter_twice() {
         sim.rules = variant::Rules::new(Variant::Blitz);
         sim.step();
         sim.unlock_meter();
-        assert!(sim.swap(swap((7, 2), (6, 2))));
+        assert!(sim.play(swap((7, 2), (6, 2))));
         loop {
             let events = sim.step();
             let matched = matches(&events).len();
@@ -1605,7 +1633,7 @@ fn moves_keep_a_tally_of_what_they_do() {
     let none = compliments::Tally::default();
     // Every gem of a match counts, whether or not it becomes a special gem.
     let mut sim = board(FOUR);
-    assert!(sim.swap(swap((5, 2), (6, 2))));
+    assert!(sim.play(swap((5, 2), (6, 2))));
     let four = compliments::Tally {
         waves: 1,
         new_flames: 1,
@@ -1618,7 +1646,7 @@ fn moves_keep_a_tally_of_what_they_do() {
     // A flame gem that is matched is not counted twice.
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 7, 1);
-    assert!(sim.swap(swap((7, 2), (6, 2))));
+    assert!(sim.play(swap((7, 2), (6, 2))));
     let tally = tally_at_first(&mut sim);
     // Of the 3 x 3 around it, only the row above and its own row are on the board.
     let flame = compliments::Tally {
@@ -1634,11 +1662,183 @@ fn moves_keep_a_tally_of_what_they_do() {
     let mut sim = board(PLAIN);
     make_special(&mut sim, 4, 4, SpecialKind::Hypercube);
     make_special(&mut sim, 4, 5, SpecialKind::Hypercube);
-    assert!(sim.swap(swap((4, 4), (4, 5))));
+    assert!(sim.play(swap((4, 4), (4, 5))));
     let all = compliments::Tally {
         hypercubes: 1,
         gems: 64,
         ..none
     };
     assert_eq!(tally_at_first(&mut sim), all);
+}
+
+/// The same board in a game of twist.
+fn twist_board(rows: [&str; SIZE]) -> Sim {
+    let mut sim = board(rows);
+    sim.rules = variant::Rules::new(Variant::Twist);
+    sim
+}
+
+/// Counter-clockwise.
+fn twist(row: usize, col: usize) -> Twist {
+    Twist {
+        corner: Pos::new(row, col),
+        clockwise: false,
+    }
+}
+
+fn clockwise(row: usize, col: usize) -> Twist {
+    Twist {
+        clockwise: true,
+        ..twist(row, col)
+    }
+}
+
+/// A clockwise twist at (6,2) takes the 0 at (7,3) to (7,2), beside two others. In [`PLAIN`], a
+/// counter-clockwise one takes that at (6,2) there.
+const CLOCKWISE: [&str; SIZE] = [
+    "12345612", "34561234", "56123456", "12345612", "34561234", "56123456", "12345612", "00501234",
+];
+
+#[test]
+fn a_twist_turns_four_gems_either_way() {
+    let around = [(6, 2), (6, 3), (7, 3), (7, 2)];
+    for (rows, right, wrong, after) in [
+        (PLAIN, twist(6, 2), clockwise(6, 2), [3, 0, 1, 2]),
+        (CLOCKWISE, clockwise(6, 2), twist(6, 2), [1, 2, 3, 0]),
+    ] {
+        let mut sim = twist_board(rows);
+        let ids = |sim: &Sim| around.map(|(r, c)| sim.gem(Pos::new(r, c)).unwrap().id);
+        let before = ids(&sim);
+        assert!(sim.available_moves().contains(&right.into()));
+        assert!(!sim.available_moves().contains(&wrong.into()));
+        assert!(sim.play(right));
+        let events: Vec<Event> = (0..SWAP_TICKS).flat_map(|_| sim.step()).collect();
+        let now = ids(&sim);
+        assert_eq!(after.map(|i| now[i]), before);
+        let matched = matches(&events)[0];
+        assert_eq!(matched.cells, [0, 1, 2].map(|col| Pos::new(7, col)));
+        assert_eq!((matched.origin, sim.score), (Pos::new(7, 2), 50));
+        settle(&mut sim);
+    }
+}
+
+#[test]
+fn a_twist_without_a_match_stays_as_it_is() {
+    let mut sim = twist_board(PLAIN);
+    let ids = |sim: &Sim| sim.gems().map(|(_, gem)| gem.id).collect::<Vec<_>>();
+    let before = ids(&sim);
+    assert!(!sim.available_moves().contains(&twist(0, 0).into()));
+    for turns in 1..=4 {
+        assert!(sim.play(twist(0, 0)));
+        let events = settle(&mut sim);
+        assert!(matches!(
+            events[..],
+            [Event::MoveFinished { points: 0, .. }]
+        ));
+        // After a full turn all are back.
+        assert_eq!(ids(&sim) == before, turns == 4);
+    }
+    // One turn each way comes to nothing.
+    for turn in [twist(0, 0), clockwise(0, 0)] {
+        assert!(sim.play(turn));
+        settle(&mut sim);
+    }
+    assert_eq!(ids(&sim), before);
+}
+
+#[test]
+fn twist_goes_on_without_a_move_that_matches() {
+    for seed in 0..COLORS as u64 * 3 {
+        let mut sim = Sim::new(seed, Variant::Twist);
+        settle(&mut sim);
+        assert!(sim.prepare(Setup::Stuck).is_none());
+        assert!(!has_match(&colors(&sim)) && sim.suggest_move().is_none());
+        let before = colors(&sim);
+        assert!((0..1000).all(|_| sim.step().is_empty()));
+        assert!(
+            sim.accepts_moves() && colors(&sim) == before,
+            "not shuffled"
+        );
+        assert!(sim.play(twist(3, 3)));
+        settle(&mut sim);
+        assert!(sim.accepts_moves() && colors(&sim) != before);
+    }
+}
+
+#[test]
+fn each_way_to_play_has_its_own_moves() {
+    let mut sim = twist_board(PLAIN);
+    assert!(!sim.play(swap((0, 0), (0, 1))));
+    for (row, col) in [(7, 0), (0, 7), (7, 7), (8, 8)] {
+        assert!(!sim.play(twist(row, col)), "not on the board");
+    }
+    assert!(sim.play(twist(0, 0)));
+    assert!(!sim.play(twist(1, 1)), "one of them is turning already");
+    assert!(sim.play(twist(0, 2)));
+    assert!(!board(PLAIN).play(twist(6, 2)));
+}
+
+#[test]
+fn a_twist_sets_off_a_hypercube_on_the_gem_whose_place_it_would_take() {
+    let mut sim = twist_board(PLAIN);
+    make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
+    let around = [(2, 2), (2, 3), (3, 2), (3, 3)];
+    for ((row, col), at) in around.into_iter().zip([(2, 3), (3, 4), (3, 2), (4, 3)]) {
+        let mut sim = sim.clone();
+        assert!(sim.available_moves().contains(&twist(row, col).into()));
+        let color = sim.gem(Pos::new(at.0, at.1)).unwrap().color;
+        assert!(sim.play(twist(row, col)));
+        let events = step_to_explosion(&mut sim);
+        let blast = explosions(&events)[0];
+        assert_eq!((blast.kind, blast.color), (SpecialKind::Hypercube, color));
+        settle(&mut sim);
+    }
+    // Two in a row destroy everything.
+    make_special(&mut sim, 3, 4, SpecialKind::Hypercube);
+    assert!(sim.play(twist(3, 3)));
+    let events = step_to_explosion(&mut sim);
+    assert_eq!(explosions(&events)[0].color, EVERY_COLOR);
+}
+
+/// Every suggestion matches or sets off a hypercube, nothing is lost, and new gems always leave a move.
+#[test]
+fn suggested_twists_always_score() {
+    for seed in 0..10 {
+        let mut sim = Sim::new(seed, Variant::Twist);
+        settle(&mut sim);
+        for _ in 0..60 {
+            let play = sim.suggest_move().unwrap();
+            let before = sim.score;
+            assert!(sim.play(play));
+            settle(&mut sim);
+            assert!(sim.score > before);
+            assert_eq!(sim.gems().count(), SIZE * SIZE);
+        }
+        assert!(sim.level() > Some(1));
+    }
+}
+
+#[test]
+fn setups_can_be_used_with_a_twist() {
+    let kinds = [
+        SpecialKind::Flame,
+        SpecialKind::Lightning,
+        SpecialKind::Hypercube,
+    ];
+    let setups = || {
+        let waits = Setup::WAITS.map(Setup::Waiting);
+        waits.chain(kinds.map(Setup::Special))
+    };
+    for (seed, setup) in (0..30).flat_map(|seed| setups().map(move |setup| (seed, setup))) {
+        let mut sim = Sim::new(seed, Variant::Twist);
+        settle(&mut sim);
+        let play = sim.prepare(setup).unwrap();
+        assert!(sim.play(play), "{setup:?}");
+        let events = settle(&mut sim);
+        match setup {
+            Setup::Waiting(length) => assert_eq!(matches(&events)[0].cells.len(), length),
+            Setup::Special(kind) => assert_eq!(explosions(&events)[0].kind, kind),
+            _ => unreachable!(),
+        }
+    }
 }

@@ -1,11 +1,11 @@
 //! The game rules: a deterministic, fixed-timestep simulation with no engine types.
 //!
 //! The board is *live*. There is no global "resolving" phase: every gem is
-//! independently idle, falling, swapping or clearing, and a swap only needs its own
-//! two gems to be at rest.
+//! independently idle, falling, swapping or clearing, and a move only needs its own
+//! gems to be at rest.
 //!
 //! Everything that affects the outcome (including the RNG) lives in [`Sim`], so a clone
-//! of it plus the swaps (and debug setups) that followed reproduces the same game. Replays rely on this.
+//! of it plus the moves (and debug setups) that followed reproduces the same game. Replays rely on this.
 
 mod blitz;
 mod classic;
@@ -28,6 +28,7 @@ mod speed;
 mod swapping;
 #[cfg(test)]
 mod tests;
+mod twist;
 mod variant;
 mod waiting;
 
@@ -187,7 +188,7 @@ impl Sim {
         self.active.iter().map(|m| m.id)
     }
 
-    /// The id the next accepted swap will get.
+    /// The id the next accepted move will get.
     pub fn next_move_id(&self) -> MoveId {
         self.next_move
     }
@@ -239,13 +240,16 @@ impl Sim {
 
     /// Whether the board has come to rest without a move left.
     fn lacks_moves(&self) -> bool {
-        self.is_settled() && !self.has_hypercube() && !has_move(&self.colors_at_rest())
+        self.is_settled()
+            && !self.has_hypercube()
+            && !has_move(&self.colors_at_rest(), self.moves())
     }
 
-    /// Recolour the board if there is no move left. Not in classic, where the game is then over.
+    /// Recolour the board if there is no move left. Not in classic, where the game is then over, nor in
+    /// twist, where the player can go on without one.
     fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
         // Without time left, none are needed.
-        if self.variant() == Variant::Classic || !self.accepts_moves() || !self.lacks_moves() {
+        if self.variant() != Variant::Blitz || !self.accepts_moves() || !self.lacks_moves() {
             return;
         }
         self.draw_board();

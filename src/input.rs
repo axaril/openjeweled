@@ -9,6 +9,8 @@ pub struct Pointer {
     pub position: Option<Vec2>,
     pub just_pressed: bool,
     pub pressed: bool,
+    /// By the right button of a mouse. There is no such touch.
+    pub just_pressed_right: bool,
 }
 
 pub fn plugin(app: &mut App) {
@@ -33,6 +35,7 @@ pub fn read_pointer(
         just_pressed: mouse.just_pressed(MouseButton::Left)
             || touch.is_some_and(|t| touches.just_pressed(t.id())),
         pressed: mouse.pressed(MouseButton::Left) || touch.is_some(),
+        just_pressed_right: mouse.just_pressed(MouseButton::Right),
     };
 }
 

@@ -1,7 +1,10 @@
-//! Keeps the game of classic from one session to the next: in a file, or on the web in the storage
+//! Keeps a game of classic and one of twist from one session to the next: in files, or on the web in the storage
 //! of the browser. What is saved is always a board at rest, see [`SavedSim`].
 
-use crate::{game::Game, sim::SavedSim};
+use crate::{
+    game::Game,
+    sim::{SavedSim, Variant},
+};
 use bevy::{prelude::*, time::common_conditions::on_real_timer};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -20,31 +23,63 @@ struct Save<S> {
     sim: S,
 }
 
-/// The game of classic to go on with, if there is one.
-#[derive(Resource, Default)]
-pub struct SavedGame {
+/// The ways to play that are kept, and what each is stored as.
+const KEPT: [(Variant, &str); 2] = [(Variant::Classic, "classic"), (Variant::Twist, "twist")];
+
+/// The games to go on with, one for each way to play that is kept.
+#[derive(Resource)]
+pub struct SavedGame([Slot; KEPT.len()]);
+
+struct Slot {
+    variant: Variant,
     sim: Option<SavedSim>,
     /// Without one, the game is only remembered until the program ends.
     store: Option<Store>,
 }
 
+/// Nothing is saved, and nothing will be stored.
+impl Default for SavedGame {
+    fn default() -> Self {
+        Self::load(|_| None)
+    }
+}
+
 impl SavedGame {
-    fn load(store: Option<Store>) -> Self {
-        let sim = store.as_ref().and_then(Store::read).and_then(|text| {
-            parse(&text)
-                .inspect_err(|error| warn!("the saved game cannot be used: {error}"))
-                .ok()
-        });
-        Self { sim, store }
+    /// `open` gives the store with a name.
+    fn load(open: impl Fn(&str) -> Option<Store>) -> Self {
+        Self(KEPT.map(|(variant, name)| {
+            let store = open(name);
+            let sim = store.as_ref().and_then(Store::read).and_then(|text| {
+                parse(&text)
+                    .inspect_err(|error| warn!("the saved game cannot be used: {error}"))
+                    .ok()
+            });
+            Slot {
+                variant,
+                sim,
+                store,
+            }
+        }))
     }
 
-    pub fn sim(&self) -> Option<&SavedSim> {
-        self.sim.as_ref()
+    /// The game of this kind to go on with, if there is one.
+    pub fn sim(&self, variant: Variant) -> Option<&SavedSim> {
+        let slot = self.0.iter().find(|slot| slot.variant == variant)?;
+        slot.sim.as_ref()
     }
 
-    /// Save the game that is being played, in place of the last. Does nothing if it is not one to
+    /// Save the game that is being played, in place of the last of its kind. Does nothing if it is not one to
     /// save, or nothing has changed. A game that is over is forgotten.
     pub fn keep(&mut self, game: &Game) {
+        let variant = game.variant();
+        if let Some(slot) = self.0.iter_mut().find(|slot| slot.variant == variant) {
+            slot.keep(game);
+        }
+    }
+}
+
+impl Slot {
+    fn keep(&mut self, game: &Game) {
         if game.is_used_up() {
             if self.sim.take().is_some()
                 && let Some(store) = &self.store
@@ -83,7 +118,7 @@ fn parse(text: &str) -> Result<SavedSim, String> {
 }
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(SavedGame::load(Store::open()))
+    app.insert_resource(SavedGame::load(Store::open))
         .add_systems(
             Last,
             keep.run_if(on_real_timer(INTERVAL).or_else(on_message::<AppExit>)),
@@ -103,7 +138,7 @@ mod store {
 
     impl Store {
         /// In the folder for the data of programs, if there is one.
-        pub fn open() -> Option<Self> {
+        pub fn open(name: &str) -> Option<Self> {
             let folder = |name| {
                 env::var_os(name)
                     .map(PathBuf::from)
@@ -116,7 +151,9 @@ mod store {
             } else {
                 folder("XDG_DATA_HOME").or_else(|| Some(folder("HOME")?.join(".local/share")))
             };
-            Some(Self(data?.join("openjeweled").join("classic.ron")))
+            Some(Self(
+                data?.join("openjeweled").join(name).with_extension("ron"),
+            ))
         }
 
         pub fn read(&self) -> Option<String> {
@@ -143,31 +180,29 @@ mod store {
 mod store {
     use web_sys::Storage;
 
-    const KEY: &str = "openjeweled.classic";
-
-    /// The storage of the browser.
-    pub struct Store;
+    /// A key in the storage of the browser.
+    pub struct Store(String);
 
     impl Store {
-        pub fn open() -> Option<Self> {
-            storage().map(|_| Self)
+        pub fn open(name: &str) -> Option<Self> {
+            storage().map(|_| Self(format!("openjeweled.{name}")))
         }
 
         pub fn read(&self) -> Option<String> {
-            storage()?.get_item(KEY).ok()?
+            storage()?.get_item(&self.0).ok()?
         }
 
         pub fn write(&self, text: &str) -> Result<(), String> {
             storage()
                 .ok_or("there is no storage")?
-                .set_item(KEY, text)
+                .set_item(&self.0, text)
                 .map_err(|error| format!("{error:?}"))
         }
 
         pub fn clear(&self) -> Result<(), String> {
             storage()
                 .ok_or("there is no storage")?
-                .remove_item(KEY)
+                .remove_item(&self.0)
                 .map_err(|error| format!("{error:?}"))
         }
     }
@@ -182,7 +217,7 @@ mod store {
 mod tests {
     use super::*;
     use crate::game::Mode;
-    use crate::sim::{Event, Sim, Variant};
+    use crate::sim::{Event, Sim};
 
     fn new_sim(seed: u64) -> SavedSim {
         Sim::new(seed, Variant::Classic).save().unwrap()
@@ -192,13 +227,18 @@ mod tests {
     #[test]
     fn a_saved_game_is_what_the_live_one_comes_to() {
         let (mut busy, mut detonating) = (0, 0);
-        for seed in 0..5 {
-            let mut sim = Sim::new(seed, Variant::Classic);
+        for seed in 0..10 {
+            let variant = if seed < 5 {
+                Variant::Classic
+            } else {
+                Variant::Twist
+            };
+            let mut sim = Sim::new(seed, variant);
             for tick in 0..10_000 {
                 if tick % 17 == 0
                     && let Some(swap) = sim.suggest_move()
                 {
-                    sim.swap(swap);
+                    sim.play(swap);
                 }
                 sim.step();
                 if tick % 97 == 0 {
@@ -208,7 +248,7 @@ mod tests {
                     assert!(saved.score >= sim.score);
                     assert_eq!(parse(&write(&saved).unwrap()).as_ref(), Ok(&saved));
                     // Its gems drop in, and then stay as they are.
-                    let mut restored = Sim::restore(&saved);
+                    let mut restored = Sim::restore(&saved, variant);
                     assert!(!restored.is_settled());
                     assert_eq!(restored.save().as_ref(), Some(&saved));
                     let is_landing =
@@ -245,23 +285,30 @@ mod tests {
     #[test]
     fn a_game_is_there_again_in_the_next_session() {
         let folder = std::env::temp_dir().join(format!("openjeweled-test-{}", std::process::id()));
-        let session = || SavedGame::load(Some(Store(folder.join("deeper").join("classic.ron"))));
-        assert!(session().sim().is_none());
+        let session = || SavedGame::load(|name| Some(Store(folder.join("deeper").join(name))));
+        let classic = Variant::Classic;
+        assert!(session().sim(classic).is_none());
         for seed in [1, 2] {
             session().keep(&Game::new(seed, Variant::Classic));
-            assert_eq!(session().sim(), Some(&new_sim(seed)));
+            assert_eq!(session().sim(classic), Some(&new_sim(seed)));
         }
+        // Each way to play has a game of its own.
+        assert!(session().sim(Variant::Twist).is_none());
+        let twist = Game::new(5, Variant::Twist);
+        session().keep(&twist);
+        assert_eq!(session().sim(Variant::Twist), twist.save().as_ref());
         // Neither of these takes its place.
         session().keep(&Game::new(3, Variant::Blitz));
         session().keep(&Game::at_title(3));
-        assert_eq!(session().sim(), Some(&new_sim(2)));
+        assert_eq!(session().sim(classic), Some(&new_sim(2)));
         // One that is over is not there again.
         let mut over = Game::new(4, Variant::Classic);
         over.mode = Mode::Over;
         for _ in 0..2 {
             session().keep(&over);
-            assert!(session().sim().is_none());
+            assert!(session().sim(classic).is_none());
         }
+        assert!(session().sim(Variant::Twist).is_some());
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

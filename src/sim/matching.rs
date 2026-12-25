@@ -1,6 +1,6 @@
 //! Finds matches and possible moves on a board of colours. Knows nothing of gems in motion.
 
-use super::{Earned, Pos, SIZE, SpecialKind, Swap, positions};
+use super::{Earned, Move, Moves, Pos, SIZE, SpecialKind, Swap, positions};
 
 /// The colours that can take part in a match. `None` where there is no such gem.
 pub type Colors = [[Option<usize>; SIZE]; SIZE];
@@ -38,46 +38,55 @@ pub fn has_match(colors: &Colors) -> bool {
     positions().any(|p| makes_match(colors, p))
 }
 
-/// The swaps that would make a match.
-pub fn moves_in(colors: &Colors) -> Vec<Swap> {
-    find_moves(colors, makes_match).collect()
+/// The moves that would make a match.
+pub fn moves_in(colors: &Colors, moves: Moves) -> Vec<Move> {
+    find_moves(colors, moves, makes_match).collect()
 }
 
-/// Whether there is any such swap. Stops at the first.
-pub fn has_move(colors: &Colors) -> bool {
-    find_moves(colors, makes_match).next().is_some()
+/// Whether there is any such move. Stops at the first.
+pub fn has_move(colors: &Colors, moves: Moves) -> bool {
+    find_moves(colors, moves, makes_match).next().is_some()
 }
 
-/// Whether there is a swap that would make a match of four or more in a line, or an L, T or +.
-pub fn has_special_move(colors: &Colors) -> bool {
-    find_moves(colors, makes_special).next().is_some()
+/// Whether there is a move that would make a match of four or more in a line, or an L, T or +.
+pub fn has_special_move(colors: &Colors, moves: Moves) -> bool {
+    find_moves(colors, moves, makes_special).next().is_some()
 }
 
-/// The swaps after which `is_wanted` holds for one of the two gems.
-fn find_moves(colors: &Colors, is_wanted: fn(&Colors, Pos) -> bool) -> impl Iterator<Item = Swap> {
-    let mut colors = *colors;
-    positions()
-        .flat_map(|a| [(a, a.offset(0, 1)), (a, a.offset(1, 0))])
-        .filter_map(move |(a, b)| {
-            let b = b?;
-            let (ca, cb) = (colors[a.row][a.col], colors[b.row][b.col]);
-            if ca.is_none() || cb.is_none() || ca == cb {
-                return None;
-            }
-            colors[a.row][a.col] = cb;
-            colors[b.row][b.col] = ca;
+/// The board once this move is made.
+pub fn after_move(colors: &Colors, play: Move) -> Colors {
+    let mut after = *colors;
+    for p in play.cells() {
+        let source = play.source(p);
+        after[p.row][p.col] = colors[source.row][source.col];
+    }
+    after
+}
+
+/// The moves after which `is_wanted` holds for one of the gems that have moved.
+fn find_moves(
+    colors: &Colors,
+    moves: Moves,
+    is_wanted: fn(&Colors, Pos) -> bool,
+) -> impl Iterator<Item = Move> {
+    let before = *colors;
+    moves.all().filter_map(move |play| {
+        let color = |p: Pos| before[p.row][p.col];
+        let changes = |p: Pos| color(p) != color(play.source(p));
+        if play.cells().any(|p| color(p).is_none()) || !play.cells().any(changes) {
+            return None;
+        }
+        let after = after_move(&before, play);
+        let is_wanted = |p| changes(p) && is_wanted(&after, p);
+        match play {
             // `from` is the gem that completes the match.
-            let swap = if is_wanted(&colors, b) {
-                Some(Swap { from: a, to: b })
-            } else if is_wanted(&colors, a) {
-                Some(Swap { from: b, to: a })
-            } else {
-                None
-            };
-            colors[a.row][a.col] = ca;
-            colors[b.row][b.col] = cb;
-            swap
-        })
+            Move::Swap(Swap { to, .. }) if is_wanted(to) => Some(play),
+            Move::Swap(Swap { from, to }) => {
+                is_wanted(from).then_some(Move::Swap(Swap { from: to, to: from }))
+            }
+            Move::Twist(_) => play.cells().any(is_wanted).then_some(play),
+        }
+    })
 }
 
 /// The line of three or more that starts at `start` and goes in this direction, if there is one.

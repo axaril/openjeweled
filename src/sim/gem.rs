@@ -1,8 +1,8 @@
 //! A gem, and what the cells of the board hold.
 
-use super::{Blasted, Cause, EVERY_COLOR, Leap, Pos, SpecialKind};
+use super::{Blasted, Cause, EVERY_COLOR, Leap, Move, SpecialKind};
 
-/// How long a swap takes.
+/// How long a swap or a twist takes.
 pub(super) const SWAP_TICKS: u32 = 24;
 /// How long a gem takes to vanish. Until then it holds up the gems above it.
 pub(super) const CLEAR_TICKS: u32 = 30;
@@ -15,11 +15,12 @@ pub(super) const BURN_TICKS: u32 = 24;
 pub enum GemState {
     /// At rest, or falling if `y` is still above its row.
     Free,
-    /// Trading places with the gem at `with`.
+    /// Trading places with one other gem, or with three.
     Swapping {
-        with: Pos,
+        play: Move,
         /// Not a whole number if it goes quicker than usual.
         ticks: f32,
+        /// On the way back, as it made no match. Only for a swap.
         returning: bool,
     },
     Clearing {

@@ -24,7 +24,7 @@ pub enum Action {
     Play(Variant),
     /// Start another game of the same kind.
     NewGame,
-    /// Go back to the main menu. The game is saved if it is classic, and otherwise given up.
+    /// Go back to the main menu. The game is saved if it has levels, and otherwise given up.
     MainMenu,
     /// Open or close the dialog of debug mode.
     ToggleDebug,
@@ -157,9 +157,9 @@ pub(super) fn handle_actions(
             }
             Action::Resume => game.mode = Mode::Playing,
             Action::Play(variant) => {
-                *game = match saved.sim() {
-                    Some(sim) if *variant == Variant::Classic => Game::resume(sim),
-                    _ => Game::new(clock_seed(), *variant),
+                *game = match saved.sim(*variant) {
+                    Some(sim) => Game::resume(sim, *variant),
+                    None => Game::new(clock_seed(), *variant),
                 };
             }
             Action::NewGame => {
@@ -195,8 +195,11 @@ pub(super) fn handle_actions(
     }
 }
 
-/// Swap by dragging a gem towards its neighbour, or by clicking one and then the other.
+/// Swap by dragging a gem towards its neighbour, or by clicking one and then the other. Twist
+/// counter-clockwise with a click between four gems, clockwise with the right button, and either way
+/// by dragging one of them.
 fn board_gestures(mut game: ResMut<Game>, mut pointer: ResMut<Pointer>) {
+    game.aim(pointer.position);
     if pointer.just_pressed && game.is_replaying() {
         // Click anywhere to skip.
         pointer.just_pressed = false;
@@ -204,6 +207,12 @@ fn board_gestures(mut game: ResMut<Game>, mut pointer: ResMut<Pointer>) {
         return;
     }
     if !game.is_playing() {
+        return;
+    }
+    if pointer.just_pressed_right
+        && let Some(position) = pointer.position
+    {
+        game.press_right(position);
         return;
     }
     match pointer.position {

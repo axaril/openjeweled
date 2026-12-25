@@ -18,6 +18,7 @@ const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
 const CLASSIC: Spot = |places| places.title_menu().buttons.middle(0);
 const BLITZ: Spot = |places| places.title_menu().buttons.middle(1);
+const TWIST: Spot = |places| places.title_menu().buttons.middle(2);
 const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
@@ -40,6 +41,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("warps", warps()),
         ("blitz", blitz()),
         ("speed", speed()),
+        ("twist", twist()),
         ("over", over()),
     ]
     .into_iter()
@@ -652,6 +654,50 @@ fn over() -> Vec<Step> {
         Check("another game of classic has started", |g| {
             g.is_playing() && g.variant() == Variant::Classic && g.score() == 0
         }),
+    ]
+}
+
+/// Turning four gems at a time.
+fn twist() -> Vec<Step> {
+    use Step::*;
+    vec![
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Shot("25-title"),
+        Press(TWIST),
+        Wait(2.5),
+        Check("a game of twist has started", |g| {
+            g.is_playing() && g.variant() == Variant::Twist && g.level() == Some(1)
+        }),
+        NewTwist(7),
+        PointAt(|_| pos_center(Pos::new(3, 3)) + 40.0),
+        Wait(2.5),
+        Check("the gems around the pointer are marked", |g| {
+            g.aimed == Some(Pos::new(3, 3))
+        }),
+        Shot("25b-aimed"),
+        Click(pos_center(Pos::new(3, 3)) + 40.0),
+        Wait(0.08),
+        Shot("25c-turning"),
+        Wait(1.0),
+        PointNowhere,
+        Do(Action::Hint),
+        Wait(0.3),
+        Check("a twist is suggested", |g| g.hint.is_some()),
+        Shot("25d-hint"),
+        // It leans the furthest after half a second.
+        Wait(0.2),
+        Shot("25d-hint-leaning"),
+        DragHint,
+        Wait(2.5),
+        Check("the twist scored", |g| g.score() > 0),
+        Do(Action::Prepare(Setup::Special(SpecialKind::Hypercube))),
+        Wait(1.0),
+        DragHint,
+        Wait(0.5),
+        Check("a hypercube goes off", |g| g.visible_sim().is_detonating()),
+        Shot("25e-hypercube"),
+        Wait(3.0),
     ]
 }
 

@@ -2,16 +2,15 @@
 
 use super::{
     COLORS, Rng, SIZE, Sim, SpecialKind, Variant,
-    classic::{Classic, progress_needed},
+    classic::{Levels, progress_needed},
     positions,
-    variant::Rules,
 };
 use serde::{Deserialize, Serialize};
 
 /// Far longer than any cascade takes, in ticks.
 const PATIENCE: u32 = 100_000;
 
-/// A game of classic at rest.
+/// A game of classic or twist at rest.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct SavedSim {
     /// The colour of each gem, and what is special about it.
@@ -39,11 +38,10 @@ impl Sim {
     }
 
     /// The game as it will be once everything has come to rest, if the player does nothing more. What
-    /// is under way is played out on a copy, so its points are not lost. None unless it is classic.
+    /// is under way is played out on a copy, so its points are not lost. None unless it is
+    /// one with levels.
     pub fn save(&self) -> Option<SavedSim> {
-        if self.variant() != Variant::Classic {
-            return None;
-        }
+        self.level()?;
         let mut sim = self.clone();
         for _ in 0..PATIENCE {
             if sim.is_idle() {
@@ -51,9 +49,7 @@ impl Sim {
             }
             sim.step();
         }
-        let Rules::Classic(classic) = sim.rules else {
-            return None;
-        };
+        let levels = sim.rules.levels()?;
         if !sim.is_idle() {
             return None;
         }
@@ -65,14 +61,14 @@ impl Sim {
             gems,
             rng: sim.rng,
             score: sim.score,
-            level: classic.level,
-            progress: classic.progress,
+            level: levels.level,
+            progress: levels.progress,
         })
     }
 
-    /// Go on with a saved game. Its gems drop in from above, like those of a new one.
-    pub fn restore(saved: &SavedSim) -> Self {
-        let mut sim = Self::new(0, Variant::Classic);
+    /// Go on with a saved game of this kind. Its gems drop in from above, like those of a new one.
+    pub fn restore(saved: &SavedSim, variant: Variant) -> Self {
+        let mut sim = Self::new(0, variant);
         for p in positions() {
             if let Some(gem) = sim.gem_mut(p) {
                 (gem.color, gem.special) = saved.gems[p.row][p.col];
@@ -80,7 +76,12 @@ impl Sim {
         }
         sim.rng = saved.rng.clone();
         sim.score = saved.score;
-        sim.rules = Rules::Classic(Classic::new(saved.level, saved.progress));
+        if let Some(levels) = sim.rules.levels_mut() {
+            *levels = Levels {
+                level: saved.level,
+                progress: saved.progress,
+            };
+        }
         sim
     }
 }

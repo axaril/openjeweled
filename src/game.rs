@@ -11,9 +11,9 @@ pub use transition::{Perform, Style, Transition, is_not_closing};
 
 use crate::{
     Frame,
-    layout::{BOARD, CELL},
+    layout::{BOARD, CELL, block_center, pos_center},
     replay::{Replay, Session},
-    sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant},
+    sim::{Event, Move, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Twist, Variant},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -24,7 +24,7 @@ const HINT_SHOWN: f32 = 4.0;
 const REPLAY_OFFERED: MoveId = 3;
 /// How fast a replay runs, compared to the game.
 const REPLAY_SPEED: f32 = 0.75;
-/// How far to drag a gem, in cells, before it swaps.
+/// How far to drag a gem, in cells, before it swaps or twists.
 const DRAG: f32 = 0.4;
 
 pub enum Mode {
@@ -40,11 +40,18 @@ pub enum Mode {
     Over,
 }
 
-/// A suggested swap, on show for a while.
+/// A suggested move, on show for a while.
 pub struct Hint {
-    pub swap: Swap,
+    pub play: Move,
     /// In seconds.
     remaining: f32,
+}
+
+impl Hint {
+    /// How long it has been shown, in seconds.
+    pub fn age(&self) -> f32 {
+        HINT_SHOWN - self.remaining
+    }
 }
 
 /// A replay the player may watch, as often as they like, until they have moved on.
@@ -70,6 +77,11 @@ pub struct Game {
     /// The gem that has been picked up.
     pub selected: Option<Pos>,
     drag: Option<Drag>,
+    /// What is held down in a game of twist, instead of `drag`.
+    grip: Option<Grip>,
+    /// What a click would turn, in a game of twist: the four gems around the pointer, given by the
+    /// one at the top left.
+    pub aimed: Option<Pos>,
     pub hint: Option<Hint>,
     /// Seconds until the next hint can be had.
     hint_cooldown: f32,
@@ -88,14 +100,37 @@ struct Drag {
     deselect: bool,
 }
 
+/// A block of four gems held down by the pointer.
+struct Grip {
+    /// The gem at the top left.
+    corner: Pos,
+    /// The one under the pointer.
+    gem: Pos,
+    /// Where the pointer went down, in design space.
+    start: Vec2,
+}
+
+impl Grip {
+    /// Whether the block turns clockwise if the gem under the pointer is pulled this way.
+    fn is_clockwise(&self, pull: Vec2) -> bool {
+        let pull = if pull.x.abs() > pull.y.abs() {
+            Vec2::X * pull.x
+        } else {
+            Vec2::Y * pull.y
+        };
+        // As y points down, this is positive for a clockwise turn.
+        (pos_center(self.gem) - block_center(self.corner)).perp_dot(pull) > 0.0
+    }
+}
+
 impl Game {
     pub fn new(seed: u64, variant: Variant) -> Self {
         Self::with(Session::new(seed, variant))
     }
 
-    /// Go on with a saved game.
-    pub fn resume(saved: &SavedSim) -> Self {
-        Self::with(Session::resume(Sim::restore(saved)))
+    /// Go on with a saved game of this kind.
+    pub fn resume(saved: &SavedSim, variant: Variant) -> Self {
+        Self::with(Session::resume(Sim::restore(saved, variant)))
     }
 
     fn with(session: Session) -> Self {
@@ -104,6 +139,8 @@ impl Game {
             mode: Mode::Playing,
             selected: None,
             drag: None,
+            grip: None,
+            aimed: None,
             hint: None,
             hint_cooldown: 0.0,
             recording: None,
@@ -128,7 +165,7 @@ impl Game {
         }
     }
 
-    /// The live game as it is to be saved, if it is one that is kept: only classic is.
+    /// The live game as it is to be saved, if it is one that is kept: only those with levels are.
     pub fn save(&self) -> Option<SavedSim> {
         // The one behind the main menu is not a real game.
         if self.is_at_title() {
@@ -155,7 +192,7 @@ impl Game {
 
     /// Whether this was a game that is kept, but there is nothing left to go on with.
     pub fn is_used_up(&self) -> bool {
-        self.is_over() && self.variant() == Variant::Classic
+        self.is_over() && self.level().is_some()
     }
 
     pub fn is_debugging(&self) -> bool {
@@ -193,7 +230,7 @@ impl Game {
         self.session.sim().variant()
     }
 
-    /// Only classic has levels.
+    /// Classic and twist have levels.
     pub fn level(&self) -> Option<u32> {
         self.session.sim().level()
     }
@@ -222,13 +259,16 @@ impl Game {
     fn drop_gestures(&mut self) {
         self.selected = None;
         self.drag = None;
+        self.grip = None;
+        self.aimed = None;
         self.hint = None;
     }
 
-    fn swap(&mut self, from: Pos, to: Pos) {
+    fn play(&mut self, play: impl Into<Move>) {
         self.selected = None;
         self.drag = None;
-        if self.session.swap(Swap { from, to }) {
+        self.grip = None;
+        if self.session.play(play.into()) {
             self.hint = None;
         }
     }
@@ -238,15 +278,15 @@ impl Game {
             return;
         }
         // Mid-cascade there may be nothing to suggest yet; that costs no cooldown.
-        if let Some(swap) = self.session.sim().suggest_move() {
-            self.point_out(swap);
+        if let Some(play) = self.session.sim().suggest_move() {
+            self.point_out(play);
             self.hint_cooldown = HINT_COOLDOWN;
         }
     }
 
-    fn point_out(&mut self, swap: Swap) {
+    fn point_out(&mut self, play: Move) {
         self.hint = Some(Hint {
-            swap,
+            play,
             remaining: HINT_SHOWN,
         });
     }
@@ -270,14 +310,14 @@ impl Game {
     fn prepare(&mut self) {
         if self.session.sim().is_settled()
             && let Some(setup) = self.setups.pop_front()
-            && let Some(swap) = self.session.prepare(setup)
+            && let Some(play) = self.session.prepare(setup)
         {
             self.drop_gestures();
             if let Setup::Waiting(_) = setup {
                 // There is no time to do it by hand.
-                self.session.swap(swap);
+                self.session.play(play);
             } else {
-                self.point_out(swap);
+                self.point_out(play);
             }
         }
     }
@@ -336,7 +376,7 @@ impl Game {
         self.hint_cooldown = (self.hint_cooldown - dt).max(0.0);
         if let Some(hint) = &mut self.hint {
             hint.remaining -= dt;
-            if hint.remaining <= 0.0 || !self.session.sim().can_swap(hint.swap) {
+            if hint.remaining <= 0.0 || !self.session.sim().can_play(hint.play) {
                 self.hint = None;
             }
         }
@@ -344,15 +384,51 @@ impl Game {
         self.offer.take_if(|offer| next_move >= offer.until);
     }
 
-    /// The pointer went down at `start`: swap with the selected gem, or pick one up.
+    /// The pointer is at `position`, if it is anywhere: mark what a click there would turn.
+    fn aim(&mut self, position: Option<Vec2>) {
+        let is_ready = self.variant() == Variant::Twist && self.accepts_input();
+        self.aimed = match &self.grip {
+            _ if !is_ready => None,
+            Some(grip) => Some(grip.corner),
+            None => position.and_then(block_at),
+        };
+    }
+
+    /// Turn the four gems with this one at the top left, in a game of twist.
+    fn twist(&mut self, corner: Pos, clockwise: bool) {
+        if self.accepts_input()
+            && let Some(twist) = Twist::at(corner, clockwise)
+        {
+            self.play(twist);
+        }
+    }
+
+    /// The right button went down at `position`.
+    fn press_right(&mut self, position: Vec2) {
+        if let Some(corner) = block_at(position) {
+            self.twist(corner, true);
+        }
+    }
+
+    /// The pointer went down at `start`: swap with the selected gem, or pick one up. In a game of
+    /// twist, take hold of the gems there instead.
     fn press(&mut self, start: Vec2) {
         if !self.accepts_input() {
+            return;
+        }
+        if self.variant() == Variant::Twist {
+            self.grip = cell_at(start)
+                .zip(block_at(start))
+                .map(|(gem, corner)| Grip { corner, gem, start });
             return;
         }
         let pressed = cell_at(start).filter(|&p| self.session.sim().is_at_rest(p));
         match (self.selected, pressed) {
             (Some(selected), Some(pressed)) if selected.adjacent(pressed) => {
-                self.swap(selected, pressed);
+                self.play(Swap {
+                    from: selected,
+                    to: pressed,
+                });
             }
             (selected, Some(pressed)) => {
                 self.drag = Some(Drag {
@@ -366,8 +442,15 @@ impl Game {
         }
     }
 
-    /// The pointer is held at `position`: swap once it has moved far enough.
+    /// The pointer is held at `position`: swap or twist once it has moved far enough.
     fn drag_to(&mut self, position: Vec2) {
+        if let Some(grip) = &self.grip {
+            let pull = position - grip.start;
+            if pull.abs().max_element() > DRAG * CELL {
+                self.twist(grip.corner, grip.is_clockwise(pull));
+            }
+            return;
+        }
         let Some(drag) = &self.drag else { return };
         let moved = position - drag.start;
         if moved.abs().max_element() <= DRAG * CELL {
@@ -380,25 +463,28 @@ impl Game {
         };
         let from = drag.gem;
         match from.offset(row, col) {
-            Some(to) => self.swap(from, to),
+            Some(to) => self.play(Swap { from, to }),
             None => self.drag = None,
         }
     }
 
     /// A direction key went down with the pointer at `position`: swap the gem there with its
-    /// neighbour. Does nothing unless both are at rest.
+    /// neighbour. Does nothing unless both are at rest, nor in a game of twist.
     fn swap_towards(&mut self, position: Vec2, row: i32, col: i32) {
         if self.accepts_input()
             && let Some(from) = cell_at(position)
             && let Some(to) = from.offset(row, col)
-            && self.session.sim().can_swap(Swap { from, to })
+            && self.session.sim().can_play(Swap { from, to })
         {
-            self.swap(from, to);
+            self.play(Swap { from, to });
         }
     }
 
-    /// The pointer is up.
+    /// The pointer is up. Without a drag, that twists what it held counter-clockwise.
     fn release(&mut self) {
+        if let Some(grip) = self.grip.take() {
+            self.twist(grip.corner, false);
+        }
         if self.drag.take().is_some_and(|drag| drag.deselect) {
             self.selected = None;
         }
@@ -449,4 +535,14 @@ fn cell_at(p: Vec2) -> Option<Pos> {
     let cell = ((p - BOARD) / CELL).floor();
     let on_board = cell.min_element() >= 0.0 && cell.max_element() < SIZE as f32;
     on_board.then(|| Pos::new(cell.y as usize, cell.x as usize))
+}
+
+/// The four gems around the corner of a cell that is nearest to a point in design space. Along the
+/// edge of the board, the nearest that there are. Given by the one at the top left.
+fn block_at(p: Vec2) -> Option<Pos> {
+    cell_at(p)?;
+    let corner = ((p - BOARD) / CELL - 0.5)
+        .floor()
+        .clamp(Vec2::ZERO, Vec2::splat(SIZE as f32 - 2.0));
+    Some(Pos::new(corner.y as usize, corner.x as usize))
 }

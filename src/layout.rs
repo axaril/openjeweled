@@ -103,6 +103,11 @@ pub fn pos_center(p: Pos) -> Vec2 {
     cell_center(p.row as f32, p.col as f32)
 }
 
+/// The middle of the block of four gems with this one at the top left.
+pub fn block_center(corner: Pos) -> Vec2 {
+    pos_center(corner) + CELL / 2.0
+}
+
 /// For something that is only there at times.
 pub fn visible_if(is_shown: bool) -> Visibility {
     if is_shown {

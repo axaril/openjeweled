@@ -102,7 +102,7 @@ impl Sim {
             events.push(Event::Praised {
                 tier,
                 // Not in blitz, where there is no time to watch it.
-                earns_replay: tier >= REPLAY_TIER && self.variant() == Variant::Classic,
+                earns_replay: tier >= REPLAY_TIER && self.variant() != Variant::Blitz,
             });
         }
         self.praised = remember(self.praised, now, rating);
