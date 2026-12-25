@@ -10,6 +10,8 @@ mod demo;
 mod effects;
 mod game;
 mod gem;
+#[cfg(not(target_arch = "wasm32"))]
+mod icon;
 mod input;
 mod layout;
 mod marker;
@@ -73,7 +75,7 @@ fn main() -> AppExit {
         ui::plugin,
     ));
     #[cfg(not(target_arch = "wasm32"))]
-    app.add_plugins(demo::plugin);
+    app.add_plugins((demo::plugin, icon::plugin));
     // Returned so that a failed demo gives an exit code.
     app.run()
 }

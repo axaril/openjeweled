@@ -1,4 +1,4 @@
-//! Draws the icons of the web build from the blue gem, so that no image is made by hand. Run
+//! Draws the icons of the web and desktop builds from the blue gem, so that no image is made by hand. Run
 //! `cargo test draw_icons -- --ignored` after changing how that gem looks, and commit the result.
 //!
 //! This follows `shade` in `gem.wesl`, without the fire and lightning, one ray at a time.
@@ -6,10 +6,13 @@
 use super::{GemUniform, LOOKS, material, solid::EYE, solids};
 use bevy::{
     asset::RenderAssetUsages,
+    image::ImageFormat,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use std::{fs, io::Cursor};
 
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const BLUE: usize = 6;
 /// Must match the constant in `gem.wesl`.
 const SOFTNESS: f32 = 0.03;
@@ -122,8 +125,33 @@ fn draw(size: u32, reach: f32, backdrop: Option<&str>) -> Image {
     )
 }
 
+fn png(size: u32, reach: f32, backdrop: Option<&str>) -> Vec<u8> {
+    let image = draw(size, reach, backdrop).try_into_dynamic().unwrap();
+    let mut file = Cursor::new(Vec::new());
+    let format = ImageFormat::Png.as_image_crate_format().unwrap();
+    image.write_to(&mut file, format).unwrap();
+    file.into_inner()
+}
+
+/// An icon file for Windows: a list of the pictures, then the pictures.
+fn ico(sizes: &[u32], reach: f32) -> Vec<u8> {
+    let pictures: Vec<_> = sizes.iter().map(|&size| png(size, reach, None)).collect();
+    let mut list = Vec::new();
+    list.extend([0, 1, sizes.len() as u16].map(u16::to_le_bytes).concat());
+    let mut start = 6 + 16 * sizes.len();
+    for (&size, picture) in sizes.iter().zip(&pictures) {
+        // 256 is written as 0. Then no palette, one plane, and 32 bits per pixel.
+        list.extend([size as u8, size as u8, 0, 0, 1, 0, 32, 0]);
+        list.extend((picture.len() as u32).to_le_bytes());
+        list.extend((start as u32).to_le_bytes());
+        start += picture.len();
+    }
+    list.extend(pictures.concat());
+    list
+}
+
 #[test]
-#[ignore = "writes the icons in web/icons"]
+#[ignore = "writes the icons in web/icons and desktop"]
 fn draw_icons() {
     for (name, size, reach, backdrop) in [
         ("favicon", 64, 0.92, None),
@@ -134,8 +162,10 @@ fn draw_icons() {
         // iOS paints anything transparent black.
         ("apple-touch-icon", 180, 1.12, Some(BACKDROP)),
     ] {
-        let image = draw(size, reach, backdrop).try_into_dynamic().unwrap();
-        let path = format!("{}/web/icons/{name}.png", env!("CARGO_MANIFEST_DIR"));
-        image.save(path).unwrap();
+        let path = format!("{ROOT}/web/icons/{name}.png");
+        fs::write(path, png(size, reach, backdrop)).unwrap();
     }
+    // The sizes that Windows shows at the usual scales of the screen.
+    let icon = ico(&[16, 20, 24, 32, 40, 48, 64, 256], 0.92);
+    fs::write(format!("{ROOT}/desktop/icon.ico"), icon).unwrap();
 }
