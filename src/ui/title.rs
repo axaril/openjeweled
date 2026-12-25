@@ -1,7 +1,9 @@
 //! The main menu: the name of the game, a row of turning gems, and what there is to play.
 
 use super::{
-    Dialog, Places, When, spawn_dialog,
+    Dialog, Places, When,
+    intro::{Flying, Intro, Name},
+    spawn_dialog,
     widgets::{Button, INK, Note, set_text, text},
 };
 use crate::{
@@ -35,6 +37,8 @@ const TURN: f32 = 9.0;
 const NAME_ABOVE: f32 = 340.0;
 const GEMS_ABOVE: f32 = 170.0;
 const PANEL_ABOVE: f32 = 40.0;
+/// How much nearer each gem is than the one before, so that they pass in the same order.
+const GEM_DEPTH: f32 = 0.01;
 
 impl Places {
     /// The panel of the main menu.
@@ -42,6 +46,11 @@ impl Places {
         let mut middle = self.middle - Vec2::Y * PANEL_ABOVE;
         middle.y += self.dialog_size(ROWS.len()).y / 2.0;
         self.dialog(middle, ROWS.len())
+    }
+
+    /// The middle of the row of gems in the main menu.
+    pub fn title_gems(&self) -> Vec2 {
+        self.middle - Vec2::Y * GEMS_ABOVE
     }
 }
 
@@ -70,20 +79,28 @@ fn setup(
         let shown = When::Title.on(on);
         commands.spawn((
             shown,
+            Name,
             text("OPENJEWELED", NAME, 0.12, INK),
             at(places.middle - Vec2::Y * NAME_ABOVE, z::HUD),
         ));
         for (color, (mesh, material)) in looks.iter().enumerate() {
             let from_middle = color as f32 - (COLORS - 1) as f32 / 2.0;
-            let place = places.middle + Vec2::new(from_middle * SPACING, -GEMS_ABOVE);
+            let middle = places.title_gems();
+            let home = Vec2::X * from_middle * SPACING;
+            let depth = z::GEMS + GEM_DEPTH * color as f32;
             let angle = color as f32 / COLORS as f32 * TAU;
             commands.spawn((
                 shown,
                 Ornament(angle),
+                Flying {
+                    color,
+                    middle,
+                    home,
+                },
                 Mesh2d(mesh.clone()),
                 MeshMaterial2d(material.clone()),
                 gem::pack(angle, 1.0, 0.0),
-                at(place, z::GEMS).with_scale(Vec3::new(CELL / 2.0, CELL / 2.0, 1.0)),
+                at(middle + home, depth).with_scale(Vec3::new(CELL / 2.0, CELL / 2.0, 1.0)),
             ));
         }
         let menu = places.title_menu();
@@ -91,8 +108,8 @@ fn setup(
     }
 }
 
-fn turn(time: Res<Time>, mut gems: Query<(&Ornament, &mut MeshTag)>) {
-    let turned = time.elapsed_secs_wrapped() / TURN * TAU;
+fn turn(time: Res<Time>, intro: Res<Intro>, mut gems: Query<(&Ornament, &mut MeshTag)>) {
+    let turned = time.elapsed_secs_wrapped() / TURN * TAU + intro.spin();
     for (Ornament(ahead), mut tag) in &mut gems {
         tag.set_if_neq(gem::pack(turned + ahead, 1.0, 0.0));
     }

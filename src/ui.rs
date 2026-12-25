@@ -1,11 +1,12 @@
 //! The interface: `status` has the score, level and buttons beside the board, or above and below it,
-//! and `title` the main menu. The replay controls, the menu and the result are here. [`Places`] says
+//! and `title` the main menu, which `intro` opens. The replay controls, the menu and the result are here. [`Places`] says
 //! where they all are.
 //!
 //! The style is that of a plain web page: panels with thin borders, monospaced text, and lists of
 //! rows between rules, where the row under the pointer is inverted.
 
 mod debug;
+mod intro;
 mod meter;
 mod panel;
 mod places;
@@ -13,6 +14,9 @@ mod status;
 mod title;
 mod widgets;
 
+pub use intro::Cue;
+#[cfg(not(target_arch = "wasm32"))]
+pub use intro::Intro;
 pub use places::Places;
 
 use crate::{
@@ -86,6 +90,7 @@ impl Shown {
 pub fn plugin(app: &mut App) {
     app.add_plugins((
         debug::plugin,
+        intro::plugin,
         meter::plugin,
         panel::plugin,
         status::plugin,

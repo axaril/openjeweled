@@ -64,10 +64,10 @@ fn debug_setups_wait_for_the_dialog_to_close() {
     let mut app = App::new();
     app.insert_resource(settled_game())
         .init_resource::<SavedGame>()
-        .add_message::<Action>()
+        .add_message::<Perform>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
-        app.world_mut().write_message(action);
+        app.world_mut().write_message(Perform(action));
         app.update();
         let mut game = app.world_mut().resource_mut::<Game>();
         game.step();
@@ -90,10 +90,10 @@ fn the_main_menu_waits_for_a_new_game() {
     let mut app = App::new();
     app.insert_resource(Game::at_title(7))
         .init_resource::<SavedGame>()
-        .add_message::<Action>()
+        .add_message::<Perform>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
-        app.world_mut().write_message(action);
+        app.world_mut().write_message(Perform(action));
         app.update();
         let game = app.world().resource::<Game>();
         (game.is_at_title(), game.is_playing())
@@ -122,10 +122,10 @@ fn blitz_ends_with_a_result_and_can_be_played_again() {
     let mut app = App::new();
     app.insert_resource(game)
         .init_resource::<SavedGame>()
-        .add_message::<Action>()
+        .add_message::<Perform>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
-        app.world_mut().write_message(action);
+        app.world_mut().write_message(Perform(action));
         app.update();
         let game = app.world().resource::<Game>();
         (game.is_playing(), game.variant(), game.seconds_left())
@@ -267,10 +267,10 @@ fn a_replay_can_be_watched_again_until_three_moves_later() {
     let mut app = App::new();
     app.insert_resource(game)
         .init_resource::<SavedGame>()
-        .add_message::<Action>()
+        .add_message::<Perform>()
         .add_systems(Update, handle_actions);
     for _ in 0..2 {
-        app.world_mut().write_message(Action::Replay);
+        app.world_mut().write_message(Perform(Action::Replay));
         app.update();
         let mut game = app.world_mut().resource_mut::<Game>();
         assert!(game.is_replaying() && !game.replay_offered());
@@ -335,10 +335,10 @@ fn classic_goes_on_where_it_was_and_blitz_does_not() {
     let mut app = App::new();
     app.insert_resource(game)
         .init_resource::<SavedGame>()
-        .add_message::<Action>()
+        .add_message::<Perform>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
-        app.world_mut().write_message(action);
+        app.world_mut().write_message(Perform(action));
         app.update();
         let game = app.world().resource::<Game>();
         (game.variant(), game.score(), game.save())

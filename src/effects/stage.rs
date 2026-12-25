@@ -51,6 +51,13 @@ const FOLD_SIZE: f32 = 0.8;
 /// breaks.
 const FLARE_LIFE: f32 = seconds(CUBE_CHARGE);
 
+/// The star in the opening of the main menu, see `ui/intro.rs`: how large it is, compared with the
+/// effects of the board, how long its burst lasts, and the size and life of the warp around it.
+const STAR_SIZE: f32 = 2.2;
+const BURST_LIFE: f32 = 1.1;
+const BURST_WARP_SIZE: f32 = 3.4;
+const BURST_WARP_LIFE: f32 = 1.3;
+
 /// Scatter that needs no RNG: `n` picks a well-spread value from 0 to 1.
 fn spread(n: u32) -> f32 {
     (n as f32 * 0.618_034).fract()
@@ -127,6 +134,22 @@ impl Stage<'_, '_> {
         }
         self.commands
             .spawn((announcement(COMPLIMENTS[tier], 1.8), Compliment));
+    }
+
+    /// The gems of the main menu come together around a star.
+    pub(super) fn gather(&mut self, center: Vec2) {
+        let place = at(center, z::SHARDS).with_scale(Vec2::splat(STAR_SIZE).extend(1.0));
+        self.play(|art| &art.flare, place, FLARE_LIFE);
+    }
+
+    /// The star bursts.
+    pub(super) fn burst(&mut self, center: Vec2) {
+        let place = at(center, z::SHARDS - 1.0).with_scale(Vec2::splat(STAR_SIZE).extend(1.0));
+        self.play(|art| &art.ignite, place, BURST_LIFE);
+        self.warp(center, BURST_WARP_LIFE, BURST_WARP_SIZE);
+        for color in 0..COLORS {
+            self.scatter_shards(color, center);
+        }
     }
 
     /// Show text over the middle of the board. `life` is in seconds.
@@ -287,7 +310,7 @@ impl Stage<'_, '_> {
                 Mesh2d(mesh.clone()),
                 MeshMaterial2d(material.clone()),
                 burst::pack(0.0, seed),
-                place.with_scale(burst::SCALE),
+                place.with_scale(place.scale * burst::SCALE),
                 Fading::new(life),
                 Bursting { seed },
             ))

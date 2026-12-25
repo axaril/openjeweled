@@ -79,6 +79,8 @@ pub mod z {
     pub const HUD: f32 = 40.0;
     pub const POPUPS: f32 = 50.0;
     pub const DIALOG: f32 = 100.0;
+    /// Over everything, see `ui/intro.rs`.
+    pub const CURTAIN: f32 = 200.0;
 }
 
 /// A transform for a point in design space.

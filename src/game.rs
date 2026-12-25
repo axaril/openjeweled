@@ -1,11 +1,13 @@
 //! Connects the simulation to the player: gestures, hints, pausing and replays. `controls` turns
-//! keys, buttons and the pointer into these.
+//! keys, buttons and the pointer into these, and `transition` holds back those that lead to another scene.
 
 mod controls;
 #[cfg(test)]
 mod tests;
+mod transition;
 
 pub use controls::Action;
+pub use transition::{Perform, Style, Transition, is_not_closing};
 
 use crate::{
     Frame,
@@ -407,7 +409,10 @@ pub fn plugin(app: &mut App) {
         .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
         .add_message::<SimEvent>()
         .add_plugins(controls::plugin)
-        .add_systems(FixedUpdate, step)
+        .add_systems(
+            FixedUpdate,
+            step.run_if(|transition: Res<Transition>| !transition.is_covering()),
+        )
         .add_systems(Update, set_pace.in_set(Frame::Draw));
 }
 

@@ -1,9 +1,9 @@
 //! What the interface is made of: text, rules, headings, and rows and buttons that can be pressed.
 
-use super::{Shown, places::Grid};
+use super::{Shown, intro, places::Grid};
 use crate::{
     Frame,
-    game::{Action, Game},
+    game::{Action, Game, is_not_closing},
     input::{Pointer, is_shift_held},
     layout::{Orientation, at, to_design},
 };
@@ -58,12 +58,17 @@ pub struct Note;
 pub struct Ink(pub Color);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, press_buttons.in_set(Frame::Buttons))
-        .add_systems(Update, light_buttons.in_set(Frame::Draw))
-        .add_systems(
-            PostUpdate,
-            put_shadows_behind.before(TransformSystems::Propagate),
-        );
+    app.add_systems(
+        Update,
+        press_buttons
+            .run_if(is_not_closing.and_then(intro::is_over))
+            .in_set(Frame::Buttons),
+    )
+    .add_systems(Update, light_buttons.in_set(Frame::Draw))
+    .add_systems(
+        PostUpdate,
+        put_shadows_behind.before(TransformSystems::Propagate),
+    );
 }
 
 /// Bevy draws a text and its shadow at the same depth, in any order. Leaning the text a little,

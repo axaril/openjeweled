@@ -10,6 +10,7 @@ use crate::{
     Frame,
     game::{Action, Game, SimEvent},
     sim::{Event, MoveId, Pos, SpecialKind, TOP_STREAK},
+    ui::Cue,
 };
 use bevy::{
     audio::{AudioSource, Volume},
@@ -63,10 +64,14 @@ enum Sound {
     /// Blazing speed begins, and goes on. The latter is played in a loop.
     Ignite,
     Blaze,
+    /// The way from one scene to another.
+    Warp,
+    /// The opening of the main menu, from when the gems gather.
+    Opening,
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 39] = [
+const LOUDNESS: [(Sound, f32); 41] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -106,6 +111,8 @@ const LOUDNESS: [(Sound, f32); 39] = [
     (Sound::Speed(8), 0.07),
     (Sound::Ignite, 0.16),
     (Sound::Blaze, 0.06),
+    (Sound::Warp, 0.1),
+    (Sound::Opening, 0.12),
 ];
 
 /// Whether the player has turned the sound off.
@@ -208,6 +215,7 @@ fn play(
     mut clips: ResMut<Clips>,
     mut events: MessageReader<SimEvent>,
     mut actions: MessageReader<Action>,
+    mut cues: MessageReader<Cue>,
     mut seen: Local<Option<Seen>>,
     mut count: Local<u32>,
     voices: Query<(), With<AudioPlayer>>,
@@ -217,12 +225,12 @@ fn play(
 
     let mut wanted = changes(before, now);
     wanted.extend(event_sounds(events.read().map(|e| &e.0)));
-    wanted.extend(
-        actions
-            .read()
-            .filter(|&&action| is_click(action, &game))
-            .map(|_| Sound::Button),
-    );
+    for &action in actions.read() {
+        wanted.extend(is_click(action, &game).then_some(Sound::Button));
+        wanted.extend(action.changes_scene().then_some(Sound::Warp));
+    }
+    let is_opening = |cue: &Cue| matches!(cue, Cue::Gather(_));
+    wanted.extend(cues.read().any(is_opening).then_some(Sound::Opening));
 
     let mut free = MAX_VOICES.saturating_sub(voices.iter().len());
     for sound in wanted {

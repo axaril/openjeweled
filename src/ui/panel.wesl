@@ -34,8 +34,8 @@ const BLOB_ROUNDS: vec2<f32> = vec2<f32>(106.0, 164.0);
 
 /// As `Look` in panel.rs.
 struct Look {
-    /// The middle in the world.
-    middle: vec2<f32>,
+    /// Half the size of what it is drawn on.
+    quad_half_size: vec2<f32>,
     /// Half the size, without the border.
     half_size: vec2<f32>,
     /// How much the ground hides what is behind it.
@@ -66,7 +66,7 @@ fn tint(at: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let p = in.world_position.xy - look.middle;
+    let p = (in.uv * 2.0 - 1.0) * vec2<f32>(1.0, -1.0) * look.quad_half_size;
     let pixel = max(fwidth(p.x), 0.001);
     let edge = rectangle(p, look.half_size);
     let outer = look.half_size + BORDER;

@@ -34,6 +34,8 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
         Sound::Speed(step) => return speed(step, loudness),
         Sound::Ignite => return ignite(loudness),
         Sound::Blaze => return blaze(loudness),
+        Sound::Warp => return warp(loudness),
+        Sound::Opening => return opening(loudness),
         Sound::Land => return vec![land(loudness)],
         Sound::Praise(tier) => return vec![praise(tier, loudness)],
         Sound::Shuffle => return vec![shuffle(loudness)],
@@ -444,6 +446,61 @@ fn blaze(loudness: f32) -> Vec<Vec<f32>> {
         looped
     };
     sides.into_iter().map(blend).collect()
+}
+
+/// The picture is sucked in and comes out again: a gust that rises, then sinks as it opens. The times go
+/// with `CLOSE` and `OPEN` in `game/transition.rs`.
+fn warp(loudness: f32) -> Vec<Vec<f32>> {
+    wide(0.3, |t| {
+        t.rush(0.0, 0.62, (240.0, 2600.0), 1.4, 0.9, |x| swell(x.powf(1.8)));
+        t.rush(0.42, 0.95, (3000.0, 260.0), 1.2, 0.8, |x| {
+            swell(x.powf(0.5))
+        });
+        t.rush(0.3, 0.9, (7000.0, 4200.0), 0.8, 0.16, swell);
+    })
+    .map(|mut t| {
+        t.glide(0.0, 0.55, (70.0, 220.0), 0.35, |x| swell(x.powf(1.6)));
+        t.glide(0.45, 0.8, (120.0, 42.0), 0.8, fall);
+        for (i, step) in [10, 12, 14, 15].into_iter().enumerate() {
+            t.ring(0.55 + 0.07 * i as f32, note(step), 0.3, 0.07);
+        }
+        t.finish(loudness)
+    })
+    .into()
+}
+
+/// The opening of the main menu: a gust that gathers, a thump as the star bursts, and voices over a
+/// run of glass. The times go with `BURST` in `ui/intro.rs`.
+fn opening(loudness: f32) -> Vec<Vec<f32>> {
+    const BURST: f32 = 1.05;
+    wide(0.3, |t| {
+        t.rush(0.0, BURST + 0.06, (180.0, 3200.0), 1.3, 0.7, |x| {
+            swell(x.powf(3.0))
+        });
+        t.rush(BURST, 0.9, (2400.0, 300.0), 0.8, 0.7, fall);
+    })
+    .map(|mut t| {
+        t.glide(0.0, BURST, (55.0, 165.0), 0.25, |x| swell(x.powf(2.5)));
+        t.glide(BURST, 0.7, (110.0, 38.0), 1.1, fall);
+        // One for each gem as they gather, and more as they fly to their places.
+        for i in 0..7 {
+            let x = i as f32 / 7.0;
+            t.ring(
+                BURST * (1.0 - (1.0 - x).powi(2)) * 0.9,
+                note(5 + i),
+                0.18,
+                0.12,
+            );
+        }
+        for i in 0..7 {
+            t.ring(BURST + 0.12 + 0.07 * i as f32, note(10 + i), 0.2, 0.17);
+        }
+        for step in [0, 2, 3, 5] {
+            t.choir(BURST + 0.02, note(5 + step), 1.5, 0.32, AH);
+        }
+        t.finish(loudness)
+    })
+    .into()
 }
 
 /// Gems landing on each other.

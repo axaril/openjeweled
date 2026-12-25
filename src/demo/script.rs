@@ -36,6 +36,8 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("cube", cube()),
         ("turn", turn()),
         ("title", title()),
+        ("intro", intro()),
+        ("warps", warps()),
         ("blitz", blitz()),
         ("speed", speed()),
     ]
@@ -450,7 +452,7 @@ fn title() -> Vec<Step> {
     use Step::*;
     vec![
         Do(Action::MainMenu),
-        Wait(1.2),
+        Wait(1.8),
         Check("the main menu is shown", |g| g.is_at_title()),
         Shot("19-title"),
         // Where buttons and gems are during a game.
@@ -470,11 +472,14 @@ fn title() -> Vec<Step> {
             g.is_playing() && g.visible_sim().is_settled()
         }),
         Shot("19c-classic"),
+        // To tell this game from a new one.
+        DragSwap,
+        Wait(2.5),
         Press(MENU),
         Wait(0.3),
         Shot("19d-menu"),
         Press(MAIN_MENU),
-        Wait(0.3),
+        Wait(1.8),
         Check("back in the main menu", |g| g.is_at_title()),
         Shot("19e-title-saved"),
         Resize(450.0, 900.0),
@@ -482,12 +487,68 @@ fn title() -> Vec<Step> {
         CheckOrientation(Orientation::Portrait),
         Shot("19e-title-portrait"),
         Press(CLASSIC),
-        Wait(0.5),
-        // A new one would still be dropping in.
+        Wait(1.2),
+        Check("the gems of the saved game drop in", |g| {
+            g.is_playing() && !g.visible_sim().is_settled()
+        }),
+        Shot("19f-dropping-saved"),
+        Wait(1.5),
         Check("the game goes on in portrait", |g| {
-            g.is_playing() && g.visible_sim().is_settled()
+            g.is_playing() && g.visible_sim().is_settled() && g.score() > 0
         }),
     ]
+}
+
+/// What plays when the program starts.
+fn intro() -> Vec<Step> {
+    use Step::*;
+    vec![
+        Boot,
+        Wait(0.4),
+        Shot("22a-intro"),
+        Wait(0.3),
+        Shot("22b-intro"),
+        Wait(0.25),
+        Shot("22c-intro"),
+        Wait(0.12),
+        Shot("22d-intro"),
+        Wait(0.12),
+        Shot("22e-intro"),
+        Wait(0.2),
+        Shot("22f-intro"),
+        Wait(0.25),
+        Shot("22g-intro"),
+        Wait(0.2),
+        Shot("22h-intro"),
+        Wait(2.0),
+        Shot("22i-intro-over"),
+        // The menu works afterwards.
+        Press(CLASSIC),
+        Wait(2.5),
+        Check("a game can be started after the intro", |g| g.is_playing()),
+    ]
+}
+
+/// The ways from one scene to another.
+fn warps() -> Vec<Step> {
+    use Step::*;
+    let shots =
+        |names: [&'static str; 8]| names.into_iter().flat_map(|name| [Shot(name), Wait(0.15)]);
+    let mut steps = vec![Do(Action::MainMenu), Wait(2.0)];
+    steps.extend([Press(CLASSIC), Wait(0.1)]);
+    steps.extend(shots([
+        "23a1", "23a2", "23a3", "23a4", "23a5", "23a6", "23a7", "23a8",
+    ]));
+    steps.extend([Wait(2.0), Do(Action::MainMenu), Wait(0.1)]);
+    steps.extend(shots([
+        "23b1", "23b2", "23b3", "23b4", "23b5", "23b6", "23b7", "23b8",
+    ]));
+    steps.extend([Wait(1.0), Press(BLITZ), Wait(0.1)]);
+    steps.extend(shots([
+        "23c1", "23c2", "23c3", "23c4", "23c5", "23c6", "23c7", "23c8",
+    ]));
+    steps.push(Wait(2.0));
+    steps
 }
 
 /// A whole game of blitz, most of it sped up.
@@ -495,7 +556,7 @@ fn blitz() -> Vec<Step> {
     use Step::*;
     vec![
         Do(Action::MainMenu),
-        Wait(0.5),
+        Wait(1.8),
         Press(BLITZ),
         Wait(2.5),
         Check("a game of blitz has started", |g| {

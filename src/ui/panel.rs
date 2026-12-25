@@ -30,7 +30,7 @@ struct PanelMaterial {
 /// Must match `Look` in `panel.wesl`, which explains it.
 #[derive(Clone, Copy, ShaderType)]
 struct Look {
-    middle: Vec2,
+    quad_half_size: Vec2,
     half_size: Vec2,
     // WebGL wants the size to be a multiple of 16 bytes, which it is with these four.
     opacity: f32,
@@ -52,7 +52,7 @@ fn setup(
         let place = at(area.center(), z);
         let (top, bottom) = blobs.unwrap_or((area.min.y, area.max.y));
         let look = Look {
-            middle: place.translation.xy(),
+            quad_half_size: size / 2.0 + MARGIN,
             half_size: size / 2.0,
             opacity,
             tint: if blobs.is_some() { 1.0 } else { 0.0 },

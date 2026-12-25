@@ -1,6 +1,9 @@
 //! What the player does: keys, buttons and gestures on the board.
 
-use super::{Game, Mode, clock_seed};
+use super::{
+    Game, Mode, clock_seed,
+    transition::{Perform, Transition, direct, is_not_closing},
+};
 use crate::{
     Frame,
     input::{Pointer, is_shift_held},
@@ -35,10 +38,15 @@ pub enum Action {
 
 pub fn plugin(app: &mut App) {
     app.add_message::<Action>()
-        .add_systems(Update, keyboard.in_set(Frame::Buttons))
+        .add_message::<Perform>()
+        .init_resource::<Transition>()
         .add_systems(
             Update,
-            (handle_actions, board_gestures, direction_keys)
+            keyboard.run_if(is_not_closing).in_set(Frame::Buttons),
+        )
+        .add_systems(
+            Update,
+            (direct, handle_actions, board_gestures, direction_keys)
                 .chain()
                 .in_set(Frame::Act),
         );
@@ -119,10 +127,10 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
 pub(super) fn handle_actions(
     mut game: ResMut<Game>,
     mut saved: ResMut<SavedGame>,
-    mut actions: MessageReader<Action>,
+    mut actions: MessageReader<Perform>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    for action in actions.read() {
+    for Perform(action) in actions.read() {
         match action {
             Action::Hint => game.show_hint(),
             Action::Replay => {

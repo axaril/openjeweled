@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `blitz` or `speed` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz` or `speed` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -20,7 +20,7 @@ use crate::{
     save::SavedGame,
     sim::{Event, Sim, Swap, Variant},
     sound::Muted,
-    ui::Places,
+    ui::{Intro, Places},
 };
 use bevy::{
     prelude::*,
@@ -60,6 +60,8 @@ enum Step {
     CheckOrientation(Orientation),
     /// Have time pass so many times as fast, for the game and for the waits here.
     Speed(f32),
+    /// Show the main menu as when the program starts.
+    Boot,
     /// Start a classic game, from this seed.
     NewGame(u64),
     /// Pick up a special gem, or put it down.
@@ -170,6 +172,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Render, count_broken.in_set(RenderSystems::Cleanup));
     app.insert_resource(broken)
         .insert_resource(Game::new(7, Variant::Classic))
+        // Only one part wants to see it.
+        .insert_resource(Intro::over())
         // Leaves the game that the player has saved alone.
         .insert_resource(SavedGame::default())
         // Sounds still play, but nobody has to hear them.
@@ -235,6 +239,10 @@ fn run(
         Step::CheckOrientation(expected) => {
             let what = format!("the interface is in {expected:?}");
             report(&what, *orientation == expected, demo, &mut exit);
+        }
+        Step::Boot => {
+            commands.insert_resource(Game::at_title(7));
+            commands.insert_resource(Intro::default());
         }
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed, Variant::Classic)),
         Step::NewBlitz(seed) => commands.insert_resource(Game::new(seed, Variant::Blitz)),

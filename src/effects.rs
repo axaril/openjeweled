@@ -5,7 +5,7 @@
 //! `blast` draws an explosion, and `warp` bends the picture around it. `ignite` draws the making of
 //! a flame gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `chain`
 //! and `flare` draw a hypercube going off. `dim` darkens the rest meanwhile. `tape` makes a replay
-//! look like an old video tape.
+//! look like an old video tape, and `portal` leads from one scene to another.
 
 mod art;
 mod blast;
@@ -16,6 +16,7 @@ mod dim;
 mod flare;
 mod ignite;
 mod motion;
+mod portal;
 mod stage;
 mod strike;
 mod tape;
@@ -23,8 +24,9 @@ mod warp;
 
 use crate::{
     Frame, board,
-    game::{Action, Game, SimEvent},
+    game::{Game, Perform, SimEvent},
     sim::{COMPLIMENT_TIERS, Event, Match},
+    ui::Cue,
 };
 use bevy::prelude::*;
 use motion::Fading;
@@ -55,6 +57,7 @@ pub fn plugin(app: &mut App) {
         chain::plugin,
         warp::plugin,
         tape::plugin,
+        portal::plugin,
     ))
     .add_systems(Startup, (art::load, dim::setup))
     .add_systems(
@@ -69,6 +72,7 @@ pub fn plugin(app: &mut App) {
             )
                 .chain(),
             tape::play,
+            portal::show,
             dim::dim,
         )
             .in_set(Frame::Draw),
@@ -78,8 +82,15 @@ pub fn plugin(app: &mut App) {
 fn spawn(
     mut stage: Stage,
     mut events: MessageReader<SimEvent>,
+    mut cues: MessageReader<Cue>,
     compliments: Query<Entity, With<Compliment>>,
 ) {
+    for cue in cues.read() {
+        match *cue {
+            Cue::Gather(at) => stage.gather(at),
+            Cue::Burst(at) => stage.burst(at),
+        }
+    }
     let events: Vec<&Event> = events.read().map(|SimEvent(event)| event).collect();
     for (i, event) in events.iter().enumerate() {
         match event {
@@ -127,13 +138,11 @@ fn follow(game: Res<Game>, mut effects: Query<(&Following, &mut Transform)>) {
 fn clear(
     mut commands: Commands,
     game: Res<Game>,
-    mut actions: MessageReader<Action>,
+    mut actions: MessageReader<Perform>,
     mut was_replaying: Local<bool>,
     effects: Query<Entity, With<Fading>>,
 ) {
-    let is_new = actions
-        .read()
-        .any(|action| matches!(action, Action::Play(_) | Action::NewGame | Action::MainMenu));
+    let is_new = actions.read().any(|Perform(action)| action.changes_scene());
     let is_replaying = game.is_replaying();
     if is_new || is_replaying != *was_replaying {
         for effect in &effects {

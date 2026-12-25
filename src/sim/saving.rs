@@ -55,13 +55,12 @@ impl Sim {
         })
     }
 
-    /// Go on with a saved game. Its gems are in place at once.
+    /// Go on with a saved game. Its gems drop in from above, like those of a new one.
     pub fn restore(saved: &SavedSim) -> Self {
         let mut sim = Self::new(0, Variant::Classic);
         for p in positions() {
             if let Some(gem) = sim.gem_mut(p) {
                 (gem.color, gem.special) = saved.gems[p.row][p.col];
-                gem.y = p.row as f32;
             }
         }
         sim.rng = saved.rng.clone();

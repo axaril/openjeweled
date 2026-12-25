@@ -161,7 +161,7 @@ mod store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::{Sim, Variant};
+    use crate::sim::{Event, Sim, Variant};
 
     fn new_sim(seed: u64) -> SavedSim {
         Sim::new(seed, Variant::Classic).save().unwrap()
@@ -186,10 +186,13 @@ mod tests {
                     let saved = sim.save().unwrap();
                     assert!(saved.score >= sim.score);
                     assert_eq!(parse(&write(&saved).unwrap()).as_ref(), Ok(&saved));
-                    // It is at rest from the start, and stays as it is.
+                    // Its gems drop in, and then stay as they are.
                     let mut restored = Sim::restore(&saved);
+                    assert!(!restored.is_settled());
+                    assert_eq!(restored.save().as_ref(), Some(&saved));
+                    let is_landing = |event: &Event| matches!(event, Event::Landed);
+                    assert!((0..200).all(|_| restored.step().iter().all(is_landing)));
                     assert!(restored.is_settled());
-                    assert!((0..200).all(|_| restored.step().is_empty()));
                     assert_eq!(restored.save().as_ref(), Some(&saved));
                 }
             }
