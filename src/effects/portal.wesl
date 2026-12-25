@@ -1,8 +1,8 @@
 // Bends the finished picture out of shape while one scene takes the place of another, in one of three
-// ways. As in a kaleidoscope, mirrors slide in and fold it into a turning star, which becomes coloured
-// glass, and they unfold the next one. Or a hole opens in the middle, and the picture whirls into it
-// and out again. Or it rushes past the player, between streaks of light, and the next one comes up from
-// afar. In the last two all is dark in between.
+// ways. A giant gem swells from the middle, with the old scene refracted in it. Once it fills the
+// picture its facets turn to the new scene one by one, while it passes the player and lets go. Or a
+// hole opens in the middle, and the picture whirls into it and out again. Or it rushes past the player,
+// between streaks of light, and the next one comes up from afar. In the last two all is dark in between.
 //
 // Space: 1 unit is half the height of the picture, with the origin in its middle and y down.
 
@@ -30,28 +30,32 @@ const STREAKS: f32 = 90.0;
 const STREAK_SPEED: f32 = 2.6;
 const STREAK_LIGHT: f32 = 1.3;
 
-/// The mirrors of the kaleidoscope. Each doubles the points of the star: 4 make 16 wedges. They come
-/// one after another: how much later each does, and how long it takes to get to the middle.
-const MIRRORS: i32 = 4;
-const MIRROR_DELAY: f32 = 0.13;
-const MIRROR_TIME: f32 = 0.55;
-/// How far the star turns until it is complete, in radians. Twice this must be a multiple of an eighth
-/// of a turn, as the star starts over from the other side when the scene changes.
-const STAR_TURN: f32 = 1.1780972;
-/// How far the picture turns behind the mirrors, and how much of it comes into view.
-const INNER_TURN: f32 = 2.2;
-const STAR_ZOOM: f32 = 0.35;
-/// How brightly the mirrors gleam where they meet the picture, and how wide that is.
-const GLEAM: f32 = 0.35;
-const GLEAM_WIDTH: f32 = 0.012;
-/// When the glass starts to take the place of the picture and when it has, how small its pieces are and
-/// how bright they are.
-const GLASS_FROM: f32 = 0.55;
-const GLASS_FULL: f32 = 0.95;
-const GLASS_DETAIL: f32 = 4.0;
-const GLASS_LIGHT: f32 = 0.75;
-const KALEIDOSCOPE_SMEAR: f32 = 0.05;
-
+/// How large the gem is when the scene changes, compared with the way from the middle to a corner. Its
+/// flat top is a little less than half as wide.
+const GEM_SIZE: f32 = 1.5;
+/// How far it turns while it swells, and again while it passes, in radians.
+const GEM_TURN: f32 = 0.3;
+/// How far its facets shift the picture, compared with its size, and how much more they do so for blue
+/// than for red.
+const GEM_BEND: f32 = 0.22;
+const GEM_FRINGE: f32 = 0.10;
+/// How deep the gem is, which sets how far light gets to the side before it meets the back, and how much
+/// the facets there add to the slope of those in front.
+const GEM_DEPTH: f32 = 0.55;
+const INNER_BEND: f32 = 0.42;
+/// How brightly the picture is mirrored inside the gem, and how much its inner facets differ in brightness.
+const INNER_MIRROR: f32 = 0.40;
+const INNER_SHADE: f32 = 0.45;
+/// The gem lets go of the new scene from an amount of 1 down to this.
+const GEM_CLEAR: f32 = 0.30;
+/// How the facets turn from the old scene to the new one, in parts of the time that the gem takes to
+/// pass: when the first does, how much later others do by chance and by how far out they are, how long
+/// each takes, and how much light it catches meanwhile.
+const FLIP_FROM: f32 = 0.03;
+const FLIP_CHANCE: f32 = 0.30;
+const FLIP_SPREAD: f32 = 0.14;
+const FLIP_TIME: f32 = 0.16;
+const FLIP_LIGHT: f32 = 0.012;
 /// How far the picture is smeared along its way, compared with the amount, and in how many steps.
 /// The steps go from red to blue.
 const SMEAR: f32 = 0.16;
@@ -74,13 +78,23 @@ struct Portal {
 }
 
 const RUSH: u32 = 1u;
-const KALEIDOSCOPE: u32 = 2u;
+const GEM: u32 = 2u;
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
+/// The last picture of the old scene. Only the gem looks at it, while it opens.
+@group(0) @binding(1) var old_picture: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> portal: Portal;
 
+/// One pixel of the picture, or of the old one.
+fn texel(at: vec2<i32>, old: bool) -> vec3<f32> {
+    if old {
+        return textureLoad(old_picture, at, 0).rgb;
+    }
+    return textureLoad(picture, at, 0).rgb;
+}
+
 /// The picture between pixels, and black beyond its edges.
-fn sample(p: vec2<f32>, size: vec2<f32>, soft: f32) -> vec3<f32> {
+fn sample(p: vec2<f32>, size: vec2<f32>, soft: f32, old: bool) -> vec3<f32> {
     let uv = p * size.y / size * 0.5 + 0.5;
     let inside = min(uv, 1.0 - uv);
     let edge = min(inside.x, inside.y);
@@ -94,12 +108,12 @@ fn sample(p: vec2<f32>, size: vec2<f32>, soft: f32) -> vec3<f32> {
     let low = clamp(corner, vec2<i32>(0), last);
     let high = clamp(corner + 1, vec2<i32>(0), last);
     let color = mix(
-        mix(textureLoad(picture, low, 0), textureLoad(picture, vec2<i32>(high.x, low.y), 0), part.x),
-        mix(textureLoad(picture, vec2<i32>(low.x, high.y), 0), textureLoad(picture, high, 0), part.x),
+        mix(texel(low, old), texel(vec2<i32>(high.x, low.y), old), part.x),
+        mix(texel(vec2<i32>(low.x, high.y), old), texel(high, old), part.x),
         part.y,
     );
     // The edge must not be seen to come in.
-    return color.rgb * smoothstep(0.0, max(soft, 0.0001), edge);
+    return color * smoothstep(0.0, max(soft, 0.0001), edge);
 }
 
 fn turned(p: vec2<f32>, angle: f32) -> vec2<f32> {
@@ -109,68 +123,135 @@ fn turned(p: vec2<f32>, angle: f32) -> vec2<f32> {
 }
 
 /// The same, but beyond its edges the picture is mirrored.
-fn sample_mirrored(p: vec2<f32>, size: vec2<f32>) -> vec3<f32> {
+fn sample_mirrored(p: vec2<f32>, size: vec2<f32>, old: bool) -> vec3<f32> {
     let uv = p * size.y / size * 0.5 + 0.5;
     let folded = clamp(1.0 - abs(uv - 2.0 * floor(uv * 0.5) - 1.0), vec2<f32>(0.0001), vec2<f32>(0.9999));
-    return sample((folded * 2.0 - 1.0) * size / size.y, size, 0.0);
+    return sample((folded * 2.0 - 1.0) * size / size.y, size, 0.0, old);
 }
 
-/// A place folded by the mirrors, and how much they gleam there.
-struct Folded {
-    p: vec2<f32>,
-    gleam: f32,
+/// What the gem is like at some place.
+struct Facet {
+    /// How steeply it slopes there, and which way.
+    slope: vec2<f32>,
+    /// How far it is to the outside, which is negative beyond it. In gem sizes.
+    inside: f32,
 }
 
-/// Each mirror comes in from beyond the picture, and shows what is on one side of it on the other as
-/// well. At 0 they are all out of sight. `reach` is from the middle to a corner.
-fn fold(start: vec2<f32>, amount: f32, reach: f32) -> Folded {
-    var out: Folded;
-    out.p = turned(start, portal.turn * portal.way * STAR_TURN * amount * amount);
-    out.gleam = 0.0;
-    // Each halves the wedge that the ones before have left.
-    var facing = array<vec2<f32>, MIRRORS>(
-        vec2<f32>(1.0, 0.0),
-        vec2<f32>(0.0, 1.0),
-        vec2<f32>(0.70710678, -0.70710678),
-        vec2<f32>(0.38268343, -0.92387953),
-    );
-    for (var i = 0; i < MIRRORS; i++) {
-        let start_at = f32(i) * MIRROR_DELAY;
-        let come = smoothstep(start_at, start_at + MIRROR_TIME, amount);
-        let beyond = dot(out.p, facing[i]) - (reach + 0.05) * (1.0 - come);
-        out.p -= 2.0 * max(beyond, 0.0) * facing[i];
-        let off = beyond / GLEAM_WIDTH;
-        out.gleam += exp(-off * off) * smoothstep(0.0, 0.2, come);
+/// The gem from above, as large as 1: a flat top with eight sides and three rings of facets. Each lies
+/// in a plane, and the lowest plane is the one that is seen.
+fn facet_at(g: vec2<f32>) -> Facet {
+    var lowest = vec3<f32>(0.0, 0.0, 0.42);
+    var height = lowest.z;
+    for (var i = 0; i < 24; i++) {
+        let plane = crown(i);
+        let at = plane.z - dot(plane.xy, g);
+        if at < height {
+            height = at;
+            lowest = plane;
+        }
     }
-    return out;
+    return Facet(lowest.xy, height);
 }
 
-/// The place in the picture that is seen where the mirrors have folded to `p`.
-fn behind_mirrors(p: vec2<f32>, amount: f32) -> vec2<f32> {
-    let power = amount * amount;
-    return turned(p, portal.way * INNER_TURN * power) * (1.0 - STAR_ZOOM * power);
+/// The planes around the flat top: how steeply each slopes, which way, and its height in the middle.
+fn crown(i: i32) -> vec3<f32> {
+    let ring = i / 8;
+    // The rings are half a facet apart.
+    let angle = TAU / 8.0 * (f32(i % 8) + select(0.5, 0.0, ring == 0));
+    let shape = select(select(vec2<f32>(1.02, 1.0), vec2<f32>(0.45, 0.62), ring == 1), vec2<f32>(0.75, 0.75), ring == 0);
+    return vec3<f32>(shape.x * vec2<f32>(cos(angle), sin(angle)), shape.y);
 }
 
-/// Three-cornered pieces of glass in the colours of the gems, that tumble as `clock` runs.
-fn glass(p: vec2<f32>, clock: f32) -> vec3<f32> {
-    let q = turned(p, 1.3 * clock) * GLASS_DETAIL + vec2<f32>(0.9, 0.6) * clock + 20.0;
-    // A grid of squares, slanted, with each cut in two.
-    let slanted = vec2<f32>(q.x - 0.57735 * q.y, 1.1547 * q.y);
-    let cell = vec2<i32>(floor(slanted));
-    let part = fract(slanted);
-    let upper = part.x + part.y > 1.0;
-    let corner = select(part, 1.0 - part, upper);
-    let piece = vec2<i32>(2 * cell.x + select(0, 1, upper), cell.y);
-    let hue = hash(piece);
-    let own = hash(piece + 57);
-    let color = 0.5 + 0.5 * cos(TAU * (hue + vec3<f32>(0.0, 0.33, 0.67)));
-    // Each is cut to a point in its middle, so its three facets differ in brightness.
-    let third = 1.0 - corner.x - corner.y;
-    let edge = min(min(corner.x, corner.y), third);
-    let facet = select(select(0.45, 0.7, corner.y == edge), 1.0, corner.x == edge);
-    let glint = 0.6 + 0.4 * sin(TAU * own + 5.0 * clock);
-    let rim = 1.0 - smoothstep(0.0, 0.035, edge);
-    return color * color * facet * glint * GLASS_LIGHT + 0.25 * rim * portal.light.rgb;
+/// Which way the facet at the back slopes that light meets at `q`. Eight large ones meet in a point, with
+/// sixteen narrow and steeper ones around them.
+fn back_at(q: vec2<f32>) -> vec2<f32> {
+    // `atan2` has no answer in the very middle.
+    let angle = atan2(q.y, q.x + select(0.0, 0.00001, abs(q.x) < 0.00001));
+    let large = TAU / 8.0 * (floor(angle / TAU * 8.0) + 0.5);
+    let narrow = TAU / 16.0 * (floor(angle / TAU * 16.0) + 0.5);
+    let a = vec2<f32>(cos(large), sin(large));
+    let b = 1.3 * vec2<f32>(cos(narrow), sin(narrow));
+    return select(a, b, dot(b, q) - 0.12 > dot(a, q));
+}
+
+/// How large the gem is. It swells quickly, slows down as it fills the picture, and then rushes past.
+/// `reach` is from the middle to a corner.
+fn gem_size(amount: f32, reach: f32) -> f32 {
+    if portal.way > 0.0 {
+        return reach * GEM_SIZE * amount * (1.6 - 0.6 * amount);
+    }
+    let gone = 1.0 - amount;
+    return reach * GEM_SIZE * exp(0.7 * gone + 1.2 * gone * gone);
+}
+
+/// The picture shifted by a facet, with its colours spread out.
+fn refracted(p: vec2<f32>, shift: vec2<f32>, size: vec2<f32>, jitter: f32, old: bool) -> vec3<f32> {
+    var color = vec3<f32>(0.0);
+    var total = vec3<f32>(0.0);
+    for (var i = 0; i < STEPS; i++) {
+        let hue = 2.0 * (f32(i) + 0.5) / f32(STEPS) - 1.0;
+        let weight = vec3<f32>(max(-hue, 0.0), 1.0 - abs(hue), max(hue, 0.0)) + 0.12;
+        let step = hue + 2.0 * jitter / f32(STEPS);
+        color += weight * sample_mirrored(p + shift * (1.0 + GEM_FRINGE * step), size, old);
+        total += weight;
+    }
+    return color / total;
+}
+
+/// The picture with the gem in front of it.
+fn through_gem(p: vec2<f32>, size: vec2<f32>, original: vec3<f32>, jitter: f32) -> vec3<f32> {
+    let amount = portal.amount;
+    let gem = max(gem_size(amount, length(size) / size.y), 0.0001);
+    let angle = portal.turn * GEM_TURN * portal.way * (amount - 1.0);
+    let g = turned(p, angle) / gem;
+    let pixel = 2.0 / size.y;
+    let facet = facet_at(g);
+    let cover = smoothstep(-pixel, pixel, facet.inside * gem);
+    if cover <= 0.0 {
+        return original;
+    }
+    // Light is bent by the front, meets the back, and is thrown across to another facet there. So each
+    // facet in front shows a pattern of its own.
+    let first_at = g * 0.9 - GEM_DEPTH * facet.slope;
+    let first = back_at(first_at);
+    let second = back_at(first_at - GEM_DEPTH * first);
+    let inner = first + 0.6 * second;
+    let slope = turned(facet.slope + INNER_BEND * inner, -angle);
+
+    // It bends the old picture from the start, but lets go of the new one.
+    let hold = select(smoothstep(GEM_CLEAR, 1.0, amount), 1.0, portal.way > 0.0);
+    let shift = -GEM_BEND * hold * min(gem, 1.6) * slope;
+
+    // How far this facet has turned to the new scene. All that light meets on its way tells it apart.
+    let opens = portal.way < 0.0;
+    var flip = 0.0;
+    if opens {
+        let chance = hash(vec2<i32>(round(100.0 * (facet.slope + 3.0 * first + 7.0 * second))));
+        let out = min(length(p) * size.y / length(size), 1.0);
+        let start = FLIP_FROM + FLIP_CHANCE * chance + FLIP_SPREAD * out;
+        flip = smoothstep(start, start + FLIP_TIME, 1.0 - amount);
+    }
+    var color = vec3<f32>(0.0);
+    if flip < 1.0 {
+        color += (1.0 - flip) * refracted(p, shift, size, jitter, opens);
+    }
+    if flip > 0.0 {
+        color += flip * refracted(p, shift, size, jitter, false);
+    }
+
+    // The light comes from the upper left.
+    let to_light = vec2<f32>(-0.45, -0.65);
+    let glow = dot(turned(second - 0.5 * first, -angle), to_light);
+    let lit = max(1.0 + dot(slope, to_light) + INNER_SHADE * glow, 0.15);
+    color *= mix(1.0, lit, 0.5 * hold);
+    // Some of the inner facets mirror another part of the old picture. The new one is to clear up.
+    if flip < 1.0 {
+        let across = 0.45 * min(gem, 1.6) * turned(first - second, -angle);
+        let mirrored = sample_mirrored(across - 0.7 * p, size, opens);
+        color += INNER_MIRROR * (1.0 - flip) * smoothstep(0.1, 0.9, glow) * mirrored;
+    }
+    color += portal.light.rgb * FLIP_LIGHT * 4.0 * flip * (1.0 - flip) * lit;
+    return mix(original, color, cover);
 }
 
 /// How far the hole has pulled what is seen at this distance from its middle.
@@ -235,8 +316,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Each step is a little farther along the way than the one before. Where in its step a pixel
     // looks is random, which hides that there are only a few.
     let jitter = hash(vec2<i32>(in.position.xy)) - 0.5;
-    let is_kaleidoscope = portal.kind == KALEIDOSCOPE;
-    let reach = length(size) / size.y;
+    if portal.kind == GEM {
+        let color = through_gem(p, size, original.rgb, jitter);
+        return vec4<f32>(min(color, vec3<f32>(1.0)), original.a);
+    }
     let soft = 0.16 * smoothstep(0.0, 0.25, power);
     var color = vec3<f32>(0.0);
     var total = vec3<f32>(0.0);
@@ -244,22 +327,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let hue = 2.0 * (f32(i) + 0.5) / f32(STEPS) - 1.0;
         let weight = vec3<f32>(max(-hue, 0.0), 1.0 - abs(hue), max(hue, 0.0)) + 0.12;
         let step = hue + 2.0 * jitter / f32(STEPS);
-        if is_kaleidoscope {
-            let along = amount * (1.0 + KALEIDOSCOPE_SMEAR * step);
-            color += weight * sample_mirrored(behind_mirrors(fold(p, along, reach).p, along), size);
-        } else {
-            color += weight * sample(source(p, power * (1.0 + SMEAR * step)), size, soft);
-        }
+        color += weight * sample(source(p, power * (1.0 + SMEAR * step)), size, soft, false);
         total += weight;
     }
     color /= total;
-    if is_kaleidoscope {
-        let folded = fold(p, amount, reach);
-        let shade = 1.0 - 0.3 * power * length(p) / reach;
-        color = mix(color, glass(folded.p, clock), smoothstep(GLASS_FROM, GLASS_FULL, amount)) * shade;
-        color += portal.light.rgb * GLEAM * folded.gleam;
-        return vec4<f32>(min(color, vec3<f32>(1.0)), original.a);
-    }
     color *= 1.0 - smoothstep(DUSK, NIGHT, amount);
 
     var light = 0.0;

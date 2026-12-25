@@ -16,13 +16,13 @@ const CLEAR: f32 = 0.3;
 #[derive(Message, Clone, Copy)]
 pub struct Perform(pub Action);
 
-/// What a transition looks like. For now all are a kaleidoscope, see [`Action::transition`].
+/// What a transition looks like. For now all are a gem, see [`Action::transition`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[allow(dead_code)]
 pub enum Style {
-    /// Mirrors fold the picture into a turning star of coloured glass, and unfold the next.
+    /// A giant gem swells and refracts the picture, and its facets turn to the next one as it passes.
     #[default]
-    Kaleidoscope,
+    Gem,
     /// A whirl that sucks the picture in.
     Whirl,
     /// A rush forwards.
@@ -73,7 +73,7 @@ impl Transition {
 impl Action {
     /// How the picture goes from one scene to the next, if this leads to another.
     fn transition(self) -> Option<Style> {
-        self.changes_scene().then_some(Style::Kaleidoscope)
+        self.changes_scene().then_some(Style::Gem)
     }
 
     /// Whether this leads to another scene.
