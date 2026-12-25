@@ -1,5 +1,6 @@
 // The making of a lightning gem: bolts strike it from all around, and it is charged with a flash. A
-// jagged ring bursts off it, and bolts shoot out and tear away from it. What stays is the lightning
+// jagged ring bursts off it, bolts shoot out and tear away from it, and rays of light stream from it, as
+// from a new flame gem. What stays is the lightning
 // around the gem, of lightning.wesl, which this looks like.
 //
 // Space: 1 unit is a cell, with the middle of the gem at 0. Nothing may reach the edge of the
@@ -8,7 +9,7 @@
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
 import openjeweled::bolt::{CORE, line_light, live_ring, radial_bolt, slow_ring, tinted};
 import openjeweled::common::{hash, to_output};
-import openjeweled::effects::burst::{TAU, Varyings, burst_vertex};
+import openjeweled::effects::burst::{TAU, Varyings, burst_vertex, corona};
 
 /// The colour of the glow, linear.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tint: vec4<f32>;
@@ -116,5 +117,10 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     var color = tinted(light.x, 0.8 * light.y, tint.rgb);
     color += vec4<f32>(tint.rgb * 0.75 * shine * exp(-2.6 * r * r), 0.0);
     color += vec4<f32>(CORE * 1.2 * exp(-8.0 * r * r) * flash, 0.0);
+    if after > 0.0 {
+        let shift = vec2<f32>(in.seed, in.seed * 0.7);
+        let inner = mix(tint.rgb, vec3<f32>(1.0), 0.45);
+        color += corona(r, p / max(r, 0.001), after, shift, tint.rgb, inner);
+    }
     return to_output(color * (1.0 - smoothstep(1.45, LIMIT, r)));
 }

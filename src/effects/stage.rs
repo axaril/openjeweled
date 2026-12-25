@@ -43,7 +43,10 @@ const ZAP_LIFE: f32 = 0.6;
 /// Size of the warp for lightning gem destroys.
 const ZAP_SIZE: f32 = 1.0;
 
-/// The same where a hypercube is made.
+/// How long the light of a hypercube that is made is shown, in seconds.
+const UNFOLD_LIFE: f32 = 0.8;
+
+/// How long the picture is bent there, in seconds, and the size of that warp.
 const FOLD_LIFE: f32 = 0.7;
 const FOLD_SIZE: f32 = 0.8;
 
@@ -93,9 +96,7 @@ impl Stage<'_, '_> {
             match earned.kind {
                 SpecialKind::Flame => self.ignite(earned.at),
                 SpecialKind::Lightning => self.charge(earned.at, m.color),
-                SpecialKind::Hypercube => {
-                    self.warp(center(&earned.at), FOLD_LIFE, FOLD_SIZE);
-                }
+                SpecialKind::Hypercube => self.unfold(earned.at),
             }
         }
         let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
@@ -233,6 +234,15 @@ impl Stage<'_, '_> {
     fn charge(&mut self, p: Pos, color: usize) {
         let place = at(pos_center(p), z::SHARDS + 1.0);
         let effect = self.play(|art| &art.charges[color], place, CHARGE_LIFE);
+        self.follow_gem(effect, p);
+    }
+
+    /// A hypercube is made.
+    fn unfold(&mut self, p: Pos) {
+        let center = pos_center(p);
+        self.warp(center, FOLD_LIFE, FOLD_SIZE);
+        let place = at(center, z::SHARDS + 1.0);
+        let effect = self.play(|art| &art.unfold, place, UNFOLD_LIFE);
         self.follow_gem(effect, p);
     }
 

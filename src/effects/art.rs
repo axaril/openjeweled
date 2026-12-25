@@ -7,6 +7,7 @@ use super::{
     flare::{self, FlareMaterial},
     ignite::{self, IgniteMaterial},
     strike::{self, StrikeMaterial},
+    unfold::{self, UnfoldMaterial},
 };
 use crate::{
     gem::{self, GEM_COLORS, GemMaterial, Shard},
@@ -33,6 +34,7 @@ pub(super) struct EffectArt {
     pub(super) ignite: Drawn<IgniteMaterial>,
     /// By colour.
     pub(super) charges: [Drawn<ChargeMaterial>; COLORS],
+    pub(super) unfold: Drawn<UnfoldMaterial>,
     pub(super) flare: Drawn<FlareMaterial>,
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
     pub(super) strikes: [[Drawn<StrikeMaterial>; SIZE]; COLORS],
@@ -47,6 +49,7 @@ pub(super) fn load(
     mut blasts: ResMut<Assets<BlastMaterial>>,
     mut ignitions: ResMut<Assets<IgniteMaterial>>,
     mut charges: ResMut<Assets<ChargeMaterial>>,
+    mut unfoldings: ResMut<Assets<UnfoldMaterial>>,
     mut flares: ResMut<Assets<FlareMaterial>>,
     mut strikes: ResMut<Assets<StrikeMaterial>>,
     mut chains: ResMut<Assets<ChainMaterial>>,
@@ -59,6 +62,10 @@ pub(super) fn load(
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
         charges: GEM_COLORS.map(|color| (charge.clone(), charges.add(ChargeMaterial::new(color)))),
+        unfold: (
+            meshes.add(unfold::quad()),
+            unfoldings.add(UnfoldMaterial {}),
+        ),
         flare: (meshes.add(flare::quad()), flares.add(FlareMaterial {})),
         strikes: GEM_COLORS.map(|color| {
             std::array::from_fn(|reach| {

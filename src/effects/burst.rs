@@ -1,5 +1,5 @@
-//! What the effects that a shader plays once have in common: `blast`, `ignite`, `charge`
-//! and `strike`.
+//! What the effects that a shader plays once have in common: `blast`, `ignite`, `charge`,
+//! `unfold` and `strike`.
 //! `burst.wesl` is the shader side.
 
 use crate::layout::CELL;

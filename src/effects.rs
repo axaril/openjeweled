@@ -3,7 +3,7 @@
 //! takes them away.
 //!
 //! `blast` draws an explosion, and `warp` bends the picture around it. `ignite` draws the making of
-//! a flame gem, `charge` that of a lightning gem, and `strike` a lightning gem going off. `chain`
+//! a flame gem, `charge` that of a lightning gem, `unfold` that of a hypercube, and `strike` a lightning gem going off. `chain`
 //! and `flare` draw a hypercube going off. `dim` darkens the rest meanwhile. `tape` makes a replay
 //! look like an old video tape, and `portal` leads from one scene to another.
 
@@ -20,6 +20,7 @@ mod portal;
 mod stage;
 mod strike;
 mod tape;
+mod unfold;
 mod warp;
 
 use crate::{
@@ -52,6 +53,7 @@ pub fn plugin(app: &mut App) {
         blast::plugin,
         ignite::plugin,
         charge::plugin,
+        unfold::plugin,
         flare::plugin,
         strike::plugin,
         chain::plugin,
