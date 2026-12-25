@@ -8,6 +8,8 @@
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
 //!
+//! Where nothing is checked or saved for a while, time passes [`HURRY`] times as fast.
+//!
 //! `script` has the steps, and this carries them out.
 
 mod script;
@@ -38,6 +40,12 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+
+/// How fast time passes during long waits, and while playing on until something happens.
+const HURRY: f32 = 4.0;
+/// The end of a wait is at normal speed, in seconds. Longer than a dialog takes to open, as those do not
+/// hurry, and enough for the effects to look in the screenshots as they do in the game.
+const UNHURRIED: f32 = 0.75;
 
 /// Where a part of the interface is.
 type Spot = fn(&Places) -> Vec2;
@@ -97,6 +105,8 @@ struct Demo {
     rest: Option<Vec2>,
     /// Seconds until the next step.
     wait: f32,
+    /// As the last [`Step::Speed`] said.
+    speed: f32,
 }
 
 /// How many pipelines do not work, as when their shader cannot be found or compiled. Bevy only
@@ -137,6 +147,19 @@ impl Demo {
             (to, true),
             (to, false),
         ]);
+    }
+
+    /// How fast time should pass now, compared with the game itself.
+    fn pace(&self) -> f32 {
+        let is_playing_on = matches!(
+            self.steps.front(),
+            Some(Step::PlayUntil(_) | Step::PlayFor(_))
+        );
+        if self.speed == 1.0 && (is_playing_on || self.wait > UNHURRIED) {
+            HURRY
+        } else {
+            self.speed
+        }
     }
 
     /// Make some swap, if there is one, and come back to `step` after a moment.
@@ -185,6 +208,7 @@ pub fn plugin(app: &mut App) {
             was_pressed: false,
             rest: None,
             wait: 0.0,
+            speed: 1.0,
         })
         .add_systems(Update, run.in_set(Frame::Read).after(read_pointer));
 }
@@ -206,6 +230,7 @@ fn run(
     time: Res<Time>,
     mut clock: ResMut<Time<Virtual>>,
     broken: Res<BrokenPipelines>,
+    intro: Res<Intro>,
     orientation: Res<Orientation>,
     mut window: Single<&mut Window>,
     mut exit: MessageWriter<AppExit>,
@@ -216,10 +241,18 @@ fn run(
         position: demo.rest,
         ..default()
     });
+    if next.is_none() {
+        demo.wait -= time.delta_secs();
+    }
+    // The intro runs in real time.
+    let pace = if intro.is_over() { demo.pace() } else { 1.0 };
+    let speed = game.speed() * pace;
+    if clock.relative_speed() != speed {
+        clock.set_relative_speed(speed);
+    }
     if next.is_some() {
         return;
     }
-    demo.wait -= time.delta_secs();
     if demo.wait > 0.0 {
         return;
     }
@@ -230,7 +263,7 @@ fn run(
     };
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
-        Step::Speed(speed) => clock.set_relative_speed(speed),
+        Step::Speed(speed) => demo.speed = speed,
         Step::Click(p) => demo.click(p),
         Step::Press(spot) => demo.click(spot(&places)),
         Step::PointAt(spot) => demo.rest = Some(spot(&places)),

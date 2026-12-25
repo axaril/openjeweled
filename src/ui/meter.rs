@@ -1,10 +1,10 @@
-//! The ignition meter of blitz: a tube above the board that fills with orange liquid, drawn by
-//! `meter.wesl`. During blazing speed it burns, and shows how much of that is left.
+//! The ignition meter of blitz: a bar of cut amber that grows above the board, drawn by `meter.wesl`.
+//! During blazing speed it burns as a flame gem does, and shows how much of that is left.
 
 use crate::{
     Frame,
     game::Game,
-    layout::{BOARD, BOARD_SIZE, PANEL_GAP, at, visible_if, z},
+    layout::{BOARD, BOARD_SIZE, CELL, PANEL_GAP, at, visible_if, z},
     material::premultiplied_material,
 };
 use bevy::{
@@ -14,10 +14,10 @@ use bevy::{
     sprite_render::Material2dPlugin,
 };
 
-/// Half the size of the tube. It fits between the board and the panel that is above it in portrait.
+/// Half the size of the bar. It fits between the board and the panel that is above it in portrait.
 const HALF_SIZE: Vec2 = Vec2::new(BOARD_SIZE / 2.0, 10.0);
-/// Room around the tube, all of which the flames need above it.
-const MARGIN: f32 = 110.0;
+/// Room around the bar for its fire. Must be at least `GLOW_REACH` in `meter.wesl`.
+const MARGIN: f32 = CELL / 2.0;
 /// How quickly what is shown follows the game, as a part of the way per second.
 const HASTE: f32 = 9.0;
 

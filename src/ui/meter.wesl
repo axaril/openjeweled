@@ -1,31 +1,52 @@
-// The ignition meter: a glass tube with orange liquid that sloshes about, and that burns during blazing
-// speed.
+// The ignition meter: a bar of cut amber that grows in a dark setting. When it ignites, for blazing speed,
+// it burns with the fire of a flame gem.
 //
-// Space: design pixels with y up, from the middle of the tube.
+// Space: 1 unit is half a cell, as for the gems, with y up, from the middle of the bar.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
-import openjeweled::common::{cover, noise, over, to_output};
+import openjeweled::common::{cover, flicker, hash, over, to_output};
+import openjeweled::fire::{embers, fire, turbulence};
 
-/// In sRGB, as are the others.
-const GLASS: vec3<f32> = vec3<f32>(0.03, 0.02, 0.02);
+/// Half a cell in design pixels.
+const UNIT: f32 = 64.0;
+
+/// In sRGB, as are the others. The setting:
+const SETTING: vec3<f32> = vec3<f32>(0.03, 0.02, 0.02);
 const RIM: vec3<f32> = vec3<f32>(0.45, 0.40, 0.38);
-const DEEP: vec3<f32> = vec3<f32>(0.80, 0.22, 0.0);
-const BRIGHT: vec3<f32> = vec3<f32>(1.0, 0.60, 0.08);
-const HOT: vec3<f32> = vec3<f32>(1.0, 0.93, 0.62);
+/// The amber, from its darkest facets to its lightest.
+const DARK: vec3<f32> = vec3<f32>(0.66, 0.17, 0.0);
+const AMBER: vec3<f32> = vec3<f32>(1.0, 0.48, 0.04);
+const LIGHT: vec3<f32> = vec3<f32>(1.0, 0.86, 0.42);
 
-const BORDER: f32 = 2.0;
-/// Between the glass and the liquid.
-const GAP: f32 = 2.0;
-/// How high the flames get.
-const FLAMES: f32 = 95.0;
+/// Of the setting, and the room between it and the amber.
+const BORDER: f32 = 0.025;
+const GAP: f32 = 0.03;
+/// How long the facets are.
+const FACET: f32 = 0.28;
+
+/// How far the longest flames reach, at the bottom, at the ends and at the top.
+const REACH_DOWN: f32 = 0.10;
+const REACH: f32 = 0.16;
+const REACH_UP: f32 = 0.50;
+/// How ragged the flames are and how fast they rise, as in flame.wesl.
+const SPEED: f32 = 0.65;
+const RAGGED: f32 = 1.4;
+/// How much the fire hides, how bright its glow is, and its embers.
+const FLAMES: f32 = 0.75;
+const GLOW: f32 = 0.22;
+const EMBER: f32 = 0.6;
+/// How far wisps reach over the amber. Little, as the bar is narrow.
+const OVERLAP: f32 = 0.09;
+/// How far the glow and the embers reach. More than the flames, so there is nothing to draw beyond it.
+const GLOW_REACH: f32 = 0.70;
 
 /// As `Look` in meter.rs.
 struct Look {
     /// The middle in the world.
     middle: vec2<f32>,
-    /// Half the size of the tube.
+    /// Half the size of the bar, in design pixels.
     half_size: vec2<f32>,
-    /// How much of the tube is full, from 0 to 1.
+    /// How much of the bar is full, from 0 to 1.
     level: f32,
     /// How much it burns, from 0 to 1.
     heat: f32,
@@ -34,66 +55,101 @@ struct Look {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
-/// The distance to a tube with round ends.
-fn tube(p: vec2<f32>, half: vec2<f32>) -> f32 {
-    let q = vec2<f32>(max(abs(p.x) - (half.x - half.y), 0.0), p.y);
-    return length(q) - half.y;
+/// The way from the edge of the bar to `p`, and in z how far that is, negative inside.
+fn from_bar(p: vec2<f32>, half: vec2<f32>) -> vec3<f32> {
+    let q = abs(p) - half;
+    let away = max(q, vec2<f32>(0.0)) * sign(p);
+    return vec3<f32>(away, length(away) + min(max(q.x, q.y), 0.0));
 }
 
-/// How bright the fire above the liquid is. `end` is where the liquid ends.
-fn fire(p: vec2<f32>, end: f32) -> f32 {
-    let height = (p.y + 0.3 * look.half_size.y) / FLAMES;
-    if height < 0.0 || height > 1.0 {
-        return 0.0;
-    }
-    let time = globals.time;
-    let sway = 14.0 * height * (noise(vec2<f32>(p.x / 60.0, time * 1.7)) - 0.5);
-    let x = p.x + sway;
-    let tongues = 0.65 * noise(vec2<f32>(x / 26.0, p.y / 42.0 - time * 3.4))
-        + 0.35 * noise(vec2<f32>(x / 11.0 + 40.0, p.y / 20.0 - time * 5.6));
-    // It goes out towards both ends.
-    let sides = smoothstep(0.0, 24.0, x + look.half_size.x) * smoothstep(0.0, 24.0, end - x);
-    return clamp((tongues * 1.5 - 0.25 - 1.15 * height) * 2.2, 0.0, 1.0) * sides;
+/// How light a facet is, from 0 to 1. Now and then one lights up, as those of a flame gem do.
+fn facet(which: vec2<i32>, base: f32) -> f32 {
+    let chance = hash(which);
+    let flash = pow(max(sin((1.1 + 1.3 * chance) * globals.time + 40.0 * chance), 0.0), 14.0);
+    return base + 0.22 * (chance - 0.5) + (0.35 + 0.25 * look.heat) * flash;
+}
+
+/// The amber at `p`, cut like a gem: a bevel along the top and the bottom, and triangles between them.
+fn amber(p: vec2<f32>, high: f32, pixel: f32) -> vec3<f32> {
+    let u = p.x / FACET;
+    let column = i32(floor(u));
+    let across = fract(u);
+    let bevel = 0.45 * high;
+    // The triangles point up and down in turn.
+    let v = clamp(0.5 + 0.5 * p.y / bevel, 0.0, 1.0);
+    let ridge = 1.0 - abs(2.0 * across - 1.0);
+    let half_column = column + select(0, 1, across > 0.5);
+    let up = facet(vec2<i32>(column, 1), 0.42);
+    let down = facet(vec2<i32>(half_column, 2), 0.62);
+    var light = mix(down, up, cover((v - ridge) * bevel, pixel));
+    light = mix(light, facet(vec2<i32>(half_column, 3), 0.88), cover(bevel - p.y, pixel));
+    light = mix(light, facet(vec2<i32>(half_column, 4), 0.16), cover(p.y + bevel, pixel));
+    light = clamp(light, 0.0, 1.0);
+    return mix(mix(DARK, AMBER, smoothstep(0.0, 0.55, light)), LIGHT, smoothstep(0.55, 1.1, light));
 }
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let p = in.world_position.xy - look.middle;
-    let pixel = max(fwidth(p.x), 0.001);
+    let p = (in.world_position.xy - look.middle) / UNIT;
+    let pixel = max(fwidth(p.x), 0.0001);
     let time = globals.time;
-    let half = look.half_size;
+    let half = look.half_size / UNIT;
 
-    // The front of the liquid leans and wobbles.
-    let slosh = 2.5 * sin(p.y * 0.35 + time * 5.0) + 1.5 * sin(p.y * 0.6 - time * 7.3);
-    let inner = half - GAP - BORDER;
-    let end = -inner.x + 2.0 * inner.x * look.level;
-    // Nothing wobbles when it is empty or full.
-    let front = end + slosh * smoothstep(0.0, 0.02, look.level) * smoothstep(1.0, 0.98, look.level);
-
-    let glass = tube(p, half);
-    var color = vec4<f32>(0.0);
-    color = over(color, RIM, cover(glass, pixel));
-    let inside = cover(glass + BORDER, pixel);
-    color = over(color, GLASS, inside);
-
-    let liquid = max(tube(p, inner), p.x - front);
-    // Lighter at the top, with slow swirls and small bubbles that drift along.
-    let swirl = noise(vec2<f32>(p.x / 38.0 - time * 0.8, p.y / 9.0 + time * 0.3));
-    let bubbles = smoothstep(0.80, 0.92, noise(vec2<f32>(p.x / 6.0 - time * 3.0, p.y / 5.0 + 90.0)));
-    let light = clamp(0.35 + 0.35 * p.y / inner.y + 0.6 * (swirl - 0.4) + 0.4 * bubbles, 0.0, 1.0);
-    var orange = mix(DEEP, BRIGHT, light);
-    orange = mix(orange, HOT, look.heat * (0.35 + 0.5 * swirl));
-    // The front glows.
-    orange = mix(orange, HOT, 0.6 * smoothstep(-14.0, 0.0, p.x - front));
-    color = over(color, orange, cover(liquid, pixel) * smoothstep(0.0, 0.01, look.level));
-    // Light on the glass.
-    let shine = smoothstep(2.0, 0.0, abs(p.y - 0.45 * half.y)) * inside;
-    color = over(color, vec3<f32>(1.0), 0.16 * shine);
-
-    let burning = fire(p, end) * look.heat;
-    if burning > 0.0 {
-        let flame = mix(mix(DEEP, BRIGHT, smoothstep(0.1, 0.5, burning)), HOT, smoothstep(0.55, 1.0, burning));
-        color = over(color, flame, smoothstep(0.0, 0.45, burning) * 0.92);
+    let setting = from_bar(p, half).z;
+    // The amber fills the setting from the left.
+    let room = half - BORDER - GAP;
+    let grown = vec2<f32>(room.x * look.level, room.y);
+    let middle = grown.x - room.x;
+    let away = from_bar(p - vec2<f32>(middle, 0.0), grown);
+    let distance = away.z;
+    // Before anything slow.
+    if setting > pixel && distance >= GLOW_REACH {
+        discard;
     }
-    return to_output(color);
+    let there = smoothstep(0.0, 0.01, look.level);
+
+    var color = vec4<f32>(0.0);
+    color = over(color, RIM, cover(setting, pixel));
+    color = over(color, SETTING, cover(setting + BORDER, pixel));
+    let covered = cover(distance, pixel) * there;
+    if covered > 0.0 {
+        // While it burns, the end that moves is the hottest.
+        let end = look.heat * smoothstep(0.7, 0.0, middle + grown.x - p.x);
+        color = over(color, mix(amber(p, room.y, pixel), LIGHT, 0.4 * end), covered);
+    }
+
+    let burning = smoothstep(0.0, 0.4, look.heat) * there;
+    if burning <= 0.0 {
+        return to_output(color);
+    }
+
+    // The fire, as in flame.wesl. It grows as it catches.
+    let strength = mix(0.3, 1.0, look.heat);
+    let up = away.y / max(distance, 0.001);
+    let reach = strength * mix(REACH, select(REACH_DOWN, REACH_UP, up > 0.0), up * up);
+    let left = 1.0 - select(-distance / OVERLAP, distance / reach, distance > 0.0);
+    var flames = vec4<f32>(0.0);
+    if left > 0.0 {
+        let rough = turbulence(p + 50.0, SPEED * time);
+        let over_bar = 1.0 - smoothstep(-0.05, 0.03, distance);
+        let heat = 0.85 * left + (rough - 0.55) * RAGGED * mix(1.0, 1.6, over_bar) - 0.38 * over_bar;
+        let body = smoothstep(0.0, 0.7, heat) * smoothstep(0.0, 0.5, left);
+        flames = vec4<f32>(fire(heat), 1.0) * body * burning * FLAMES;
+    }
+    // It flares up when it ignites.
+    let flare = 4.0 * look.heat * (1.0 - look.heat);
+    let outside = max(distance, 0.0);
+    let glow = (GLOW * flicker(time, 0.0) + 0.35 * flare) * exp(-outside * 5.0 / (0.4 + 0.6 * strength))
+        * (1.0 - smoothstep(0.05, GLOW_REACH, outside)) * smoothstep(-OVERLAP, 0.0, distance) * burning;
+    // They rise from the bar, and stay off the gems below it.
+    let ember = EMBER * embers(p, time, 3.0) * burning * (1.0 - smoothstep(0.4, 0.95, outside / GLOW_REACH))
+        * smoothstep(-half.y - 0.12, -half.y, p.y);
+
+    // Premultiplied: the glow and the embers add light, and the flames cover what is behind them.
+    let light = vec3<f32>(1.0, 0.28, 0.03) * glow * (1.0 - flames.a) + vec3<f32>(1.0, 0.62, 0.16) * ember;
+    let cover_up = 0.85 * flames.a;
+    return to_output(vec4<f32>(
+        color.rgb * (1.0 - cover_up) + flames.rgb + light,
+        color.a * (1.0 - cover_up) + cover_up,
+    ));
 }

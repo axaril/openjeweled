@@ -1,5 +1,5 @@
 //! What the materials and their shaders have in common. `common.wesl` is the shader side,
-//! and `bolt.wesl` draws lightning for several of them.
+//! `bolt.wesl` draws lightning for several of them, and `fire.wesl` has the fire of some.
 
 use bevy::{
     prelude::*,
@@ -10,6 +10,7 @@ use bevy::{
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "common.wesl");
     load_shader_library!(app, "bolt.wesl");
+    load_shader_library!(app, "fire.wesl");
     #[cfg(windows)]
     app.add_systems(PreUpdate, fix_sprites_on_directx);
 }

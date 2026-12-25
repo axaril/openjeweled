@@ -8,7 +8,7 @@ use crate::{
     Frame,
     game::Game,
     gem::{self, GemMaterial, Lights, aura, flame::FlameMaterial, lightning::LightningMaterial},
-    layout::{BOARD, CELL, at, pos_center, visible_if, z},
+    layout::{BOARD, BOARD_SIZE, CELL, at, pos_center, visible_if, z},
     sim::{COLORS, Gem, SpecialKind, positions},
 };
 use bevy::{ecs::query::QueryData, mesh::MeshTag, platform::collections::HashMap, prelude::*};
@@ -18,6 +18,11 @@ use std::f32::consts::TAU;
 
 /// How fast the selected gem turns, in radians per second.
 const SPIN: f32 = TAU / 2.0;
+
+/// The ground of the board during blazing speed, over the panel. Dark, so that the gems stand out.
+const EMBER: Color = Color::srgba(0.30, 0.105, 0.01, 0.8);
+/// How long the ground takes to heat up or cool down, in seconds.
+const HEATING: f32 = 0.5;
 
 /// What the gems are drawn with, and the entities that draw them.
 #[derive(Resource)]
@@ -92,8 +97,8 @@ impl GemView {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, (load, spawn_tiles))
-        .add_systems(Update, (show_tiles, draw_gems).in_set(Frame::Draw));
+    app.add_systems(Startup, (load, spawn_tiles, spawn_heat))
+        .add_systems(Update, (show_tiles, heat_up, draw_gems).in_set(Frame::Draw));
 }
 
 fn load(
@@ -136,6 +141,40 @@ fn show_tiles(game: Res<Game>, mut tiles: Query<&mut Visibility, With<Tile>>) {
     for mut visibility in &mut tiles {
         visibility.set_if_neq(visible_if(!game.is_at_title()));
     }
+}
+
+/// The tint of the ground during blazing speed.
+#[derive(Component)]
+struct Heat;
+
+fn spawn_heat(mut commands: Commands) {
+    commands.spawn((
+        Heat,
+        Sprite::from_color(EMBER.with_alpha(0.0), Vec2::splat(BOARD_SIZE)),
+        // Between the panel and the tiles.
+        at(BOARD + BOARD_SIZE / 2.0, (z::PANEL + z::TILES) / 2.0),
+        Visibility::Hidden,
+    ));
+}
+
+fn heat_up(
+    game: Res<Game>,
+    time: Res<Time>,
+    heat: Single<(&mut Sprite, &mut Visibility), With<Heat>>,
+) {
+    let (mut sprite, mut visibility) = heat.into_inner();
+    let old = sprite.color.alpha();
+    let new = if game.is_at_title() {
+        0.0
+    } else {
+        let step = time.delta_secs() / HEATING * EMBER.alpha();
+        let is_hot = game.visible_sim().is_blazing();
+        (old + if is_hot { step } else { -step }).clamp(0.0, EMBER.alpha())
+    };
+    if new != old {
+        sprite.color.set_alpha(new);
+    }
+    visibility.set_if_neq(visible_if(new > 0.0));
 }
 
 /// The components that make up a gem on screen.
