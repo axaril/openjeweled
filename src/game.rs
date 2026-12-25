@@ -16,7 +16,7 @@ use crate::{
 use bevy::prelude::*;
 use std::collections::VecDeque;
 
-const HINT_COOLDOWN: f32 = 8.0;
+const HINT_COOLDOWN: f32 = 2.5;
 const HINT_SHOWN: f32 = 4.0;
 /// The replay button goes away with this many moves after it came up.
 const REPLAY_OFFERED: MoveId = 3;
