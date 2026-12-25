@@ -2,7 +2,7 @@
 
 use crate::{
     layout::{CELL, at, cell_center, z},
-    sim::{COLORS, Ending, Gem, GemState, Pos, Sim},
+    sim::{COLORS, Ending, Gem, GemState, Pos, SWELL, Sim},
 };
 use bevy::prelude::*;
 use std::f32::consts::PI;
@@ -77,10 +77,10 @@ impl Pose {
             }
             GemState::Clearing { .. } => {
                 // Swell briefly, then vanish.
-                pose.scale = if progress < 0.25 {
+                pose.scale = if progress < SWELL {
                     1.0 + progress * 0.6
                 } else {
-                    1.15 * (1.0 - (progress - 0.25) / 0.75)
+                    1.15 * (1.0 - (progress - SWELL) / (1.0 - SWELL))
                 };
                 pose.alpha = 1.0 - progress * progress;
             }

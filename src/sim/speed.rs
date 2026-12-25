@@ -34,7 +34,7 @@ const LEAST_CHARGE: f32 = 0.005;
 
 /// How long blazing speed lasts, in ticks.
 const BLAZE_TIME: u32 = 8 * TICK_HZ as u32;
-/// How much quicker swaps are with a full charge, and how much of that goes for gravity.
+/// How much quicker swaps and clears are with a full charge, and how much of that goes for gravity.
 const QUICKER: f32 = 0.65;
 
 /// How the state of the board protects the streak and the charge from running out.
@@ -225,14 +225,15 @@ impl Sim {
         }
     }
 
-    /// How many times as fast as usual gems swap.
-    pub(super) fn swap_rate(&self) -> f32 {
+    /// How many times as fast as usual gems swap, swell when matched, and are pulled into a new special
+    /// gem. After `assets/speed-bonus-clearing.md`, but with ticks of our own.
+    pub(super) fn animation_rate(&self) -> f32 {
         1.0 + QUICKER * self.speed().map_or(0.0, |speed| speed.charge)
     }
 
     /// How many times as strong as usual gravity is.
     pub(super) fn gravity_rate(&self) -> f32 {
-        1.0 + QUICKER * (self.swap_rate() - 1.0)
+        1.0 + QUICKER * (self.animation_rate() - 1.0)
     }
 
     /// The move that has made this match by a swap, if it is not from a cascade.

@@ -6,6 +6,8 @@ use super::{Blasted, Cause, EVERY_COLOR, Leap, Pos, SpecialKind};
 pub(super) const SWAP_TICKS: u32 = 24;
 /// How long a gem takes to vanish. Until then it holds up the gems above it.
 pub(super) const CLEAR_TICKS: u32 = 30;
+/// How much of that a matched gem swells for, before it shrinks.
+pub const SWELL: f32 = 0.25;
 /// How long one that a flame gem destroys stays, instead. The fire needs that long to cover it.
 pub(super) const BURN_TICKS: u32 = 24;
 
@@ -21,7 +23,8 @@ pub enum GemState {
         returning: bool,
     },
     Clearing {
-        ticks: u32,
+        /// Not a whole number if it goes quicker than usual.
+        ticks: f32,
         cause: Cause,
         ending: Ending,
     },
@@ -30,20 +33,42 @@ pub enum GemState {
 /// How a gem vanishes.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Ending {
+    /// It was matched. It swells, then shrinks.
     Shrinks,
+    /// Looks the same, but it was destroyed by lightning or a hypercube, or went off. The ignition
+    /// meter does not make this quicker.
+    Breaks,
     /// A flame gem destroys it, and it goes up in the fire.
     Burns,
     /// It is pulled into the special gem with this id, which its match has earned.
     Joins(u32),
 }
 
+impl Ending {
+    /// How far the clearing gets in a tick that starts at `ticks`, if animations are `rate` times as
+    /// quick as usual. That goes for the pull into a special gem and for the swell, but not for
+    /// the shrinking after it.
+    pub(super) fn advance(self, ticks: f32, rate: f32) -> f32 {
+        match self {
+            Ending::Joins(_) => rate,
+            Ending::Shrinks => {
+                let swell = (SWELL * CLEAR_TICKS as f32 - ticks).max(0.0);
+                // The swell may end within this tick.
+                let share = (swell / rate).min(1.0);
+                share * rate + (1.0 - share)
+            }
+            Ending::Breaks | Ending::Burns => 1.0,
+        }
+    }
+}
+
 impl GemState {
-    /// That of a gem that starts to vanish.
+    /// That of a gem that starts to vanish because of an explosion.
     pub(super) fn clearing(cause: Cause) -> Self {
         Self::Clearing {
-            ticks: 0,
+            ticks: 0.0,
             cause,
-            ending: Ending::Shrinks,
+            ending: Ending::Breaks,
         }
     }
 }
@@ -132,8 +157,8 @@ impl Gem {
                 ticks,
                 ending: Ending::Burns,
                 ..
-            } => 1.0 - (CLEAR_TICKS - ticks) as f32 / BURN_TICKS as f32,
-            GemState::Clearing { ticks, .. } => ticks as f32 / CLEAR_TICKS as f32,
+            } => 1.0 - (CLEAR_TICKS as f32 - ticks) / BURN_TICKS as f32,
+            GemState::Clearing { ticks, .. } => ticks / CLEAR_TICKS as f32,
         }
     }
 }

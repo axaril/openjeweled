@@ -185,11 +185,11 @@ impl Sim {
                 && let GemState::Clearing { ticks, ending, .. } = &mut gem.state
             {
                 // One that is on its way into a special gem already goes on.
-                if *ticks == 0 || !matches!(ending, Ending::Joins(_)) {
+                if *ticks == 0.0 || !matches!(ending, Ending::Joins(_)) {
                     *ending = Ending::Burns;
                 }
                 // Another explosion does not make it last longer.
-                *ticks = (*ticks).max(CLEAR_TICKS - BURN_TICKS);
+                *ticks = ticks.max((CLEAR_TICKS - BURN_TICKS) as f32);
             }
         }
     }
@@ -325,7 +325,7 @@ impl Sim {
                     && gem.special.is_none()
                     && detonation.hits(y, gem, p.col);
             // Those that started on this tick. A gem made anew is not clearing.
-            if is_included && matches!(gem.state, GemState::Clearing { ticks: 0, .. }) {
+            if is_included && matches!(gem.state, GemState::Clearing { ticks: 0.0, .. }) {
                 gem.state = GemState::Free;
                 let ticks = if is_cube {
                     CUBE_CHARGE

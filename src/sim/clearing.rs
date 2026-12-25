@@ -24,12 +24,17 @@ struct Cleared {
 impl Sim {
     /// Turn gems that have finished clearing into holes.
     pub(super) fn advance_clears(&mut self) {
+        let rate = self.animation_rate();
         for cell in self.cells.iter_mut().flatten() {
             if let Cell::Gem(gem) = cell
-                && let GemState::Clearing { ticks, cause, .. } = &mut gem.state
+                && let GemState::Clearing {
+                    ticks,
+                    cause,
+                    ending,
+                } = &mut gem.state
             {
-                *ticks += 1;
-                if *ticks >= CLEAR_TICKS {
+                *ticks += ending.advance(*ticks, rate);
+                if *ticks >= CLEAR_TICKS as f32 {
                     *cell = Cell::Empty(Some(Cause {
                         depth: cause.depth + 1,
                         ..*cause
@@ -164,7 +169,7 @@ impl Sim {
             } else {
                 let nearest = earned.iter().min_by_key(|(at, _)| at.distance(p));
                 gem.state = GemState::Clearing {
-                    ticks: 0,
+                    ticks: 0.0,
                     cause,
                     ending: nearest.map_or(Ending::Shrinks, |&(_, id)| Ending::Joins(id)),
                 };

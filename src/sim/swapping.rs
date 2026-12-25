@@ -76,7 +76,7 @@ impl Sim {
     /// Move the swaps along, and note the cells of those that complete on this tick.
     pub(super) fn advance_swaps(&mut self, events: &mut Vec<Event>) {
         let mut done = Vec::new();
-        let rate = self.swap_rate();
+        let rate = self.animation_rate();
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
                 && let GemState::Swapping {

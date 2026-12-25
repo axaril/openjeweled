@@ -1157,6 +1157,40 @@ fn classic_has_no_time_limit() {
 }
 
 #[test]
+fn the_ignition_meter_quickens_clears_but_not_their_shrinking() {
+    let ticks_until_gone = |ending: Ending, is_ablaze: bool| {
+        let mut sim = blitz_board(is_ablaze);
+        let at = Pos::new(0, 0);
+        let cause = Cause {
+            move_id: 0,
+            depth: 0,
+        };
+        sim.gem_mut(at).unwrap().state = GemState::Clearing {
+            ticks: 0.0,
+            cause,
+            ending,
+        };
+        let mut ticks = 0;
+        while sim.gem(at).is_some() {
+            sim.advance_clears();
+            ticks += 1;
+        }
+        ticks
+    };
+    for (ending, quick) in [
+        // Only the swell: 7.5 / 1.65 + 22.5, rounded up.
+        (Ending::Shrinks, 28),
+        // All of it: 30 / 1.65, rounded up.
+        (Ending::Joins(0), 19),
+        (Ending::Breaks, CLEAR_TICKS),
+        (Ending::Burns, CLEAR_TICKS),
+    ] {
+        assert_eq!(ticks_until_gone(ending, false), CLEAR_TICKS, "{ending:?}");
+        assert_eq!(ticks_until_gone(ending, true), quick, "{ending:?}");
+    }
+}
+
+#[test]
 fn blazing_speed_quickens_swaps_and_has_them_explode() {
     // How long the swap takes, and what the first match brings with it.
     let play = |is_ablaze: bool| {
