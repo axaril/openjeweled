@@ -151,7 +151,7 @@ fn ico(sizes: &[u32], reach: f32) -> Vec<u8> {
 }
 
 #[test]
-#[ignore = "writes the icons in web/icons and desktop"]
+#[ignore = "writes the icons in assets/web/icons and assets/desktop"]
 fn draw_icons() {
     for (name, size, reach, backdrop) in [
         ("favicon", 64, 0.92, None),
@@ -162,10 +162,10 @@ fn draw_icons() {
         // iOS paints anything transparent black.
         ("apple-touch-icon", 180, 1.12, Some(BACKDROP)),
     ] {
-        let path = format!("{ROOT}/web/icons/{name}.png");
+        let path = format!("{ROOT}/assets/web/icons/{name}.png");
         fs::write(path, png(size, reach, backdrop)).unwrap();
     }
     // The sizes that Windows shows at the usual scales of the screen.
     let icon = ico(&[16, 20, 24, 32, 40, 48, 64, 256], 0.92);
-    fs::write(format!("{ROOT}/desktop/icon.ico"), icon).unwrap();
+    fs::write(format!("{ROOT}/assets/desktop/icon.ico"), icon).unwrap();
 }

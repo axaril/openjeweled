@@ -1,6 +1,6 @@
 //! How good the moves under way are, which earns compliments and replays.
 //!
-//! After `assets/compliments-and-replays.md`. Points do not matter, only what the moves have done.
+//! After `old_assets/compliments-and-replays.md`. Points do not matter, only what the moves have done.
 
 use super::{Cause, Event, Sim, SpecialKind, Variant};
 

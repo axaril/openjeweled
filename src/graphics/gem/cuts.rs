@@ -33,7 +33,7 @@ fn emerald_cut() -> Vec<Facet> {
 }
 
 /// White: a ball of pentagons and hexagons. An edge between two hexagons faces the player,
-/// as in the first frame of `assets/gems/lighting_maps/normal`.
+/// as in the first frame of `old_assets/gems/lighting_maps/normal`.
 fn football() -> Vec<Facet> {
     let hexagons = icosahedron_faces().into_iter().map(|n| (n, 0.697));
     let pentagons = icosahedron_corners().into_iter().map(|n| (n, 0.703));

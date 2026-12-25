@@ -1,4 +1,4 @@
-//! The colours of new gems, after `assets/gem-generation.md`: drawn for a whole batch at once, and
+//! The colours of new gems, after `old_assets/gem-generation.md`: drawn for a whole batch at once, and
 //! all drawn again if the board they lead to is no good.
 
 use super::matching::{has_match, has_move, has_special_move};

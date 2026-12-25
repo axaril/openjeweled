@@ -65,7 +65,7 @@ pub struct Look {
 /// How each gem looks. Index with [`crate::sim::Gem::color`].
 ///
 /// These numbers were fitted by least squares to the original frames in
-/// `assets/gems/128px`, so they are not meaningful one by one.
+/// `old_assets/gems/128px`, so they are not meaningful one by one.
 #[rustfmt::skip]
 pub const LOOKS: [Look; COLORS] = [
     // Red.

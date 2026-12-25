@@ -1,6 +1,6 @@
 //! The speed bonus of blitz and alchemy blitz, the ignition meter that it unlocks, and blazing speed.
 //!
-//! After `assets/BLITZ_SPEC.md`, `assets/blazing_speed.md` and `assets/protection_rules.md`. The last two count in hundredths of a
+//! After `old_assets/BLITZ_SPEC.md`, `old_assets/blazing_speed.md` and `old_assets/protection_rules.md`. The last two count in hundredths of a
 //! second, and in points that blitz multiplies by five.
 
 use crate::sim::{
@@ -224,7 +224,7 @@ impl Sim {
     }
 
     /// How many times as fast as usual gems swap, swell when matched, and are pulled into a new special
-    /// gem. After `assets/speed-bonus-clearing.md`, but with ticks of our own.
+    /// gem. After `old_assets/speed-bonus-clearing.md`, but with ticks of our own.
     pub(in crate::sim) fn animation_rate(&self) -> f32 {
         1.0 + QUICKER * self.speed().map_or(0.0, |speed| speed.charge)
     }

@@ -47,7 +47,7 @@ fn give_icon(window: &WinitWindow) -> Result {
         image::{CompressedImageFormats, ImageSampler, ImageType},
     };
     let image = Image::from_buffer(
-        include_bytes!("../../web/icons/icon-192.png"),
+        include_bytes!("../../assets/web/icons/icon-192.png"),
         ImageType::Extension("png"),
         CompressedImageFormats::NONE,
         true,

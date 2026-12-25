@@ -1,7 +1,7 @@
 //! The final hurrah of blitz: once the time is up, all special gems that are left go off, one
 //! after another. If the gems that fall then make new ones, those follow in another pass.
 //!
-//! After `assets/last-hurrah.md`, but for when it starts and how hypercubes pick their colour.
+//! After `old_assets/last-hurrah.md`, but for when it starts and how hypercubes pick their colour.
 
 use crate::sim::{Cause, MoveId, Pos, Sim, Swap, board::gem::Fuse, positions, scoring::ActiveMove};
 
