@@ -229,7 +229,6 @@ impl Sim {
         self.finish_moves(&mut events);
         self.rate_moves(&mut events);
         self.apply_variant(&mut events);
-        self.shuffle_if_stuck(&mut events);
         events
     }
 
@@ -242,15 +241,5 @@ impl Sim {
     /// Whether the board has come to rest without a move left.
     fn lacks_moves(&self) -> bool {
         self.is_settled() && !self.has_hypercube() && !has_move(&self.colors_at_rest())
-    }
-
-    /// Recolour the board if there is no move left. Not in classic, where the game is then over.
-    fn shuffle_if_stuck(&mut self, events: &mut Vec<Event>) {
-        // Without time left, none are needed.
-        if self.variant() == Variant::Classic || !self.accepts_moves() || !self.lacks_moves() {
-            return;
-        }
-        self.draw_board();
-        events.push(Event::Shuffled);
     }
 }

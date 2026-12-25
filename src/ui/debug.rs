@@ -135,6 +135,8 @@ fn close(middle: Vec2) -> Grid {
 
 impl Places {
     /// The middle of the button that prepares `setup`.
+    // Only the demo needs it.
+    #[cfg_attr(any(not(debug_assertions), target_arch = "wasm32"), allow(dead_code))]
     pub fn debug_button(&self, setup: Setup) -> Option<Vec2> {
         groups(self.middle).into_iter().find_map(|(group, grid)| {
             let is_it = |row: &(&str, &str, Action)| row.2 == Action::Prepare(setup);

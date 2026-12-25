@@ -5,7 +5,7 @@
 
 use super::{
     Event, Metal, Pos, Sim,
-    alchemy::Alchemy,
+    alchemy::{ALCHEMY_TIME, Alchemy},
     blitz::{BLITZ_TIME, Blitz},
     classic::Classic,
 };
@@ -25,16 +25,24 @@ pub enum Variant {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Rules {
     Classic(Classic),
-    Blitz(Blitz),
-    Alchemy(Alchemy),
+    Timed {
+        blitz: Blitz,
+        alchemy: Option<Alchemy>,
+    },
 }
 
 impl Rules {
     pub(super) fn new(variant: Variant) -> Self {
         match variant {
             Variant::Classic => Self::Classic(Classic::new(1, 0)),
-            Variant::Blitz => Self::Blitz(Blitz::new(BLITZ_TIME)),
-            Variant::Alchemy => Self::Alchemy(Alchemy::new()),
+            Variant::Blitz => Self::Timed {
+                blitz: Blitz::new(BLITZ_TIME),
+                alchemy: None,
+            },
+            Variant::Alchemy => Self::Timed {
+                blitz: Blitz::new(ALCHEMY_TIME),
+                alchemy: Some(Alchemy::default()),
+            },
         }
     }
 
@@ -42,16 +50,14 @@ impl Rules {
     pub(super) fn blitz(&self) -> Option<&Blitz> {
         match self {
             Self::Classic(_) => None,
-            Self::Blitz(blitz) => Some(blitz),
-            Self::Alchemy(alchemy) => Some(&alchemy.blitz),
+            Self::Timed { blitz, .. } => Some(blitz),
         }
     }
 
     pub(super) fn blitz_mut(&mut self) -> Option<&mut Blitz> {
         match self {
             Self::Classic(_) => None,
-            Self::Blitz(blitz) => Some(blitz),
-            Self::Alchemy(alchemy) => Some(&mut alchemy.blitz),
+            Self::Timed { blitz, .. } => Some(blitz),
         }
     }
 }
@@ -60,8 +66,10 @@ impl Sim {
     pub fn variant(&self) -> Variant {
         match self.rules {
             Rules::Classic(_) => Variant::Classic,
-            Rules::Blitz(_) => Variant::Blitz,
-            Rules::Alchemy(_) => Variant::Alchemy,
+            Rules::Timed { alchemy: None, .. } => Variant::Blitz,
+            Rules::Timed {
+                alchemy: Some(_), ..
+            } => Variant::Alchemy,
         }
     }
 
@@ -69,24 +77,25 @@ impl Sim {
     pub fn level(&self) -> Option<u32> {
         match &self.rules {
             Rules::Classic(classic) => Some(classic.level),
-            Rules::Blitz(_) | Rules::Alchemy(_) => None,
+            Rules::Timed { .. } => None,
+        }
+    }
+
+    fn alchemy(&self) -> Option<&Alchemy> {
+        match &self.rules {
+            Rules::Classic(_) => None,
+            Rules::Timed { alchemy, .. } => alchemy.as_ref(),
         }
     }
 
     /// What the tile at `p` is made of. Only alchemy blitz has tiles.
     pub fn metal(&self, p: Pos) -> Option<Metal> {
-        match &self.rules {
-            Rules::Alchemy(alchemy) => Some(alchemy.tiles[p.row][p.col]),
-            Rules::Classic(_) | Rules::Blitz(_) => None,
-        }
+        Some(self.alchemy()?.tiles[p.row][p.col])
     }
 
     /// What the boards turned to gold multiply all points by, from 1. Only in alchemy blitz.
     pub fn multiplier(&self) -> Option<u32> {
-        match &self.rules {
-            Rules::Alchemy(alchemy) => Some(alchemy.multiplier()),
-            Rules::Classic(_) | Rules::Blitz(_) => None,
-        }
+        self.alchemy().map(Alchemy::multiplier)
     }
 
     /// In ticks, if there is a limit. Blazing speed may go on for a while at 0.
@@ -98,8 +107,7 @@ impl Sim {
     pub fn accepts_moves(&self) -> bool {
         match &self.rules {
             Rules::Classic(classic) => !classic.is_stuck(),
-            Rules::Blitz(blitz) => !blitz.is_time_up(),
-            Rules::Alchemy(alchemy) => !alchemy.blitz.is_time_up(),
+            Rules::Timed { blitz, .. } => !blitz.is_time_up(),
         }
     }
 
@@ -111,13 +119,20 @@ impl Sim {
                 self.step_classic(&mut classic, events);
                 self.rules = Rules::Classic(classic);
             }
-            Rules::Blitz(mut blitz) => {
+            Rules::Timed {
+                mut blitz,
+                mut alchemy,
+            } => {
+                // A board completed on the last tick earns time before the clock advances.
+                if let Some(alchemy) = &mut alchemy {
+                    alchemy.apply_events(&mut blitz, events);
+                }
                 self.step_blitz(&mut blitz, events);
-                self.rules = Rules::Blitz(blitz);
-            }
-            Rules::Alchemy(mut alchemy) => {
-                self.step_alchemy(&mut alchemy, events);
-                self.rules = Rules::Alchemy(alchemy);
+                self.rules = Rules::Timed { blitz, alchemy };
+                if !blitz.is_time_up() && self.lacks_moves() {
+                    self.draw_board();
+                    events.push(Event::Shuffled);
+                }
             }
         }
     }

@@ -33,32 +33,52 @@ pub struct ScoreText {
     shown: f32,
 }
 
-#[derive(Component)]
-struct LevelText;
+#[derive(Clone, Copy)]
+enum Field {
+    Level,
+    Clock,
+    Bonus,
+    Multiplier,
+}
 
+/// Each layout keeps its own last value so new labels always get initialized.
 #[derive(Component)]
-struct ClockText;
+struct StatusLabel {
+    field: Field,
+    shown: Option<u32>,
+}
 
-/// The speed bonus, beside the score or its heading.
-#[derive(Component)]
-struct BonusText;
+impl StatusLabel {
+    fn new(field: Field) -> Self {
+        Self { field, shown: None }
+    }
+}
 
-/// What the points are multiplied by in alchemy blitz, beside the heading of the clock.
-#[derive(Component)]
-struct MultiplierText;
+impl Field {
+    fn value(self, game: &Game) -> Option<u32> {
+        match self {
+            Self::Level => game.level(),
+            Self::Clock => game.seconds_left(),
+            Self::Bonus => Some(game.visible_sim().speed_bonus()),
+            Self::Multiplier => game.visible_sim().multiplier(),
+        }
+    }
+
+    fn format(self, value: u32) -> String {
+        match self {
+            Self::Level => value.to_string(),
+            Self::Clock => format!("{}:{:02}", value / 60, value % 60),
+            Self::Bonus if value == 0 => String::new(),
+            Self::Bonus => format!("+{value}"),
+            Self::Multiplier => format!("x{value}"),
+        }
+    }
+}
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (
-            show_hint_charge,
-            update_score,
-            update_level,
-            update_clock,
-            update_bonus,
-            update_multiplier,
-        )
-            .in_set(Frame::Draw),
+        (show_hint_charge, update_score, update_labels).in_set(Frame::Draw),
     );
 }
 
@@ -97,12 +117,12 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     ));
     commands.spawn((
         leveled,
-        LevelText,
+        StatusLabel::new(Field::Level),
         number("1", scale, at(places.level + below, z::HUD)),
     ));
     commands.spawn((
         timed,
-        ClockText,
+        StatusLabel::new(Field::Clock),
         number("", scale, at(places.level + below, z::HUD)),
     ));
 
@@ -110,7 +130,7 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     for (shown, place) in [(unmultiplied, score_end + below), (multiplied, score_end)] {
         commands.spawn((
             shown,
-            BonusText,
+            StatusLabel::new(Field::Bonus),
             text("", 26.0 * scale, 0.02, FIERY),
             Anchor::CENTER_RIGHT,
             at(place, z::HUD),
@@ -119,7 +139,7 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
 
     commands.spawn((
         multiplied,
-        MultiplierText,
+        StatusLabel::new(Field::Multiplier),
         text("", 30.0 * scale, 0.02, GOLDEN),
         Anchor::CENTER_RIGHT,
         at(places.level + Vec2::X * level_width, z::HUD),
@@ -185,44 +205,23 @@ fn update_score(
     }
 }
 
-fn update_level(game: Res<Game>, mut levels: Query<&mut Text2d, With<LevelText>>) {
-    let Some(level) = game.level() else { return };
-    for mut text in &mut levels {
-        set_text(&mut text, level.to_string());
-    }
-}
-
-fn update_bonus(game: Res<Game>, mut texts: Query<&mut Text2d, With<BonusText>>) {
-    let bonus = match game.visible_sim().speed_bonus() {
-        0 => String::new(),
-        bonus => format!("+{bonus}"),
-    };
-    for mut text in &mut texts {
-        set_text(&mut text, bonus.clone());
-    }
-}
-
-fn update_multiplier(game: Res<Game>, mut texts: Query<&mut Text2d, With<MultiplierText>>) {
-    let multiplier = match game.visible_sim().multiplier() {
-        None => String::new(),
-        Some(multiplier) => format!("x{multiplier}"),
-    };
-    for mut text in &mut texts {
-        set_text(&mut text, multiplier.clone());
-    }
-}
-
-fn update_clock(
+fn update_labels(
     game: Res<Game>,
-    mut clocks: Query<(&mut Text2d, &mut TextColor), With<ClockText>>,
+    mut labels: Query<(&mut StatusLabel, &mut Text2d, &mut TextColor)>,
 ) {
-    let Some(left) = game.seconds_left() else {
-        return;
-    };
-    let ink = if left <= HURRY { ALERT } else { INK };
-    for (mut text, mut color) in &mut clocks {
-        set_text(&mut text, format!("{}:{:02}", left / 60, left % 60));
-        color.set_if_neq(TextColor(ink));
+    for (mut label, mut text, mut color) in &mut labels {
+        // Inactive fields are hidden by the layout.
+        let Some(value) = label.field.value(&game) else {
+            continue;
+        };
+        if label.shown == Some(value) {
+            continue;
+        }
+        label.shown = Some(value);
+        set_text(&mut text, label.field.format(value));
+        if matches!(label.field, Field::Clock) {
+            color.set_if_neq(TextColor(if value <= HURRY { ALERT } else { INK }));
+        }
     }
 }
 
@@ -240,7 +239,17 @@ fn with_commas(n: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::with_commas;
+    use super::{Field, with_commas};
+
+    #[test]
+    fn status_values() {
+        assert_eq!(Field::Clock.format(60), "1:00");
+        assert_eq!(Field::Clock.format(9), "0:09");
+        assert_eq!(Field::Bonus.format(0), "");
+        assert_eq!(Field::Bonus.format(100), "+100");
+        assert_eq!(Field::Multiplier.format(3), "x3");
+        assert_eq!(Field::Level.format(12), "12");
+    }
 
     #[test]
     fn commas() {

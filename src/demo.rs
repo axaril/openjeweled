@@ -1,4 +1,5 @@
-//! A self-playing run that saves screenshots, for checking the game without a person.
+//! A self-playing run that saves screenshots, for checking the game without a person. Only in debug
+//! builds for desktop.
 //!
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.

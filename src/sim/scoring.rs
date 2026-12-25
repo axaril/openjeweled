@@ -4,7 +4,8 @@
 //! game does not have. The awards here are base points, see [`Sim::award`].
 
 use super::{
-    Cause, Event, MoveId, Sim, SpecialKind, compliments::Tally, gem::Cell, variant::Rules,
+    Cause, Event, MoveId, Sim, SpecialKind, alchemy::Alchemy, compliments::Tally, gem::Cell,
+    variant::Rules,
 };
 
 /// What a flame gem earns for going off.
@@ -59,8 +60,9 @@ impl Sim {
                 classic.progress += points;
                 points * classic.level
             }
-            Rules::Blitz(_) => points * BLITZ_FACTOR,
-            Rules::Alchemy(alchemy) => points * BLITZ_FACTOR * alchemy.multiplier(),
+            Rules::Timed { alchemy, .. } => {
+                points * BLITZ_FACTOR * alchemy.as_ref().map_or(1, Alchemy::multiplier)
+            }
         };
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {

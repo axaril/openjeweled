@@ -20,8 +20,8 @@ const RISE: f32 = 1700.0;
 /// How dark the game is behind it.
 const DARKNESS: f32 = 0.55;
 
-/// The dialogs, and the panel of each.
-pub(super) fn dialogs(places: &Places) -> [(When, Rect); 3] {
+/// The dialogs, and the panel of each. That of debug mode is left out of release builds.
+pub(super) fn dialogs(places: &Places) -> impl Iterator<Item = (When, Rect)> {
     [
         (When::Menu, places.menu().area),
         (When::Over, places.result().area),
@@ -30,9 +30,11 @@ pub(super) fn dialogs(places: &Places) -> [(When, Rect); 3] {
             Rect::from_center_size(places.middle, debug::size()),
         ),
     ]
+    .into_iter()
+    .filter(|(when, _)| cfg!(debug_assertions) || *when != When::Debug)
 }
 
-/// How far each dialog is on screen, from 0 to 1. In the order of [`dialogs`].
+/// How far each dialog is on screen, from 0 to 1. See [`index`] for the order.
 #[derive(Resource, Default)]
 pub(super) struct Dialogs([f32; 3]);
 

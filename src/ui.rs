@@ -16,7 +16,7 @@ mod title;
 mod widgets;
 
 pub use intro::Cue;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 pub use intro::Intro;
 pub use places::Places;
 
@@ -98,7 +98,6 @@ impl Shown {
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((
-        debug::plugin,
         dialog::plugin,
         intro::plugin,
         meter::plugin,
@@ -108,6 +107,10 @@ pub fn plugin(app: &mut App) {
         widgets::plugin,
     ))
     .add_systems(Startup, setup);
+    // Not for players: it is left out of release builds.
+    if cfg!(debug_assertions) {
+        app.add_plugins(debug::plugin);
+    }
 }
 
 fn setup(mut commands: Commands) {

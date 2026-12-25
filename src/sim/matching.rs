@@ -35,7 +35,7 @@ fn makes_special(colors: &Colors, p: Pos) -> bool {
 
 /// Whether there is a line of three or more already.
 pub fn has_match(colors: &Colors) -> bool {
-    positions().any(|p| makes_match(colors, p))
+    board_lines(colors).next().is_some()
 }
 
 /// The swaps that would make a match.
@@ -80,42 +80,78 @@ fn find_moves(colors: &Colors, is_wanted: fn(&Colors, Pos) -> bool) -> impl Iter
         })
 }
 
-/// The line of three or more that starts at `start` and goes in this direction, if there is one.
-fn line_from(colors: &Colors, start: Pos, row: i32, col: i32) -> Option<Vec<Pos>> {
-    let is_start = reach(colors, start, -row, -col) == 0;
-    let len = 1 + reach(colors, start, row, col) as i32;
-    (is_start && len >= 3).then(|| {
-        (0..len)
-            .filter_map(|i| start.offset(row * i, col * i))
-            .collect()
+/// A maximal run, stored without allocating a list of its cells.
+#[derive(Clone, Copy)]
+pub(super) struct Line {
+    color: usize,
+    pub start: Pos,
+    pub horizontal: bool,
+    len: usize,
+}
+
+impl Line {
+    fn at(self, i: usize) -> Pos {
+        let Pos { row, col } = self.start;
+        if self.horizontal {
+            Pos::new(row, col + i)
+        } else {
+            Pos::new(row + i, col)
+        }
+    }
+}
+
+/// Check the first three cells before measuring longer runs.
+fn line_from(colors: &Colors, start: Pos, horizontal: bool) -> Option<Line> {
+    let Pos { row, col } = start;
+    let color = colors[row][col]?;
+    let index = if horizontal { col } else { row };
+    let same = |i: usize| {
+        if horizontal {
+            colors[row][i] == Some(color)
+        } else {
+            colors[i][col] == Some(color)
+        }
+    };
+    if index + 2 >= SIZE || !same(index + 1) || !same(index + 2) || (index > 0 && same(index - 1)) {
+        return None;
+    }
+    let mut len = 3;
+    while index + len < SIZE && same(index + len) {
+        len += 1;
+    }
+    Some(Line {
+        color,
+        start,
+        horizontal,
+        len,
+    })
+}
+
+// Keep row-major start order in both passes. It determines the order of match events.
+fn board_lines(colors: &Colors) -> impl Iterator<Item = Line> {
+    [true, false].into_iter().flat_map(move |horizontal| {
+        positions().filter_map(move |start| line_from(colors, start, horizontal))
     })
 }
 
 /// Lines of three or more, merged into one group wherever they share a gem.
 pub fn match_groups(colors: &Colors) -> Vec<(usize, Vec<Pos>)> {
     let mut groups: Vec<(usize, Vec<Pos>)> = Vec::new();
-    for (row, col) in [(0, 1), (1, 0)] {
-        for start in positions() {
-            let Some(color) = colors[start.row][start.col] else {
-                continue;
-            };
-            let Some(mut merged) = line_from(colors, start, row, col) else {
-                continue;
-            };
-            groups.retain(|(_, cells)| {
-                let touches = cells.iter().any(|p| merged.contains(p));
-                if touches {
-                    for &p in cells {
-                        if !merged.contains(&p) {
-                            merged.push(p);
-                        }
+    for line in board_lines(colors) {
+        let mut merged: Vec<_> = (0..line.len).map(|i| line.at(i)).collect();
+        groups.retain(|(_, cells)| {
+            let touches = cells.iter().any(|p| merged.contains(p));
+            if touches {
+                for &p in cells {
+                    if !merged.contains(&p) {
+                        merged.push(p);
                     }
                 }
-                !touches
-            });
-            merged.sort_by_key(|p| (p.row, p.col));
-            groups.push((color, merged));
-        }
+            }
+            !touches
+        });
+        merged.sort_by_key(|p| (p.row, p.col));
+        groups.push((line.color, merged));
     }
     groups
 }
@@ -142,7 +178,7 @@ fn mask(cells: &[Pos]) -> Colors {
 /// The special gems that a match of this shape earns. The first is at `origin`: for an L, T or +
 /// it is a lightning gem, and each of its lines of four or more earns another, on that line.
 pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
-    let lines = lines(cells);
+    let lines: Vec<Line> = lines(cells).collect();
     let mut earned = Vec::new();
     if lines.len() > 1 {
         earned.push(Earned {
@@ -151,7 +187,7 @@ pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
         });
     }
     for line in lines {
-        let kind = match line.len() {
+        let kind = match line.len {
             0..=3 => continue,
             4 => SpecialKind::Flame,
             _ => SpecialKind::Hypercube,
@@ -161,11 +197,11 @@ pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
             Some(origin)
         } else {
             // As near to the middle of the line as possible.
-            let middle = line.len() / 2;
-            (0..line.len())
-                .filter(|&i| is_free(&line[i]))
+            let middle = line.len / 2;
+            (0..line.len)
+                .filter(|&i| is_free(&line.at(i)))
                 .min_by_key(|i| i.abs_diff(middle))
-                .map(|i| line[i])
+                .map(|i| line.at(i))
         };
         earned.extend(at.map(|at| Earned { kind, at }));
     }
@@ -173,15 +209,10 @@ pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
 }
 
 /// The rows, then the columns, of three or more that a match is made of.
-pub fn lines(cells: &[Pos]) -> Vec<Vec<Pos>> {
+pub(super) fn lines(cells: &[Pos]) -> impl Iterator<Item = Line> {
     let mask = mask(cells);
-    let mut lines = Vec::new();
-    for (row, col) in [(0, 1), (1, 0)] {
-        lines.extend(
-            cells
-                .iter()
-                .filter_map(|&start| line_from(&mask, start, row, col)),
-        );
-    }
-    lines
+    [true, false]
+        .into_iter()
+        .flat_map(move |horizontal| cells.iter().map(move |&start| (start, horizontal)))
+        .filter_map(move |(start, horizontal)| line_from(&mask, start, horizontal))
 }

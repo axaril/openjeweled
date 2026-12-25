@@ -5,7 +5,7 @@
 
 mod background;
 mod board;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod demo;
 mod effects;
 mod game;
@@ -75,7 +75,9 @@ fn main() -> AppExit {
         ui::plugin,
     ));
     #[cfg(not(target_arch = "wasm32"))]
-    app.add_plugins((demo::plugin, icon::plugin));
+    app.add_plugins(icon::plugin);
+    #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+    app.add_plugins(demo::plugin);
     // Returned so that a failed demo gives an exit code.
     app.run()
 }

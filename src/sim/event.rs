@@ -54,6 +54,8 @@ pub struct Match {
 }
 
 impl Match {
+    // Only the demo needs it.
+    #[cfg_attr(any(not(debug_assertions), target_arch = "wasm32"), allow(dead_code))]
     pub fn earns(&self, kind: SpecialKind) -> bool {
         self.specials.iter().any(|earned| earned.kind == kind)
     }

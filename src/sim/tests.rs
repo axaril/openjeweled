@@ -1047,6 +1047,24 @@ fn crossing_lines_are_one_match() {
 }
 
 #[test]
+fn match_order_is_horizontal_then_vertical_by_start_cell() {
+    let mut colors: Colors = [[None; SIZE]; SIZE];
+    colors[7][4..].fill(Some(1));
+    for row in &mut colors[..3] {
+        row[7] = Some(2);
+    }
+    for row in &mut colors[2..] {
+        row[0] = Some(3);
+    }
+    let groups = match_groups(&colors);
+    let runs: Vec<_> = groups
+        .iter()
+        .map(|(color, cells)| (*color, cells.len()))
+        .collect();
+    assert_eq!(runs, [(1, 4), (2, 3), (3, 6)]);
+}
+
+#[test]
 fn levels() {
     for (level, needed) in [
         (1, 2_500),
@@ -1210,7 +1228,7 @@ fn classic_has_no_time_limit() {
 #[test]
 fn classic_is_over_when_there_is_no_move_left() {
     for seed in 0..COLORS as u64 * 3 {
-        for variant in [Variant::Classic, Variant::Blitz] {
+        for variant in [Variant::Classic, Variant::Blitz, Variant::Alchemy] {
             let mut sim = Sim::new(seed, variant);
             settle(&mut sim);
             assert!(
@@ -1220,7 +1238,7 @@ fn classic_is_over_when_there_is_no_move_left() {
             assert!(sim.prepare(Setup::Stuck).is_none());
             assert!(!has_match(&colors(&sim)) && !has_move(&colors(&sim)));
             let first = sim.step();
-            if variant == Variant::Blitz {
+            if variant != Variant::Classic {
                 assert_eq!(first, [Event::Shuffled]);
                 assert!(sim.suggest_move().is_some());
                 continue;
@@ -1407,9 +1425,7 @@ fn blitz_stands_still_during_matches_except_for_the_time_during_blazing_speed() 
 fn blazing_speed_is_played_out_when_the_time_is_up() {
     for is_ablaze in [false, true] {
         let mut sim = blitz_board(is_ablaze);
-        let variant::Rules::Blitz(blitz) = &mut sim.rules else {
-            panic!("it is blitz")
-        };
+        let blitz = sim.rules.blitz_mut().unwrap();
         blitz.set_time_left(120);
         let start = sim.tick;
         while !sim.step().contains(&Event::TimeUp) {
@@ -1436,9 +1452,7 @@ fn blitz_ending(specials: &[(usize, usize, SpecialKind)]) -> Sim {
     for &(row, col, kind) in specials {
         make_special(&mut sim, row, col, kind);
     }
-    let variant::Rules::Blitz(blitz) = &mut sim.rules else {
-        panic!("it is blitz")
-    };
+    let blitz = sim.rules.blitz_mut().unwrap();
     blitz.set_time_left(1);
     assert!(sim.step().contains(&Event::TimeUp));
     sim
@@ -1671,7 +1685,10 @@ fn alchemy_board() -> Sim {
 
 fn alchemy(sim: &mut Sim) -> &mut alchemy::Alchemy {
     match &mut sim.rules {
-        variant::Rules::Alchemy(alchemy) => alchemy,
+        variant::Rules::Timed {
+            alchemy: Some(alchemy),
+            ..
+        } => alchemy,
         _ => panic!("it is alchemy blitz"),
     }
 }
@@ -1725,9 +1742,7 @@ fn crossing_lines_flip_a_row_and_a_column_once() {
         depth: 0,
     };
     let matched = sim.clear_match(0, cells.to_vec(), cause);
-    let mut state = *alchemy(&mut sim);
-    sim.step_alchemy(&mut state, &mut vec![Event::Matched(matched)]);
-    sim.rules = variant::Rules::Alchemy(state);
+    sim.apply_variant(&mut vec![Event::Matched(matched)]);
     let lead = tiles_of(&sim, Metal::Lead);
     assert_eq!(lead.len(), 15);
     assert!(lead.iter().all(|p| p.row == 4 || p.col == 3));
@@ -1771,13 +1786,13 @@ fn gild_all_but_the_bottom(sim: &mut Sim) {
 fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
     let mut multiplier = 1;
     let mut earned = Vec::new();
-    let mut state = alchemy::Alchemy::new();
+    let mut state = Rules::new(Variant::Alchemy);
     for _ in 0..5 {
         let mut sim = alchemy_board();
-        sim.rules = variant::Rules::Alchemy(state);
+        sim.rules = state;
         gild_all_but_the_bottom(&mut sim);
         // Far from full, so that all of the reward fits.
-        alchemy(&mut sim).blitz.set_time_left(60 * 120);
+        sim.rules.blitz_mut().unwrap().set_time_left(60 * 120);
         assert!(sim.swap(swap((7, 2), (6, 2))));
         let before = loop {
             let before = sim.time_left().unwrap();
@@ -1799,7 +1814,7 @@ fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
         };
         assert_eq!(sim.time_left(), Some(before));
         assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
-        state = *alchemy(&mut sim);
+        state = sim.rules;
     }
     assert_eq!(earned, [135, 90, 45, 30, 29]);
 }
@@ -1809,7 +1824,7 @@ fn the_clock_never_shows_more_than_five_minutes() {
     let mut sim = alchemy_board();
     gild_all_but_the_bottom(&mut sim);
     // The first board earns 2:15, but there is only room for 1:00.
-    alchemy(&mut sim).blitz.set_time_left(4 * 60 * 120);
+    sim.rules.blitz_mut().unwrap().set_time_left(4 * 60 * 120);
     assert!(sim.swap(swap((7, 2), (6, 2))));
     let reward = loop {
         let before = sim.time_left().unwrap();
@@ -1833,7 +1848,7 @@ fn no_time_is_earned_once_it_is_up() {
     make_flame(&mut sim, 7, 4);
     alchemy(&mut sim).tiles[7] = [Metal::Gold; SIZE];
     alchemy(&mut sim).tiles[7][4] = Metal::Lead;
-    alchemy(&mut sim).blitz.set_time_left(1);
+    sim.rules.blitz_mut().unwrap().set_time_left(1);
     assert!(sim.step().contains(&Event::TimeUp));
     let mut rewards = Vec::new();
     loop {
@@ -1854,7 +1869,7 @@ fn no_time_is_earned_once_it_is_up() {
 fn alchemy_lasts_three_minutes_and_multiplies_all_points() {
     let mut sim = Sim::new(3, Variant::Alchemy);
     assert_eq!(sim.time_left(), Some(3 * 60 * 120));
-    alchemy(&mut sim).blitz.set_time_left(0);
+    sim.rules.blitz_mut().unwrap().set_time_left(0);
     assert_eq!(Sim::new(3, Variant::Blitz).metal(Pos::new(0, 0)), None);
 
     // The speed bonus as well.
