@@ -10,6 +10,10 @@ const RATE: u32 = 44_100;
 /// Samples below this at the end of a sound are left out.
 const SILENCE: f32 = 0.0005;
 
+/// Working out a loudness for each sample is slow, and it hardly changes in between. So it is only done
+/// once for so many, with straight lines between them.
+const STEP: usize = 32;
+
 /// The overtones of a ringing gem: pitch, loudness, and how much faster each dies away.
 const GLASS: [(f32, f32, f32); 4] = [
     (1.0, 1.0, 1.0),
@@ -137,19 +141,21 @@ impl Track {
 
     /// A tone without overtones that dies away. After `decay` it is down to about a third.
     pub fn pure(&mut self, at: f32, pitch: f32, decay: f32, gain: f32) {
-        let fade = (-1.0 / (decay * RATE as f32)).exp();
-        let (mut phase, mut level) = (0.0, gain);
-        self.add(at, decay * 6.0, |_| {
-            phase = (phase + pitch / RATE as f32).fract();
-            level *= fade;
-            (phase * TAU).sin() * level
-        });
+        let fade = (-1.0 / (f64::from(decay) * f64::from(RATE))).exp();
+        let mut tone = Tone::new(pitch, fade);
+        self.add(at, decay * 6.0, |_| tone.next() * gain);
     }
 
     /// A plain tone that slides from one pitch to another.
     pub fn glide(&mut self, at: f32, life: f32, pitch: (f32, f32), gain: f32, shape: Shape) {
         let count = life * RATE as f32;
         let slide = Slide::new(pitch);
+        if slide.is_steady() {
+            let mut tone = Tone::new(slide.from, 1.0);
+            let mut level = Steps::new(|i| shape((i as f32 / count).min(1.0)) * gain);
+            self.add(at, life, |i| tone.next() * level.at(i));
+            return;
+        }
         let mut phase = 0.0;
         self.add(at, life, |i| {
             let x = i as f32 / count;
@@ -211,14 +217,14 @@ impl Track {
         // How the filter is set, and what makes up for the part of the noise that it stops.
         let tune = |pitch: f32| {
             let share = 1.6 * pitch * k / (RATE as f32 / 2.0);
-            (Filter::tuning(pitch), (share.min(1.0) / 3.0).sqrt())
+            (Tuning::new(pitch, k), (share.min(1.0) / 3.0).sqrt())
         };
         // Working this out for each sample is slow, and only needed if the pitch slides.
         let steady = slide.is_steady().then(|| tune(slide.from));
         self.add(at, life, |i| {
             let x = i as f32 / count as f32;
-            let (g, passed) = steady.unwrap_or_else(|| tune(slide.at(x)));
-            filter.pass(noise[i], g) * shape(x) * gain / passed
+            let (tuning, passed) = steady.unwrap_or_else(|| tune(slide.at(x)));
+            filter.pass(noise[i], tuning) * shape(x) * gain / passed
         });
     }
 
@@ -228,28 +234,20 @@ impl Track {
         let life = curve.last().map_or(0.0, |point| point.0);
         let count = (life * RATE as f32) as usize;
         let mut noise = self.noise(count);
-        let g = Filter::tuning(pitch);
-        for _ in 0..2 {
-            let mut filter = Filter::new(sharpness);
-            for sample in &mut noise {
-                *sample = filter.pass(*sample, g);
+        let mut filters = [Filter::new(sharpness), Filter::new(sharpness)];
+        let tuning = Tuning::new(pitch, filters[0].k);
+        for sample in &mut noise {
+            for filter in &mut filters {
+                *sample = filter.pass(*sample, tuning);
             }
         }
         let power = noise.iter().map(|x| x * x).sum::<f32>() / count.max(1) as f32;
         let gain = 1.0 / power.sqrt().max(1e-6);
-        // Working out the loudness for each sample is slow, and it hardly changes in between.
-        const STEP: usize = 32;
-        let loudness = |step: usize| {
-            let level = follow(curve, (step * STEP) as f32 / RATE as f32);
+        let mut loudness = Steps::new(|i| {
+            let level = follow(curve, i as f32 / RATE as f32);
             gain * 10.0_f32.powf(level / 20.0)
-        };
-        let (mut from, mut to) = (0.0, loudness(0));
-        self.add(0.0, life, |i| {
-            if i % STEP == 0 {
-                (from, to) = (to, loudness(i / STEP + 1));
-            }
-            noise[i] * (from + (to - from) * (i % STEP) as f32 / STEP as f32)
         });
+        self.add(0.0, life, |i| noise[i] * loudness.at(i));
     }
 
     /// Let everything so far throb `rate` times a second, never quite as strongly as before. `depth` is how much
@@ -307,6 +305,81 @@ impl Track {
     }
 }
 
+/// A steady tone, which dies away if it is to. Each sample is the one before it, turned a little, which is
+/// far quicker than a sine. In double precision, so that no error builds up that could be heard.
+struct Tone {
+    sin: f64,
+    cos: f64,
+    /// By how much to turn, and at once to fade.
+    turn: (f64, f64),
+}
+
+impl Tone {
+    /// `fade` is how much of it is left after each sample.
+    fn new(pitch: f32, fade: f64) -> Self {
+        let (sin, cos) = (f64::from(pitch) / f64::from(RATE) * std::f64::consts::TAU).sin_cos();
+        Self {
+            sin: 0.0,
+            cos: 1.0,
+            turn: (sin * fade, cos * fade),
+        }
+    }
+
+    fn next(&mut self) -> f32 {
+        let (sin, cos) = self.turn;
+        (self.sin, self.cos) = (
+            self.sin * cos + self.cos * sin,
+            self.cos * cos - self.sin * sin,
+        );
+        self.sin as f32
+    }
+}
+
+/// A value that is only worked out every [`STEP`] samples. They must be asked for in order.
+struct Steps<F> {
+    value: F,
+    from: f32,
+    to: f32,
+}
+
+impl<F: Fn(usize) -> f32> Steps<F> {
+    /// `value` gives it by the number of the sample.
+    fn new(value: F) -> Self {
+        Self {
+            from: 0.0,
+            to: value(0),
+            value,
+        }
+    }
+
+    fn at(&mut self, i: usize) -> f32 {
+        let part = i % STEP;
+        if part == 0 {
+            (self.from, self.to) = (self.to, (self.value)(i + STEP));
+        }
+        self.from + (self.to - self.from) * part as f32 / STEP as f32
+    }
+}
+
+/// What a [`Filter`] needs to know of a pitch.
+#[derive(Clone, Copy)]
+struct Tuning {
+    g: f32,
+    /// How much it holds back. Kept, as a division for each sample is slow.
+    damping: f32,
+}
+
+impl Tuning {
+    /// `k` is that of the filter.
+    fn new(pitch: f32, k: f32) -> Self {
+        let g = (PI * pitch / RATE as f32).tan();
+        Self {
+            g,
+            damping: 1.0 / (1.0 + g * (g + k)),
+        }
+    }
+}
+
 /// Lets through what is near a pitch: a state variable filter.
 struct Filter {
     low: f32,
@@ -325,15 +398,10 @@ impl Filter {
         }
     }
 
-    /// What to give to [`pass`](Self::pass) for a pitch.
-    fn tuning(pitch: f32) -> f32 {
-        (PI * pitch / RATE as f32).tan()
-    }
-
     /// The next sample, filtered.
-    fn pass(&mut self, sample: f32, g: f32) -> f32 {
+    fn pass(&mut self, sample: f32, Tuning { g, damping }: Tuning) -> f32 {
         let k = self.k;
-        let v = (sample - self.low - (g + k) * self.band) / (1.0 + g * (g + k));
+        let v = (sample - self.low - (g + k) * self.band) * damping;
         let middle = self.band + g * v;
         self.band = middle + g * v;
         let bottom = self.low + g * middle;

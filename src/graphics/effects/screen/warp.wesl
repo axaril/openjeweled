@@ -62,7 +62,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let p = (in.uv - warp.waves[i].xy) * warp.size / size;
         let t = warp.waves[i].z;
         let r = length(p);
-        if r > LIMIT {
+        // The ring is gone before the hot air, which stays close.
+        if r > select(LIMIT, 2.4, t >= 0.7) {
             continue;
         }
 

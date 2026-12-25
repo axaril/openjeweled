@@ -2,14 +2,46 @@
 
 use super::{GemArt, GemView};
 use crate::{
-    graphics::gem::{
-        self,
-        aura::{self, Aura, Edge},
-        hypercube::{self, HypercubeMaterial},
+    graphics::{
+        gem::{
+            self,
+            aura::{self, Aura, Edge},
+            flame::FlameMaterial,
+            hypercube::{self, HypercubeMaterial},
+            lightning::LightningMaterial,
+        },
+        rehearsal,
     },
     sim::Gem,
+    window::layout::CELL,
 };
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::{ecs::system::SystemParam, mesh::MeshTag, prelude::*};
+
+/// Draw one of each before any is needed, see [`Rehearsing`](crate::graphics::Rehearsing).
+pub(super) fn rehearse(
+    mut commands: Commands,
+    art: Res<GemArt>,
+    mut flames: ResMut<Assets<FlameMaterial>>,
+    mut lightnings: ResMut<Assets<LightningMaterial>>,
+    mut cubes: ResMut<Assets<HypercubeMaterial>>,
+) {
+    let (quad, size) = (&art.aura_quad, CELL / 2.0);
+    let edge = Edge::new(&gem::silhouette(&art.corners[0], 0.0), art.top);
+    let flame = flames.add(FlameMaterial::around(edge.clone(), 0));
+    let lightning = lightnings.add(LightningMaterial::around(edge, 0));
+    let pose = hypercube::Pose {
+        turn: 0.0,
+        alpha: 1.0,
+        glow: 0.0,
+        charge: 0.0,
+        phase: 0.0,
+    };
+    let cube = cubes.add(HypercubeMaterial::new(&pose, art.top, 0.0));
+    // The tag is the number of the gem.
+    commands.spawn((rehearsal(quad, &flame, size), MeshTag::new(0)));
+    commands.spawn((rehearsal(quad, &lightning, size), MeshTag::new(0)));
+    commands.spawn(rehearsal(quad, &cube, size));
+}
 
 /// How many times faster a hypercube turns while it is selected, and while it goes off.
 const EAGER: f32 = 2.2;

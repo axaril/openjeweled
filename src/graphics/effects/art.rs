@@ -1,5 +1,6 @@
 //! What the effects are drawn with, all of it made when the game starts.
 
+use super::specials::burst;
 use super::specials::{
     blast::{self, BlastMaterial},
     chain::{self, ChainMaterial},
@@ -10,10 +11,13 @@ use super::specials::{
     unfold::{self, UnfoldMaterial},
 };
 use crate::{
-    graphics::gem::{self, GEM_COLORS, GemMaterial, Shard},
+    graphics::{
+        gem::{self, GEM_COLORS, GemMaterial, Shard},
+        rehearsal,
+    },
     sim::{COLORS, CUBE_CHARGE, GEM_CHARGE, SIZE, seconds},
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite_render::Material2d};
 
 /// How long the flash at a gem that a hypercube destroys lasts, in seconds, from when it breaks.
 pub(super) const CHAIN_FLASH: f32 = 0.25;
@@ -25,6 +29,14 @@ const ALL_CHAINS: f32 = 0.75;
 
 /// What an effect that a shader draws is made of.
 pub(super) type Drawn<M> = (Handle<Mesh>, Handle<M>);
+
+/// Draws an effect halfway through, before it is needed.
+fn rehearse<M: Material2d>(commands: &mut Commands, (mesh, material): &Drawn<M>) {
+    commands.spawn((
+        rehearsal(mesh, material, burst::SCALE.x),
+        burst::pack(0.5, 0),
+    ));
+}
 
 #[derive(Resource)]
 pub(super) struct EffectArt {
@@ -57,7 +69,7 @@ pub(super) fn load(
     let strip = meshes.add(strike::quad());
     let leap = meshes.add(chain::quad());
     let charge = meshes.add(charge::quad());
-    commands.insert_resource(EffectArt {
+    let art = EffectArt {
         shards: gem::build_shards(&mut meshes, &mut materials),
         blast: (meshes.add(blast::quad()), blasts.add(BlastMaterial {})),
         ignite: (meshes.add(ignite::quad()), ignitions.add(IgniteMaterial {})),
@@ -86,5 +98,13 @@ pub(super) fn load(
                 (leap.clone(), chains.add(material))
             })
         }),
-    });
+    };
+    rehearse(&mut commands, &art.blast);
+    rehearse(&mut commands, &art.ignite);
+    rehearse(&mut commands, &art.charges[0]);
+    rehearse(&mut commands, &art.unfold);
+    rehearse(&mut commands, &art.flare);
+    rehearse(&mut commands, &art.strikes[0][SIZE - 1]);
+    rehearse(&mut commands, &art.chains[0][0]);
+    commands.insert_resource(art);
 }

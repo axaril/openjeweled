@@ -4,7 +4,7 @@
 use crate::{
     Frame,
     game::Game,
-    graphics::material::premultiplied_material,
+    graphics::{material::premultiplied_material, rehearsal},
     sim::Pos,
     window::layout::{at, pos_center, visible_if, z},
 };
@@ -51,12 +51,15 @@ fn setup(
         (Marker::HintArrow, ARROW_SIZE),
     ] {
         let is_arrow = f32::from(marker == Marker::HintArrow);
+        let mesh = meshes.add(Rectangle::from_length(size));
+        let material = materials.add(MarkerMaterial {
+            marker: Vec4::new(size, size, is_arrow, 0.0),
+        });
+        commands.spawn(rehearsal(&mesh, &material, 1.0));
         commands.spawn((
             marker,
-            Mesh2d(meshes.add(Rectangle::from_length(size))),
-            MeshMaterial2d(materials.add(MarkerMaterial {
-                marker: Vec4::new(size, size, is_arrow, 0.0),
-            })),
+            Mesh2d(mesh),
+            MeshMaterial2d(material),
             at(Vec2::ZERO, z::MARKERS),
             Visibility::Hidden,
         ));

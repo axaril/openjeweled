@@ -4,7 +4,7 @@
 use crate::{
     Frame,
     game::Game,
-    graphics::material::premultiplied_material,
+    graphics::{material::premultiplied_material, rehearsal},
     window::layout::{BOARD, BOARD_SIZE, CELL, PANEL_GAP, at, visible_if, z},
 };
 use bevy::{
@@ -65,10 +65,13 @@ fn setup(
         heat: 0.0,
         padding: Vec2::ZERO,
     };
+    let mesh = meshes.add(Rectangle::from_size(2.0 * (HALF_SIZE + MARGIN)));
+    let material = materials.add(MeterMaterial { look });
+    commands.spawn(rehearsal(&mesh, &material, 1.0));
     commands.spawn((
         Meter,
-        Mesh2d(meshes.add(Rectangle::from_size(2.0 * (HALF_SIZE + MARGIN)))),
-        MeshMaterial2d(materials.add(MeterMaterial { look })),
+        Mesh2d(mesh),
+        MeshMaterial2d(material),
         place,
         Visibility::Hidden,
     ));

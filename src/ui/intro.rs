@@ -6,6 +6,7 @@ use super::{Places, Shown, When};
 use crate::{
     Frame,
     game::Game,
+    graphics::Rehearsing,
     sim::COLORS,
     window::{
         input::{Pointer, read_pointer},
@@ -202,7 +203,7 @@ pub(super) fn plugin(app: &mut App) {
                     .run_if(not(is_over))
                     .in_set(Frame::Read)
                     .after(read_pointer),
-                arrange
+                (arrange, end_rehearsal)
                     .run_if(resource_changed::<Intro>)
                     .in_set(Frame::Draw),
             ),
@@ -279,6 +280,19 @@ fn advance(
     let is_ready = unready.0.load(Ordering::Relaxed) == 0;
     if let Some(cue) = intro.advance(is_ready, time.delta_secs()) {
         cues.write(cue(Places::of(*orientation).title_gems()));
+    }
+}
+
+/// Take away what was only drawn to have its shaders compiled, before the curtain opens.
+fn end_rehearsal(
+    mut commands: Commands,
+    intro: Res<Intro>,
+    rehearsing: Query<Entity, With<Rehearsing>>,
+) {
+    if intro.age.is_some() {
+        for entity in &rehearsing {
+            commands.entity(entity).despawn();
+        }
     }
 }
 

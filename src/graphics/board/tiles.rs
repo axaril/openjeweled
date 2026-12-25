@@ -5,7 +5,7 @@
 use crate::{
     Frame,
     game::{Game, Perform, SimEvent},
-    graphics::material::premultiplied_material,
+    graphics::{material::premultiplied_material, rehearsal},
     sim::{Event, Metal, Pos, SIZE, positions},
     window::layout::{BOARD, BOARD_SIZE, at, visible_if, z},
 };
@@ -179,7 +179,9 @@ fn setup(
             Visibility::Hidden,
         )
     };
-    commands.spawn(layer(z::TILES + 0.5));
+    let current = layer(z::TILES + 0.5);
+    commands.spawn(rehearsal(&current.1.0, &current.2.0, 1.0));
+    commands.spawn(current);
     // Below the gems, so that it does not get in the way of playing on.
     commands.spawn((layer(z::TILES + 1.0), Finished::GONE));
 }

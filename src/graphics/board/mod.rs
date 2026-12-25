@@ -103,7 +103,10 @@ impl GemView {
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((tiles::plugin, marker::plugin))
-        .add_systems(Startup, (load, spawn_tiles, spawn_heat))
+        .add_systems(
+            Startup,
+            ((load, specials::rehearse).chain(), spawn_tiles, spawn_heat),
+        )
         .add_systems(Update, (show_tiles, heat_up, draw_gems).in_set(Frame::Draw));
 }
 

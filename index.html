@@ -44,8 +44,28 @@
         });
       }
     </script>
+    <script>
+      // Phones have up to 4 pixels to a point, far more than can be seen, and drawing each of them is what
+      // slows them down. So with more than this, the page is made smaller and then enlarged to fit. The
+      // game draws as many pixels as the smaller page has, and the browser does the enlarging.
+      (() => {
+        const MOST = 2;
+        const fit = () => {
+          const size = Math.min(1, MOST / window.devicePixelRatio);
+          document.documentElement.style.setProperty("--size", size);
+        };
+        fit();
+        window.addEventListener("resize", fit);
+      })();
+    </script>
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      body {
+        width: calc(100% * var(--size));
+        height: calc(100% * var(--size));
+        transform: scale(calc(1 / var(--size)));
+        transform-origin: 0 0;
+      }
       canvas { display: block; touch-action: none; outline: none; }
     </style>
   </head>
