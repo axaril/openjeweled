@@ -34,7 +34,7 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
         Sound::Speed(step) => return speed(step, loudness),
         Sound::Ignite => return ignite(loudness),
         Sound::Blaze => return blaze(loudness),
-        Sound::Flip(is_gold) => return vec![flip(is_gold, loudness)],
+        Sound::Flip(is_gold) => return flip(is_gold, loudness),
         Sound::Gild => return gild(loudness),
         Sound::Warp => return warp(loudness),
         Sound::Opening => return opening(loudness),
@@ -450,19 +450,16 @@ fn blaze(loudness: f32) -> Vec<Vec<f32>> {
     sides.into_iter().map(blend).collect()
 }
 
-/// Metal plates that turn over one after another. Lead clacks, and gold rings as well.
-fn flip(is_gold: bool, loudness: f32) -> Vec<f32> {
-    let mut t = Track::default();
-    for i in 0..6 {
-        let at = 0.045 * i as f32;
-        let level = 1.0 - 0.12 * i as f32;
-        t.rush(at, 0.05, (1500.0, 900.0), 1.2, 0.5 * level, fall);
-        t.pure(at, 310.0 + 25.0 * i as f32, 0.03, 0.8 * level);
-        if is_gold {
-            t.ring(at + 0.02, note(17 + i), 0.12, 0.3 * level);
-        }
-    }
-    t.finish(loudness)
+/// Tiles that turn: the jingle of small pieces of metal. It is lower for lead, which is
+/// duller than gold.
+fn flip(is_gold: bool, loudness: f32) -> Vec<Vec<f32>> {
+    let higher = if is_gold { 1.0 } else { 0.75 };
+    let jingle = Part {
+        higher,
+        noise_higher: higher,
+        ..Part::plain(&scores::FLIP)
+    };
+    play_parts(&[jingle], loudness)
 }
 
 /// The whole board is gold: a gong, a run of bells that climbs as the light spreads, and voices.
