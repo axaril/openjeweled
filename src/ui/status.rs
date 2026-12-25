@@ -1,4 +1,4 @@
-//! The title, the score, the level or the clock, and the buttons that are always there.
+//! The score, the level or the clock, and the buttons that are always there.
 
 use super::{
     NUMBER_BELOW, Places, When,
@@ -82,16 +82,10 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-/// The title, the score, the level or the clock, and the buttons that are always there.
+/// The score, the level or the clock, and the buttons that are always there.
 pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::InGame.on(on);
     let scale = places.scale;
-    commands.spawn((
-        shown,
-        text("OPENJEWELED", 40.0 * scale, 0.12, INK),
-        Anchor::CENTER_LEFT,
-        at(places.title, z::HUD),
-    ));
     let (leveled, timed) = (When::Leveled.on(on), When::Timed.on(on));
     let (multiplied, unmultiplied) = (When::Multiplied.on(on), When::Unmultiplied.on(on));
     // With a multiplier, scores and times get too long to have anything beside them. So the bonus and

@@ -50,11 +50,10 @@ pub struct Places {
     /// How much larger things are than in landscape. In portrait the view is narrower, and mostly
     /// that of a phone, where they must be large enough for a finger.
     pub(super) scale: f32,
-    /// The panel at the top, with the title, the score and the level or the clock.
+    /// The panel at the top, with the score and the level or the clock.
     pub(super) status: Rect,
     /// The panel at the bottom, with the buttons.
     pub(super) controls: Rect,
-    pub(super) title: Vec2,
     pub(super) score: Vec2,
     pub(super) score_width: f32,
     /// The level, or the clock if there is a time limit.
@@ -89,16 +88,15 @@ impl Places {
             scale: 1.0,
             status: Rect {
                 min: Vec2::new(RIGHT - SIDEBAR, BOARD.y),
-                max: Vec2::new(RIGHT, 500.0),
+                max: Vec2::new(RIGHT, 404.0),
             },
             controls: Rect {
                 min: Vec2::new(RIGHT - SIDEBAR, BUTTONS - 42.0),
                 max: Vec2::new(RIGHT, BOARD.y + BOARD_SIZE),
             },
-            title: Vec2::new(LEFT, 122.0),
-            score: Vec2::new(LEFT, 218.0),
+            score: Vec2::new(LEFT, 122.0),
             score_width: WIDTH,
-            level: Vec2::new(LEFT, 368.0),
+            level: Vec2::new(LEFT, 272.0),
             level_width: WIDTH,
             buttons: Grid {
                 first: Vec2::new(MIDDLE, 920.0),
@@ -128,6 +126,7 @@ impl Places {
         const SCORE: f32 = 592.0;
         const HALF: f32 = (WIDTH - GAP) / 2.0;
         const LEVEL: f32 = WIDTH - SCORE - GAP;
+        const DEBUG: f32 = 224.0;
         Self {
             scale: SCALE,
             status: Rect {
@@ -138,10 +137,9 @@ impl Places {
                 min: Vec2::new(BOARD.x, BOTTOM - FOOTER),
                 max: Vec2::new(BOARD.x + BOARD_SIZE, BOTTOM),
             },
-            title: Vec2::new(LEFT, TOP + 62.0),
-            score: Vec2::new(LEFT, TOP + 138.0),
+            score: Vec2::new(LEFT, TOP + 62.0),
             score_width: SCORE,
-            level: Vec2::new(LEFT + SCORE + GAP, TOP + 138.0),
+            level: Vec2::new(LEFT + SCORE + GAP, TOP + 62.0),
             level_width: LEVEL,
             buttons: Grid {
                 first: Vec2::new(LEFT + HALF / 2.0, BOTTOM - FOOTER / 2.0),
@@ -152,9 +150,9 @@ impl Places {
             replay: Vec2::new(MIDDLE, BOTTOM + 64.0),
             middle: Vec2::new(MIDDLE, BOARD.y + BOARD_SIZE / 2.0),
             debug: Grid {
-                // Beside the title.
-                first: Vec2::new(LEFT + SCORE + GAP + LEVEL / 2.0, TOP + 62.0),
-                size: Vec2::new(LEVEL, 76.0),
+                // Beside the replay button, up to the edge of the panels.
+                first: Vec2::new(BOARD.x + BOARD_SIZE - DEBUG / 2.0, BOTTOM + 64.0),
+                size: Vec2::new(DEBUG, 76.0),
                 per_column: 1,
                 scale: 1.3,
             },

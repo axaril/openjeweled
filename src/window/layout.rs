@@ -25,7 +25,7 @@ pub const PANEL_GAP: f32 = 40.0;
 pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR + PANEL_GAP) / 2.0, 46.0);
 
 /// In portrait, the heights of the panels above and below the board.
-pub const HEADER: f32 = 290.0;
+pub const HEADER: f32 = 214.0;
 pub const FOOTER: f32 = 160.0;
 /// In portrait, the room around the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
