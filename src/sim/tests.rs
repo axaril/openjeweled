@@ -1816,14 +1816,14 @@ fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
         assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
         state = sim.rules;
     }
-    assert_eq!(earned, [135, 90, 45, 30, 29]);
+    assert_eq!(earned, [105, 60, 30, 25, 20]);
 }
 
 #[test]
 fn the_clock_never_shows_more_than_five_minutes() {
     let mut sim = alchemy_board();
     gild_all_but_the_bottom(&mut sim);
-    // The first board earns 2:15, but there is only room for 1:00.
+    // The first board earns 1:45, but there is only room for 1:00.
     sim.rules.blitz_mut().unwrap().set_time_left(4 * 60 * 120);
     assert!(sim.swap(swap((7, 2), (6, 2))));
     let reward = loop {
@@ -1866,9 +1866,9 @@ fn no_time_is_earned_once_it_is_up() {
 }
 
 #[test]
-fn alchemy_lasts_three_minutes_and_multiplies_all_points() {
+fn alchemy_lasts_two_and_a_half_minutes_and_multiplies_all_points() {
     let mut sim = Sim::new(3, Variant::Alchemy);
-    assert_eq!(sim.time_left(), Some(3 * 60 * 120));
+    assert_eq!(sim.time_left(), Some(150 * 120));
     sim.rules.blitz_mut().unwrap().set_time_left(0);
     assert_eq!(Sim::new(3, Variant::Blitz).metal(Pos::new(0, 0)), None);
 

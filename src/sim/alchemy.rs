@@ -9,16 +9,17 @@ use super::{
     matching::lines, positions,
 };
 
-const MINUTE: u32 = 60 * TICK_HZ as u32;
+const SECOND: u32 = TICK_HZ as u32;
+const MINUTE: u32 = 60 * SECOND;
 /// How long a game lasts if no board is turned to gold, in ticks.
-pub(super) const ALCHEMY_TIME: u32 = 3 * MINUTE;
+pub(super) const ALCHEMY_TIME: u32 = 150 * SECOND;
 /// There is never more time left than this, whatever a board earns.
 const MOST_TIME: u32 = 5 * MINUTE;
-const SECOND: u32 = TICK_HZ as u32;
-/// How much time each of the first boards of gold earns, in ticks. Each one after them earns a second
-/// less than the one before, but no less than the least.
-const REWARDS: [u32; 4] = [135 * SECOND, 90 * SECOND, 45 * SECOND, 30 * SECOND];
-const LEAST_REWARD: u32 = 10 * SECOND;
+/// How much time each of the first boards of gold earns, in ticks. Each one after them earns less
+/// than the one before by `REWARD_STEP`, but no less than the least.
+const REWARDS: [u32; 3] = [105 * SECOND, 60 * SECOND, 30 * SECOND];
+const REWARD_STEP: u32 = 5 * SECOND;
+const LEAST_REWARD: u32 = 15 * SECOND;
 
 /// How much time a board earns when so many have been turned to gold before it.
 fn reward(boards: u32) -> u32 {
@@ -26,7 +27,7 @@ fn reward(boards: u32) -> u32 {
     match REWARDS.get(boards as usize) {
         Some(&reward) => reward,
         None => REWARDS[last]
-            .saturating_sub((boards - last as u32).saturating_mul(SECOND))
+            .saturating_sub((boards - last as u32).saturating_mul(REWARD_STEP))
             .max(LEAST_REWARD),
     }
 }
@@ -189,10 +190,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rewards_shrink_to_ten_seconds() {
+    fn rewards_shrink_to_fifteen_seconds() {
         let seconds: Vec<u32> = (0..40).map(|boards| reward(boards) / SECOND).collect();
-        assert_eq!(seconds[..7], [135, 90, 45, 30, 29, 28, 27]);
-        assert_eq!(seconds[22..26], [11, 10, 10, 10]);
+        assert_eq!(seconds[..8], [105, 60, 30, 25, 20, 15, 15, 15]);
         assert_eq!(reward(u32::MAX), LEAST_REWARD);
     }
 }

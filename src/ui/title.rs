@@ -23,7 +23,7 @@ const CLASSIC_KEY: &str = "Enter";
 const ROWS: &[(&str, &str, Action)] = &[
     ("CLASSIC", CLASSIC_KEY, Action::Play(Variant::Classic)),
     ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
-    ("ALCHEMY BLITZ", "3 min", Action::Play(Variant::Alchemy)),
+    ("ALCHEMY BLITZ", "2:30", Action::Play(Variant::Alchemy)),
     // A web page has nothing to quit to.
     #[cfg(not(target_arch = "wasm32"))]
     ("QUIT", "", Action::Quit),

@@ -714,7 +714,7 @@ fn alchemy() -> Vec<Step> {
         Check("a game of alchemy blitz has started", |g| {
             g.is_playing()
                 && g.variant() == Variant::Alchemy
-                && g.seconds_left().is_some_and(|left| left > 170)
+                && g.seconds_left().is_some_and(|left| left > 140)
         }),
         NewAlchemy(7),
         Wait(2.5),
