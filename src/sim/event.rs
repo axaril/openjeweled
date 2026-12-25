@@ -145,7 +145,7 @@ pub enum Event {
     },
     /// There are no moves left in classic, so the game will be over in a moment.
     NoMoves,
-    /// There were no moves left in blitz, so the board was recoloured.
+    /// There were no moves left, and it is not classic, so the board was recoloured.
     Shuffled,
     /// A match made quickly after others has earned points on top of its own.
     SpeedBonus {
@@ -158,6 +158,23 @@ pub enum Event {
     },
     /// The ignition meter is full. For a while each match made by a swap explodes.
     BlazingSpeed,
+    /// In alchemy blitz, a match or an explosion has turned these tiles, spreading from here.
+    Flipped {
+        from: Pos,
+        /// Leaves out those that were gold already.
+        tiles: Vec<Pos>,
+        /// Whether any of them has become gold, rather than lead.
+        makes_gold: bool,
+    },
+    /// The last tile, turned from here, has made the whole board gold. All tiles have started over.
+    BoardGilded {
+        from: Pos,
+        /// What all points are multiplied by from now on.
+        multiplier: u32,
+        /// How much time it has added, in ticks. Less than it earns if the clock is nearly full, and
+        /// none once the time is up.
+        reward: u32,
+    },
     /// No more moves can be made, but what they have set off goes on, and then the special gems that
     /// are left go off.
     TimeUp,

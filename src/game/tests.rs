@@ -222,7 +222,7 @@ fn a_flame_gem_does_not_lock_the_board() {
 
 #[test]
 fn only_classic_offers_replays() {
-    for variant in [Variant::Classic, Variant::Blitz] {
+    for variant in [Variant::Classic, Variant::Blitz, Variant::Alchemy] {
         let mut game = Game::new(5, variant);
         let mut is_offered = false;
         for tick in 0..60 * TICK_HZ as u32 {

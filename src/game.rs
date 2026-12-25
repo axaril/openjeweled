@@ -198,6 +198,11 @@ impl Game {
         self.session.sim().level()
     }
 
+    /// Only alchemy blitz has one.
+    pub fn multiplier(&self) -> Option<u32> {
+        self.session.sim().multiplier()
+    }
+
     /// What the clock shows, if there is a time limit. At 0, blazing speed may still go on.
     pub fn seconds_left(&self) -> Option<u32> {
         let ticks = self.session.sim().time_left()?;

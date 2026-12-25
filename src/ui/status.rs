@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     Frame,
-    effects::FIERY,
+    effects::{FIERY, GOLDEN},
     game::{Action, Game},
     layout::{Orientation, at, visible_if, z},
 };
@@ -14,6 +14,10 @@ use bevy::{prelude::*, sprite::Anchor};
 
 /// The clock changes colour for the last seconds.
 const HURRY: u32 = 10;
+
+/// The room at the end of a heading for a bonus of five digits, and for a multiplier of two, before scaling.
+const BONUS_ROOM: f32 = 112.0;
+const MULTIPLIER_ROOM: f32 = 70.0;
 
 /// The line that shows how far the hint has recharged.
 #[derive(Component)]
@@ -35,9 +39,13 @@ struct LevelText;
 #[derive(Component)]
 struct ClockText;
 
-/// The speed bonus, beside the score.
+/// The speed bonus, beside the score or its heading.
 #[derive(Component)]
 struct BonusText;
+
+/// What the points are multiplied by in alchemy blitz, beside the heading of the clock.
+#[derive(Component)]
+struct MultiplierText;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
@@ -48,6 +56,7 @@ pub fn plugin(app: &mut App) {
             update_level,
             update_clock,
             update_bonus,
+            update_multiplier,
         )
             .in_set(Frame::Draw),
     );
@@ -64,10 +73,19 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         at(places.title, z::HUD),
     ));
     let (leveled, timed) = (When::Leveled.on(on), When::Timed.on(on));
+    let (multiplied, unmultiplied) = (When::Multiplied.on(on), When::Unmultiplied.on(on));
+    // With a multiplier, scores and times get too long to have anything beside them. So the bonus and
+    // the multiplier are at the end of the headings, whose lines are shorter for it.
+    let (score_width, level_width) = (places.score_width, places.level_width);
+    let short_score = score_width - BONUS_ROOM * scale;
+    let short_time = level_width - MULTIPLIER_ROOM * scale;
     for (shown, title, left, width) in [
-        (shown, "SCORE", places.score, places.score_width),
-        (leveled, "LEVEL", places.level, places.level_width),
-        (timed, "TIME", places.level, places.level_width),
+        (leveled, "SCORE", places.score, score_width),
+        (unmultiplied, "SCORE", places.score, score_width),
+        (multiplied, "SCORE", places.score, short_score),
+        (leveled, "LEVEL", places.level, level_width),
+        (unmultiplied, "TIME", places.level, level_width),
+        (multiplied, "TIME", places.level, short_time),
     ] {
         spawn_heading(commands, shown, title, left, width, scale, z::HUD);
     }
@@ -88,12 +106,23 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         number("", scale, at(places.level + below, z::HUD)),
     ));
 
+    let score_end = places.score + Vec2::X * score_width;
+    for (shown, place) in [(unmultiplied, score_end + below), (multiplied, score_end)] {
+        commands.spawn((
+            shown,
+            BonusText,
+            text("", 26.0 * scale, 0.02, FIERY),
+            Anchor::CENTER_RIGHT,
+            at(place, z::HUD),
+        ));
+    }
+
     commands.spawn((
-        timed,
-        BonusText,
-        text("", 26.0 * scale, 0.02, FIERY),
+        multiplied,
+        MultiplierText,
+        text("", 30.0 * scale, 0.02, GOLDEN),
         Anchor::CENTER_RIGHT,
-        at(places.score + below + Vec2::X * places.score_width, z::HUD),
+        at(places.level + Vec2::X * level_width, z::HUD),
     ));
 
     let rows = [
@@ -170,6 +199,16 @@ fn update_bonus(game: Res<Game>, mut texts: Query<&mut Text2d, With<BonusText>>)
     };
     for mut text in &mut texts {
         set_text(&mut text, bonus.clone());
+    }
+}
+
+fn update_multiplier(game: Res<Game>, mut texts: Query<&mut Text2d, With<MultiplierText>>) {
+    let multiplier = match game.visible_sim().multiplier() {
+        None => String::new(),
+        Some(multiplier) => format!("x{multiplier}"),
+    };
+    for mut text in &mut texts {
+        set_text(&mut text, multiplier.clone());
     }
 }
 

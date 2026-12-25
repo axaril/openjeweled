@@ -3,7 +3,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed` or `over` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy` or `over` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -83,6 +83,8 @@ enum Step {
     DragSwap,
     /// Start a game of blitz, from this seed.
     NewBlitz(u64),
+    /// The same for alchemy blitz.
+    NewAlchemy(u64),
     /// Keep swapping until this holds.
     PlayUntil(fn(&Game) -> bool),
     /// Keep swapping until there is a swap that causes such an event, and make it.
@@ -279,6 +281,9 @@ fn run(
         }
         Step::NewGame(seed) => commands.insert_resource(Game::new(seed, Variant::Classic)),
         Step::NewBlitz(seed) => commands.insert_resource(Game::new(seed, Variant::Blitz)),
+        Step::NewAlchemy(seed) => {
+            commands.insert_resource(Game::new(seed, Variant::Alchemy));
+        }
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
                 demo.click(pos_center(p));

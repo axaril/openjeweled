@@ -64,6 +64,10 @@ enum Sound {
     /// Blazing speed begins, and goes on. The latter is played in a loop.
     Ignite,
     Blaze,
+    /// Tiles turn in alchemy blitz: to lead, or some of them to gold.
+    Flip(bool),
+    /// The whole board is gold.
+    Gild,
     /// The way from one scene to another.
     Warp,
     /// The opening of the main menu, from when the gems gather.
@@ -71,7 +75,7 @@ enum Sound {
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 41] = [
+const LOUDNESS: [(Sound, f32); 44] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -111,6 +115,9 @@ const LOUDNESS: [(Sound, f32); 41] = [
     (Sound::Speed(8), 0.07),
     (Sound::Ignite, 0.16),
     (Sound::Blaze, 0.06),
+    (Sound::Flip(false), 0.045),
+    (Sound::Flip(true), 0.055),
+    (Sound::Gild, 0.16),
     (Sound::Warp, 0.1),
     (Sound::Opening, 0.12),
 ];
@@ -336,6 +343,8 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
     // Of matches made at the same moment, only the one deepest in its chain is heard.
     let mut deepest: Option<u32> = None;
     let mut has_landed = false;
+    // The same for tiles that turn: gold rather than lead.
+    let mut flipped: Option<bool> = None;
     for event in events {
         match event {
             Event::Matched(m) => {
@@ -366,10 +375,13 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::TimeUp => sounds.push(Sound::LevelUp),
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
+            Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),
+            Event::BoardGilded { .. } => sounds.push(Sound::Gild),
             Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }
     sounds.extend(deepest.map(match_sound));
+    sounds.extend(flipped.map(Sound::Flip));
     // Last, as it matters least when too many play at once.
     sounds.extend(has_landed.then_some(Sound::Land));
     sounds
@@ -396,6 +408,7 @@ fn varies(sound: Sound) -> bool {
             | Sound::Arc
             | Sound::Shatter
             | Sound::Land
+            | Sound::Flip(_)
     )
 }
 

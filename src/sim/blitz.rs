@@ -1,16 +1,16 @@
-//! The rules that only blitz has: the clock, and the end of the game. Those for being quick are in
+//! The rules that only blitz and alchemy blitz have: the clock, and the end of the game. Those for being quick are in
 //! `speed.rs`, and the final hurrah in `hurrah.rs`.
 
 use super::{Event, Sim, TICK_HZ, speed::Speed};
 
-/// How long a game lasts, in ticks.
+/// How long a game of blitz lasts, in ticks.
 pub const BLITZ_TIME: u32 = 60 * TICK_HZ as u32;
 /// How long after the time is up the final hurrah begins, in ticks. Later if the board is not at rest.
 const HURRAH_AFTER: u32 = (1.25 * TICK_HZ) as u32;
 /// How long the board is shown at rest before the game is over, in ticks.
 const OUTRO: u32 = (1.5 * TICK_HZ) as u32;
 
-/// What a game of blitz keeps track of besides the board.
+/// What a game against the clock keeps track of besides the board.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Blitz {
     /// The clock waits for the opening drop, or for the first move if that is sooner.
@@ -24,10 +24,11 @@ pub(super) struct Blitz {
 }
 
 impl Blitz {
-    pub(super) fn new() -> Self {
+    /// `time` is how long it lasts, in ticks.
+    pub(super) fn new(time: u32) -> Self {
         Self {
             has_started: false,
-            left: BLITZ_TIME,
+            left: time,
             until_hurrah: HURRAH_AFTER,
             rested: 0,
             speed: Speed::default(),
@@ -36,6 +37,10 @@ impl Blitz {
 
     pub(super) fn time_left(&self) -> u32 {
         self.left
+    }
+
+    pub(super) fn add_time(&mut self, ticks: u32) {
+        self.left += ticks;
     }
 
     /// Whether the time is up. Blazing speed that is left at 0 is played out first.

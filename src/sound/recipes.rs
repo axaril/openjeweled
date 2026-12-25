@@ -34,6 +34,8 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
         Sound::Speed(step) => return speed(step, loudness),
         Sound::Ignite => return ignite(loudness),
         Sound::Blaze => return blaze(loudness),
+        Sound::Flip(is_gold) => return vec![flip(is_gold, loudness)],
+        Sound::Gild => return gild(loudness),
         Sound::Warp => return warp(loudness),
         Sound::Opening => return opening(loudness),
         Sound::Land => return vec![land(loudness)],
@@ -446,6 +448,41 @@ fn blaze(loudness: f32) -> Vec<Vec<f32>> {
         looped
     };
     sides.into_iter().map(blend).collect()
+}
+
+/// Metal plates that turn over one after another. Lead clacks, and gold rings as well.
+fn flip(is_gold: bool, loudness: f32) -> Vec<f32> {
+    let mut t = Track::default();
+    for i in 0..6 {
+        let at = 0.045 * i as f32;
+        let level = 1.0 - 0.12 * i as f32;
+        t.rush(at, 0.05, (1500.0, 900.0), 1.2, 0.5 * level, fall);
+        t.pure(at, 310.0 + 25.0 * i as f32, 0.03, 0.8 * level);
+        if is_gold {
+            t.ring(at + 0.02, note(17 + i), 0.12, 0.3 * level);
+        }
+    }
+    t.finish(loudness)
+}
+
+/// The whole board is gold: a gong, a run of bells that climbs as the light spreads, and voices.
+fn gild(loudness: f32) -> Vec<Vec<f32>> {
+    wide(0.3, |t| {
+        t.rush(0.0, 0.7, (900.0, 6500.0), 1.0, 0.35, swell);
+        t.rush(0.5, 1.2, (7000.0, 3000.0), 0.8, 0.2, fall);
+    })
+    .map(|mut t| {
+        t.glide(0.0, 0.8, (98.0, 73.4), 0.8, fall);
+        t.ring(0.0, note(0), 0.45, 0.5);
+        for i in 0..12 {
+            t.ring(0.08 * i as f32, note(8 + i), 0.3, 0.22);
+        }
+        for step in [0, 2, 3, 5] {
+            t.choir(0.5, note(5 + step), 1.4, 0.4, AH);
+        }
+        t.finish(loudness)
+    })
+    .into()
 }
 
 /// The picture is sucked in and comes out again: a gust that rises, then sinks as it opens. The times go

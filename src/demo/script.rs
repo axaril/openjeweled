@@ -4,7 +4,7 @@ use super::{Spot, Step};
 use crate::{
     game::{Action, Game},
     layout::{Orientation, pos_center},
-    sim::{Event, Gem, Pos, Setup, SpecialKind, Variant},
+    sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
     ui::Places,
 };
 use bevy::prelude::*;
@@ -18,6 +18,7 @@ const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
 const CLASSIC: Spot = |places| places.title_menu().buttons.middle(0);
 const BLITZ: Spot = |places| places.title_menu().buttons.middle(1);
+const ALCHEMY: Spot = |places| places.title_menu().buttons.middle(2);
 const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
@@ -40,6 +41,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("warps", warps()),
         ("blitz", blitz()),
         ("speed", speed()),
+        ("alchemy", alchemy()),
         ("over", over()),
     ]
     .into_iter()
@@ -688,6 +690,66 @@ fn speed() -> Vec<Step> {
             !sim.is_blazing() && sim.speed_bonus() == 0 && sim.ignition().is_none()
         }),
         Shot("21f-over"),
+        Wait(0.3),
+    ]
+}
+
+/// How many tiles are gold.
+fn gold(game: &Game) -> usize {
+    let sim = game.visible_sim();
+    positions()
+        .filter(|p| sim.metal(*p) == Some(Metal::Gold))
+        .count()
+}
+
+/// Turning a whole board to gold in alchemy blitz, and then most of another in portrait.
+fn alchemy() -> Vec<Step> {
+    use Step::*;
+    vec![
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Shot("25-title"),
+        Press(ALCHEMY),
+        Wait(2.5),
+        Check("a game of alchemy blitz has started", |g| {
+            g.is_playing()
+                && g.variant() == Variant::Alchemy
+                && g.seconds_left().is_some_and(|left| left > 170)
+        }),
+        NewAlchemy(7),
+        Wait(2.5),
+        Shot("25a-stone"),
+        PlayFor(|e| matches!(e, Event::Flipped { .. })),
+        Wait(0.35),
+        Shot("25b-fading"),
+        Wait(1.5),
+        Shot("25c-lead"),
+        PlayUntil(|g| gold(g) >= 24),
+        Wait(1.5),
+        Shot("25d-gold"),
+        PlayUntil(|g| gold(g) >= 48),
+        Wait(1.5),
+        Shot("25e-mostly-gold"),
+        // Looks for the last flip itself, to be there when it happens.
+        PlayFor(|e| matches!(e, Event::BoardGilded { .. })),
+        Wait(0.5),
+        Shot("25f-all-gold"),
+        Wait(0.35),
+        Shot("25g-wave"),
+        Wait(0.35),
+        Shot("25h-wave"),
+        Wait(1.5),
+        Check("the multiplier has gone up", |g| {
+            g.is_playing() && g.visible_sim().multiplier() >= Some(2)
+        }),
+        Shot("25i-anew"),
+        Resize(450.0, 900.0),
+        PlayUntil(|g| gold(g) >= 24),
+        Wait(1.5),
+        Shot("25j-portrait"),
+        PlayUntil(|g| g.visible_sim().is_blazing()),
+        Wait(0.6),
+        Shot("25k-blazing"),
         Wait(0.3),
     ]
 }

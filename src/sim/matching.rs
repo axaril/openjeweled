@@ -173,7 +173,7 @@ pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
 }
 
 /// The rows, then the columns, of three or more that a match is made of.
-fn lines(cells: &[Pos]) -> Vec<Vec<Pos>> {
+pub fn lines(cells: &[Pos]) -> Vec<Vec<Pos>> {
     let mask = mask(cells);
     let mut lines = Vec::new();
     for (row, col) in [(0, 1), (1, 0)] {

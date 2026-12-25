@@ -1,7 +1,7 @@
 //! Spawns the effects, each made of what it is drawn with, how long it lasts and how it moves.
 
 use super::{
-    COMPLIMENTS, Compliment, Following,
+    COMPLIMENTS, Compliment, Following, GOLDEN,
     art::{CHAIN_FLASH, Drawn, EffectArt},
     burst, chain,
     motion::{Bursting, Fading, Tumbling},
@@ -60,6 +60,11 @@ const STAR_SIZE: f32 = 2.2;
 const BURST_LIFE: f32 = 1.1;
 const BURST_WARP_SIZE: f32 = 3.4;
 const BURST_WARP_LIFE: f32 = 1.3;
+
+/// The picture is bent away from the last tile when the whole board is gold: for how long, in seconds, and
+/// how large that warp is.
+const GILD_WARP_LIFE: f32 = 1.2;
+const GILD_WARP_SIZE: f32 = 3.0;
 
 /// Scatter that needs no RNG: `n` picks a well-spread value from 0 to 1.
 fn spread(n: u32) -> f32 {
@@ -151,6 +156,22 @@ impl Stage<'_, '_> {
         for color in 0..COLORS {
             self.scatter_shards(color, center);
         }
+    }
+
+    /// The whole board is gold, the last of it from here. `reward` is in ticks.
+    pub(super) fn show_gilding(&mut self, from: Pos, multiplier: u32, reward: u32) {
+        self.warp(pos_center(from), GILD_WARP_LIFE, GILD_WARP_SIZE);
+        let mut text = format!("Multiplier x{multiplier}");
+        let left = seconds(reward).round() as u32;
+        if left > 0 {
+            text += &format!("\n+{}:{:02}", left / 60, left % 60);
+        }
+        self.commands.spawn((
+            popup(text, 80.0, GOLDEN, 4.0),
+            // Above the middle, where there may be a compliment.
+            at(BOARD + BOARD_SIZE * Vec2::new(0.5, 0.25), z::POPUPS + 1.0),
+            Fading::new(2.4).popping(),
+        ));
     }
 
     /// Show text over the middle of the board. `life` is in seconds.

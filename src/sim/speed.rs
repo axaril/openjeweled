@@ -1,11 +1,9 @@
-//! The speed bonus of blitz, the ignition meter that it unlocks, and blazing speed.
+//! The speed bonus of blitz and alchemy blitz, the ignition meter that it unlocks, and blazing speed.
 //!
 //! After `assets/BLITZ_SPEC.md`, `assets/blazing_speed.md` and `assets/protection_rules.md`. The last two count in hundredths of a
 //! second, and in points that blitz multiplies by five.
 
-use super::{
-    Event, GemState, MoveId, Pos, Sim, TICK_HZ, explosions::ticks, positions, variant::Rules,
-};
+use super::{Event, GemState, MoveId, Pos, Sim, TICK_HZ, explosions::ticks, positions};
 
 /// The first bonus takes this many matches, within so many seconds.
 const FIRST_MATCHES: usize = 3;
@@ -182,15 +180,13 @@ impl Speed {
 
 impl Sim {
     fn speed(&self) -> Option<&Speed> {
-        match &self.rules {
-            Rules::Classic(_) => None,
-            Rules::Blitz(blitz) => Some(&blitz.speed),
-        }
+        self.rules.blitz().map(|blitz| &blitz.speed)
     }
 
     /// The bonus that the latest match has earned, or 0.
     pub fn speed_bonus(&self) -> u32 {
-        self.speed().map_or(0, |speed| bonus(speed.streak))
+        let factor = self.multiplier().unwrap_or(1);
+        self.speed().map_or(0, |speed| bonus(speed.streak) * factor)
     }
 
     pub fn is_blazing(&self) -> bool {
@@ -247,19 +243,21 @@ impl Sim {
         if !self.accepts_moves() {
             return;
         }
-        let Rules::Blitz(blitz) = &mut self.rules else {
+        let factor = self.multiplier().unwrap_or(1);
+        let Some(blitz) = self.rules.blitz_mut() else {
             return;
         };
         let Some(credit) = blitz.speed.credit(id) else {
             return;
         };
         // Not a part of the points of the move, or every quick one would earn a compliment and a replay.
-        self.score += credit.bonus;
+        let points = credit.bonus * factor;
+        self.score += points;
         // None for the second match of a swap.
-        if credit.bonus > 0 {
+        if points > 0 {
             events.push(Event::SpeedBonus {
                 at,
-                points: credit.bonus,
+                points,
                 streak: credit.streak,
             });
         }
@@ -271,7 +269,7 @@ impl Sim {
     /// For tests: a streak that has just unlocked the meter.
     #[cfg(test)]
     pub(super) fn unlock_meter(&mut self) {
-        if let Rules::Blitz(blitz) = &mut self.rules {
+        if let Some(blitz) = self.rules.blitz_mut() {
             blitz.speed = Speed {
                 matched: [Some(0); FIRST_MATCHES - 1],
                 streak: TOP_STREAK,
@@ -283,7 +281,7 @@ impl Sim {
     /// For tests: blazing speed that has just begun.
     #[cfg(test)]
     pub(super) fn set_ablaze(&mut self) {
-        if let Rules::Blitz(blitz) = &mut self.rules {
+        if let Some(blitz) = self.rules.blitz_mut() {
             blitz.speed = Speed {
                 matched: [Some(0); FIRST_MATCHES - 1],
                 streak: 2 * TOP_STREAK,

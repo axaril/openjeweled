@@ -46,6 +46,8 @@ const COMPLIMENTS: [&str; COMPLIMENT_TIERS] = [
 
 /// The colour of what has to do with speed.
 pub const FIERY: Color = Color::srgb(1.0, 0.62, 0.16);
+/// The colour of what has to do with gold.
+pub const GOLDEN: Color = Color::srgb(1.0, 0.84, 0.36);
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((
@@ -105,8 +107,15 @@ fn spawn(
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
             Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::TimeUp => stage.announce("Time's up!", 1.8),
+            Event::BoardGilded {
+                from,
+                multiplier,
+                reward,
+            } => stage.show_gilding(*from, *multiplier, *reward),
             // Shown with the points of its match.
             Event::SpeedBonus { .. } => {}
+            // `board/tiles.rs` turns them.
+            Event::Flipped { .. } => {}
             Event::Landed | Event::SwapRejected | Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }

@@ -7,6 +7,7 @@
 //! Everything that affects the outcome (including the RNG) lives in [`Sim`], so a clone
 //! of it plus the swaps (and debug setups) that followed reproduces the same game. Replays rely on this.
 
+mod alchemy;
 mod blitz;
 mod classic;
 mod clearing;
@@ -31,6 +32,7 @@ mod tests;
 mod variant;
 mod waiting;
 
+pub use alchemy::Metal;
 pub use compliments::COMPLIMENT_TIERS;
 pub use event::*;
 pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach};

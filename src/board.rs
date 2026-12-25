@@ -1,8 +1,10 @@
 //! Draws the gems. `pose` says where, and `specials` draws what is special about some of them.
+//! `tiles` draws what is below them in alchemy blitz.
 //! `marker.rs` draws the markers on them.
 
 mod pose;
 mod specials;
+mod tiles;
 
 use crate::{
     Frame,
@@ -97,7 +99,8 @@ impl GemView {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, (load, spawn_tiles, spawn_heat))
+    app.add_plugins(tiles::plugin)
+        .add_systems(Startup, (load, spawn_tiles, spawn_heat))
         .add_systems(Update, (show_tiles, heat_up, draw_gems).in_set(Frame::Draw));
 }
 

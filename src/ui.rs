@@ -43,6 +43,9 @@ enum When {
     /// The same, but only in games with levels, or with a time limit.
     Leveled,
     Timed,
+    /// With a time limit, and with a multiplier or without one.
+    Multiplied,
+    Unmultiplied,
     ReplayOffered,
     Replaying,
     Menu,
@@ -63,6 +66,8 @@ impl When {
             When::InGame => !game.is_at_title(),
             When::Leveled => !game.is_at_title() && game.level().is_some(),
             When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
+            When::Multiplied => When::Timed.holds(game) && game.multiplier().is_some(),
+            When::Unmultiplied => When::Timed.holds(game) && game.multiplier().is_none(),
             When::ReplayOffered => game.replay_offered(),
             When::Replaying => game.is_replaying(),
             When::Menu => game.is_paused(),

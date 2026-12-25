@@ -197,7 +197,8 @@ mod tests {
         let mut checked = 0;
         let classic = (0..5).map(|seed| (seed, Variant::Classic));
         let blitz = (0..5).map(|seed| (seed, Variant::Blitz));
-        for game in classic.chain(blitz) {
+        let alchemy = (0..5).map(|seed| (seed, Variant::Alchemy));
+        for game in classic.chain(blitz).chain(alchemy) {
             // Fast enough that moves overlap.
             play(game, 40_000, 40, |session, event| {
                 let &Event::MoveFinished { move_id, .. } = event else {

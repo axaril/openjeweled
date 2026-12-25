@@ -240,6 +240,7 @@ mod tests {
         assert!(parse(&text.replacen("progress:0", "progress:2499", 1)).is_ok());
         assert!(parse(&text.replacen("progress:0", "progress:2500", 1)).is_err());
         assert!(Sim::new(1, Variant::Blitz).save().is_none());
+        assert!(Sim::new(1, Variant::Alchemy).save().is_none());
     }
 
     #[test]

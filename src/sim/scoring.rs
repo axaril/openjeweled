@@ -13,7 +13,7 @@ const FLAME_POINTS: u32 = 20;
 const BLAST_POINTS: u32 = 20;
 /// For each gem that a lightning gem or a hypercube destroys.
 const STRIKE_POINTS: u32 = 50;
-/// Blitz multiplies all base points by this. The speed bonus has it included already.
+/// Blitz, and alchemy blitz as well, multiplies all base points by this. The speed bonus has it included already.
 const BLITZ_FACTOR: u32 = 5;
 
 /// A move whose cascades are still running, and what it has scored so far.
@@ -51,7 +51,8 @@ impl Sim {
     }
 
     /// Add base points to the score and to the move that earned them. Returns how many there are once
-    /// they are multiplied: by the level in classic, and by the same for all in blitz.
+    /// they are multiplied: by the level in classic, by the same for all in blitz,
+    /// and in alchemy blitz also by its multiplier.
     pub(super) fn award(&mut self, points: u32, cause: Cause) -> u32 {
         let points = match &mut self.rules {
             Rules::Classic(classic) => {
@@ -59,6 +60,7 @@ impl Sim {
                 points * classic.level
             }
             Rules::Blitz(_) => points * BLITZ_FACTOR,
+            Rules::Alchemy(alchemy) => points * BLITZ_FACTOR * alchemy.multiplier(),
         };
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {

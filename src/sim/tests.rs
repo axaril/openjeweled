@@ -1660,3 +1660,244 @@ fn moves_keep_a_tally_of_what_they_do() {
     };
     assert_eq!(tally_at_first(&mut sim), all);
 }
+
+/// A game of alchemy blitz with this board, whose clock has started.
+fn alchemy_board() -> Sim {
+    let mut sim = board(PLAIN);
+    sim.rules = variant::Rules::new(Variant::Alchemy);
+    sim.step();
+    sim
+}
+
+fn alchemy(sim: &mut Sim) -> &mut alchemy::Alchemy {
+    match &mut sim.rules {
+        variant::Rules::Alchemy(alchemy) => alchemy,
+        _ => panic!("it is alchemy blitz"),
+    }
+}
+
+/// Step until something has turned tiles, and return the events of that tick.
+fn step_to_flip(sim: &mut Sim) -> Vec<Event> {
+    for _ in 0..1_000 {
+        let events = sim.step();
+        if events.iter().any(|e| matches!(e, Event::Flipped { .. })) {
+            return events;
+        }
+    }
+    panic!("nothing has turned");
+}
+
+fn tiles_of(sim: &Sim, metal: Metal) -> Vec<Pos> {
+    positions()
+        .filter(|p| sim.metal(*p) == Some(metal))
+        .collect()
+}
+
+#[test]
+fn a_match_flips_the_row_it_is_in_up_to_gold() {
+    let mut sim = alchemy_board();
+    assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
+    // One tile is ahead, and one is done.
+    alchemy(&mut sim).tiles[7][5] = Metal::Lead;
+    alchemy(&mut sim).tiles[7][6] = Metal::Gold;
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    let events = step_to_flip(&mut sim);
+    let flipped = events.iter().find_map(|e| match e {
+        Event::Flipped {
+            tiles, makes_gold, ..
+        } => Some((tiles.len(), *makes_gold)),
+        _ => None,
+    });
+    assert_eq!(flipped, Some((7, true)));
+    assert_eq!(tiles_of(&sim, Metal::Lead).len(), 6);
+    assert!(tiles_of(&sim, Metal::Lead).iter().all(|p| p.row == 7));
+    let gold = [Pos::new(7, 5), Pos::new(7, 6)];
+    assert_eq!(tiles_of(&sim, Metal::Gold), gold);
+}
+
+#[test]
+fn crossing_lines_flip_a_row_and_a_column_once() {
+    let mut sim = alchemy_board();
+    // A T: the row 4 from 2 to 4, and the column 3 from 4 to 6.
+    let cells = [(4, 2), (4, 3), (4, 4), (5, 3), (6, 3)].map(|(row, col)| Pos::new(row, col));
+    let cause = Cause {
+        move_id: 0,
+        depth: 0,
+    };
+    let matched = sim.clear_match(0, cells.to_vec(), cause);
+    let mut state = *alchemy(&mut sim);
+    sim.step_alchemy(&mut state, &mut vec![Event::Matched(matched)]);
+    sim.rules = variant::Rules::Alchemy(state);
+    let lead = tiles_of(&sim, Metal::Lead);
+    assert_eq!(lead.len(), 15);
+    assert!(lead.iter().all(|p| p.row == 4 || p.col == 3));
+    assert!(tiles_of(&sim, Metal::Gold).is_empty());
+}
+
+#[test]
+fn what_special_gems_destroy_flips_its_tile() {
+    // The flame gem lands at the end of the bottom row, so the row above it is hit.
+    let mut sim = alchemy_board();
+    make_flame(&mut sim, 6, 2);
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    step_to_flip(&mut sim);
+    let above: Vec<Pos> = (1..4).map(|col| Pos::new(6, col)).collect();
+    let lead = tiles_of(&sim, Metal::Lead);
+    assert_eq!(lead.len(), 7 + 3, "{lead:?}");
+    assert!(above.iter().all(|p| lead.contains(p)));
+    // The gem beside the match is in its row, and then the flame gem destroys it as well.
+    assert_eq!(tiles_of(&sim, Metal::Gold), [Pos::new(7, 3)]);
+
+    // Lightning destroys the row that the match has turned already, and a column.
+    let mut sim = alchemy_board();
+    make_special(&mut sim, 6, 2, SpecialKind::Lightning);
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    step_to_flip(&mut sim);
+    while sim.is_detonating() {
+        sim.step();
+    }
+    let gold = tiles_of(&sim, Metal::Gold);
+    assert!((0..8).all(|col| gold.contains(&Pos::new(7, col))));
+    assert!((0..7).all(|row| sim.metal(Pos::new(row, 2)) == Some(Metal::Lead)));
+}
+
+/// The board is gold but for the bottom row, which is lead.
+fn gild_all_but_the_bottom(sim: &mut Sim) {
+    alchemy(sim).tiles = [[Metal::Gold; SIZE]; SIZE];
+    alchemy(sim).tiles[7] = [Metal::Lead; SIZE];
+}
+
+#[test]
+fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
+    let mut multiplier = 1;
+    let mut earned = Vec::new();
+    let mut state = alchemy::Alchemy::new();
+    for _ in 0..5 {
+        let mut sim = alchemy_board();
+        sim.rules = variant::Rules::Alchemy(state);
+        gild_all_but_the_bottom(&mut sim);
+        // Far from full, so that all of the reward fits.
+        alchemy(&mut sim).blitz.set_time_left(60 * 120);
+        assert!(sim.swap(swap((7, 2), (6, 2))));
+        let before = loop {
+            let before = sim.time_left().unwrap();
+            let events = sim.step();
+            let gilded = events.iter().find_map(|e| match e {
+                Event::BoardGilded {
+                    multiplier, reward, ..
+                } => Some((*multiplier, *reward)),
+                _ => None,
+            });
+            if let Some((now, reward)) = gilded {
+                // The match itself still scores as before.
+                assert_eq!(matches(&events)[0].points, 250 * multiplier);
+                multiplier += 1;
+                assert_eq!((now, sim.multiplier()), (multiplier, Some(multiplier)));
+                earned.push(reward / 120);
+                break before + reward;
+            }
+        };
+        assert_eq!(sim.time_left(), Some(before));
+        assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
+        state = *alchemy(&mut sim);
+    }
+    assert_eq!(earned, [135, 90, 45, 30, 29]);
+}
+
+#[test]
+fn the_clock_never_shows_more_than_five_minutes() {
+    let mut sim = alchemy_board();
+    gild_all_but_the_bottom(&mut sim);
+    // The first board earns 2:15, but there is only room for 1:00.
+    alchemy(&mut sim).blitz.set_time_left(4 * 60 * 120);
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    let reward = loop {
+        let before = sim.time_left().unwrap();
+        let events = sim.step();
+        if let Some(Event::BoardGilded { reward, .. }) = events
+            .iter()
+            .find(|e| matches!(e, Event::BoardGilded { .. }))
+        {
+            assert_eq!(before + reward, 5 * 60 * 120);
+            break *reward;
+        }
+    };
+    assert_eq!(sim.time_left(), Some(5 * 60 * 120));
+    assert!((60 * 120..62 * 120).contains(&reward), "{reward}");
+}
+
+#[test]
+fn no_time_is_earned_once_it_is_up() {
+    let mut sim = alchemy_board();
+    gild_all_but_the_bottom(&mut sim);
+    make_flame(&mut sim, 7, 4);
+    alchemy(&mut sim).tiles[7] = [Metal::Gold; SIZE];
+    alchemy(&mut sim).tiles[7][4] = Metal::Lead;
+    alchemy(&mut sim).blitz.set_time_left(1);
+    assert!(sim.step().contains(&Event::TimeUp));
+    let mut rewards = Vec::new();
+    loop {
+        let events = sim.step();
+        rewards.extend(events.iter().filter_map(|e| match e {
+            Event::BoardGilded { reward, .. } => Some(*reward),
+            _ => None,
+        }));
+        if events.contains(&Event::GameOver) {
+            break;
+        }
+    }
+    assert_eq!((rewards[0], sim.time_left()), (0, Some(0)));
+    assert!(sim.multiplier() >= Some(2) && !sim.accepts_moves());
+}
+
+#[test]
+fn alchemy_lasts_three_minutes_and_multiplies_all_points() {
+    let mut sim = Sim::new(3, Variant::Alchemy);
+    assert_eq!(sim.time_left(), Some(3 * 60 * 120));
+    alchemy(&mut sim).blitz.set_time_left(0);
+    assert_eq!(Sim::new(3, Variant::Blitz).metal(Pos::new(0, 0)), None);
+
+    // The speed bonus as well.
+    let mut sim = alchemy_board();
+    sim.unlock_meter();
+    assert_eq!(sim.speed_bonus(), 1_000);
+    gild_all_but_the_bottom(&mut sim);
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    while sim.multiplier() == Some(1) {
+        sim.step();
+    }
+    assert_eq!(sim.speed_bonus() % 2_000, 0);
+    assert!(sim.speed_bonus() > 0);
+}
+
+/// Not a check: prints how a bot that makes a move whenever a time has passed does, for tuning.
+/// `cargo test gilding -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn gilding() {
+    for every in [120, 240, 360] {
+        for seed in 0..4 {
+            let mut sim = Sim::new(seed, Variant::Alchemy);
+            let mut gilded = Vec::new();
+            while sim.tick < 30 * 60 * 120 {
+                if sim.tick.is_multiple_of(every)
+                    && let Some(swap) = sim.suggest_move()
+                {
+                    sim.swap(swap);
+                }
+                let events = sim.step();
+                if events
+                    .iter()
+                    .any(|e| matches!(e, Event::BoardGilded { .. }))
+                {
+                    gilded.push(sim.next_move_id());
+                }
+                if events.contains(&Event::GameOver) {
+                    break;
+                }
+            }
+            let (minutes, score) = (sim.tick / 7_200, sim.score);
+            println!("every {every}, {minutes} min, {score}: gold after moves {gilded:?}");
+        }
+    }
+}
