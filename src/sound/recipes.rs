@@ -10,7 +10,6 @@ use super::{
     scores::{self, Score},
     synth::{AH, OH, Track, fade, fall, hold, swell},
 };
-use crate::effects::COMPLIMENTS;
 use std::f32::consts::FRAC_PI_2;
 
 /// The notes of the scale that all the music uses, in semitones. Any of them sound well
@@ -36,7 +35,7 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
         Sound::Ignite => return ignite(loudness),
         Sound::Blaze => return blaze(loudness),
         Sound::Land => return vec![land(loudness)],
-        Sound::Praise(place) => return vec![praise(place, loudness)],
+        Sound::Praise(tier) => return vec![praise(tier, loudness)],
         Sound::Shuffle => return vec![shuffle(loudness)],
         Sound::Match(depth @ 1..) => {
             // A semitone higher for each match in a chain.
@@ -476,19 +475,18 @@ fn land(loudness: f32) -> Vec<f32> {
 }
 
 /// The choir for a compliment.
-fn praise(place: usize, loudness: f32) -> Vec<f32> {
+fn praise(tier: usize, loudness: f32) -> Vec<f32> {
     let mut t = Track::default();
     // Voices that rise to a chord. The better the move, the longer and the higher.
-    let rank = COMPLIMENTS.len() - 1 - place.min(COMPLIMENTS.len() - 1);
-    let life = if rank < 2 { 1.0 } else { 1.65 };
+    let life = if tier < 3 { 1.0 } else { 1.65 };
     for step in [0, 2, 3] {
-        t.choir(0.0, note(2 + rank + step), 0.35, 0.9, AH);
+        t.choir(0.0, note(1 + tier + step), 0.35, 0.9, AH);
     }
     for step in [0, 2, 3, 5] {
-        t.choir(0.22, note(4 + rank + step), life, 0.6, AH);
+        t.choir(0.22, note(3 + tier + step), life, 0.6, AH);
     }
     t.glide(0.22, 0.4, (80.0, 45.0), 0.4, fade);
-    for i in 0..=2 * rank {
+    for i in 0..(2 * tier).saturating_sub(1) {
         t.ring(0.26 + 0.06 * i as f32, note(15 + i), 0.3, 0.2);
     }
     t.finish(loudness)

@@ -7,9 +7,6 @@
 use crate::sim::{Event, MoveId, Setup, Sim, Swap, TICK_HZ, Variant};
 use std::collections::VecDeque;
 
-/// Points a single move, including its cascades, must score to earn a replay.
-pub const AWESOME_POINTS: u32 = 300;
-
 /// In ticks, as are the times below.
 const SECOND: u64 = TICK_HZ as u64;
 /// How far back a replay can reach. Longer chains lose their beginning.
@@ -172,14 +169,14 @@ impl Replay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::SpecialKind;
+    use crate::sim::{COMPLIMENT_TIERS, SpecialKind};
 
-    /// Play available moves at an interval, handing each finished move to `check`.
+    /// Play available moves at an interval, handing each event to `check`.
     fn play(
         (seed, variant): (u64, Variant),
         ticks: u32,
         every: u32,
-        mut check: impl FnMut(&Session, MoveId, u32),
+        mut check: impl FnMut(&Session, &Event),
     ) {
         let mut session = Session::new(seed, variant);
         for tick in 0..ticks {
@@ -190,9 +187,7 @@ mod tests {
                 }
             }
             for event in session.step() {
-                if let Event::MoveFinished { move_id, points } = event {
-                    check(&session, move_id, points);
-                }
+                check(&session, &event);
             }
         }
     }
@@ -204,7 +199,10 @@ mod tests {
         let blitz = (0..5).map(|seed| (seed, Variant::Blitz));
         for game in classic.chain(blitz) {
             // Fast enough that moves overlap.
-            play(game, 40_000, 40, |session, move_id, _| {
+            play(game, 40_000, 40, |session, event| {
+                let &Event::MoveFinished { move_id, .. } = event else {
+                    return;
+                };
                 let mut replay = session.replay_of(move_id);
                 while replay.sim().tick < session.sim().tick {
                     replay.step();
@@ -248,27 +246,29 @@ mod tests {
         }
     }
 
-    /// Not a check of correctness: prints how often moves earn a replay, for tuning.
+    /// Not a check of correctness: prints how often moves earn compliments, for tuning.
     /// `cargo test tuning -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn tuning() {
-        let mut points: Vec<u32> = Vec::new();
+        let (mut moves, mut praised) = (0, [0; COMPLIMENT_TIERS]);
         for seed in 0..10 {
-            play((seed, Variant::Classic), 60_000, 180, |_, _, p| {
-                points.push(p)
-            });
-        }
-        for threshold in [200, 300, 400, 500, 600, 800, 1000] {
-            let n = points.iter().filter(|&&p| p >= threshold).count();
-            println!(
-                "{threshold}+: 1 in {:.0} moves",
-                points.len() as f64 / n as f64
+            play(
+                (seed, Variant::Classic),
+                60_000,
+                180,
+                |_, event| match event {
+                    Event::MoveFinished { .. } => moves += 1,
+                    Event::Praised { tier, .. } => praised[*tier] += 1,
+                    _ => {}
+                },
             );
         }
-        println!(
-            "average {}",
-            points.iter().sum::<u32>() / points.len() as u32
-        );
+        for (tier, n) in praised.into_iter().enumerate() {
+            println!(
+                "tier {tier}: 1 in {:.0} moves",
+                f64::from(moves) / f64::from(n)
+            );
+        }
     }
 }

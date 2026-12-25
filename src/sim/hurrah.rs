@@ -30,10 +30,7 @@ impl Sim {
                 countdown += HURRAH_STEP;
             }
         }
-        self.active.push(ActiveMove {
-            id: HURRAH.move_id,
-            points: 0,
-        });
+        self.active.push(ActiveMove::new(HURRAH.move_id));
     }
 
     /// Let a tick of the countdowns pass, and set off the gems whose turn it is. One that something
@@ -51,7 +48,11 @@ impl Sim {
                         self.trigger_hypercube(Swap { from: p, to }, HURRAH);
                     }
                 }
-                Some(0) => gem.fuse = Some(Fuse::new(0, HURRAH)),
+                Some(0) => {
+                    gem.fuse = Some(Fuse::new(0, HURRAH));
+                    // Neither matched nor hit, so nothing else counts it.
+                    self.tally(HURRAH, |tally| tally.gems += 1);
+                }
                 Some(left) => gem.countdown = Some(left - 1),
             }
         }

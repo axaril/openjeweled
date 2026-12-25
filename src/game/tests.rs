@@ -201,6 +201,44 @@ fn only_classic_offers_replays() {
     }
 }
 
+/// It covers all the moves that were under way, from the first on.
+#[test]
+fn a_replay_is_offered_once_the_moves_that_earned_it_have_finished() {
+    let mut checked = 0;
+    for seed in 0..10 {
+        let mut game = Game::new(seed, Variant::Classic);
+        // Fast enough that moves overlap.
+        for tick in 0..60 * TICK_HZ as u32 {
+            if tick % 40 == 0
+                && let Some(swap) = game.session.sim().suggest_move()
+            {
+                game.swap(swap.from, swap.to);
+            }
+            let before = game
+                .recording
+                .as_ref()
+                .map(|r| (r.first, r.running.clone()));
+            let had_offer = game.offer.as_ref().map(|offer| offer.until);
+            game.step();
+            let Some((first, running)) = before else {
+                continue;
+            };
+            let active: Vec<MoveId> = game.session.sim().active_moves().collect();
+            let is_done = running.iter().all(|id| !active.contains(id));
+            let offer = game.offer.as_ref();
+            if is_done {
+                // The move itself is shown, not only what came of it.
+                assert!(offer.unwrap().replay.sim().next_move_id() <= first);
+                checked += 1;
+            } else {
+                let is_new = offer.is_some_and(|offer| Some(offer.until) != had_offer);
+                assert!(!is_new, "offered too early");
+            }
+        }
+    }
+    assert!(checked > 10, "only {checked}");
+}
+
 #[test]
 fn a_replay_can_be_watched_again_until_three_moves_later() {
     let mut game = settled_game();

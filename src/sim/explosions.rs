@@ -86,6 +86,8 @@ impl Sim {
                 ..Fuse::new(0, cause)
             });
         }
+        // Neither matched nor hit, so nothing else counts it.
+        self.tally(cause, |tally| tally.gems += 1);
         true
     }
 
@@ -272,6 +274,10 @@ impl Sim {
         }
         let points = BLAST_POINTS * hits * (cause.depth + 1);
         self.award(points, cause);
+        self.tally(cause, |tally| {
+            tally.add_detonation(kind);
+            tally.gems += hits;
+        });
         Explosion {
             kind,
             color,

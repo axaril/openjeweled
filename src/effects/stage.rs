@@ -1,7 +1,7 @@
 //! Spawns the effects, each made of what it is drawn with, how long it lasts and how it moves.
 
 use super::{
-    COMPLIMENTS, Following,
+    COMPLIMENTS, Compliment, Following,
     art::{CHAIN_FLASH, Drawn, EffectArt},
     burst, chain,
     motion::{Bursting, Fading, Tumbling},
@@ -116,20 +116,22 @@ impl Stage<'_, '_> {
         }
     }
 
-    pub(super) fn show_compliment(&mut self, points: u32) {
-        let earned = COMPLIMENTS.iter().find(|(least, _)| points >= *least);
-        if let Some((_, compliment)) = earned {
-            self.announce(compliment, 1.8);
+    /// Show the compliment of this tier instead of the `earlier` ones.
+    pub(super) fn show_compliment(
+        &mut self,
+        tier: usize,
+        earlier: &Query<Entity, With<Compliment>>,
+    ) {
+        for compliment in earlier {
+            self.commands.entity(compliment).despawn();
         }
+        self.commands
+            .spawn((announcement(COMPLIMENTS[tier], 1.8), Compliment));
     }
 
     /// Show text over the middle of the board. `life` is in seconds.
     pub(super) fn announce(&mut self, text: &str, life: f32) {
-        self.commands.spawn((
-            popup(text, 80.0, Color::WHITE, 4.0),
-            at(BOARD + BOARD_SIZE / 2.0, z::POPUPS + 1.0),
-            Fading::new(life).popping(),
-        ));
+        self.commands.spawn(announcement(text, life));
     }
 
     /// Break the gem centred on `from`. The pieces start out in their places in the gem.
@@ -294,6 +296,15 @@ impl Stage<'_, '_> {
 }
 
 /// Text with a hard shadow, which is `shadow` to the right and below.
+/// Text over the middle of the board.
+fn announcement(text: &str, life: f32) -> impl Bundle + use<> {
+    (
+        popup(text.to_owned(), 80.0, Color::WHITE, 4.0),
+        at(BOARD + BOARD_SIZE / 2.0, z::POPUPS + 1.0),
+        Fading::new(life).popping(),
+    )
+}
+
 fn popup(text: impl Into<String>, size: f32, color: Color, shadow: f32) -> impl Bundle {
     (
         Text2d::new(text),

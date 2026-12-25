@@ -24,20 +24,21 @@ mod warp;
 use crate::{
     Frame, board,
     game::{Action, Game, SimEvent},
-    replay::AWESOME_POINTS,
-    sim::{Event, Match},
+    sim::{COMPLIMENT_TIERS, Event, Match},
 };
 use bevy::prelude::*;
 use motion::Fading;
 use stage::Stage;
 
-/// Points a move needs for each compliment, best first. `sound.rs` has a choir for each.
-pub const COMPLIMENTS: [(u32, &str); 5] = [
-    (1200, "Unbelievable!"),
-    (900, "Extraordinary!"),
-    (650, "Spectacular!"),
-    (450, "Awesome!"),
-    (AWESOME_POINTS, "Excellent!"),
+/// The compliments by tier, the best last. `sim/compliments.rs` says what earns them, and `sound.rs`
+/// has a choir for each.
+const COMPLIMENTS: [&str; COMPLIMENT_TIERS] = [
+    "Good!",
+    "Excellent!",
+    "Awesome!",
+    "Spectacular!",
+    "Extraordinary!",
+    "Unbelievable!",
 ];
 
 /// The colour of what has to do with speed.
@@ -74,7 +75,11 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn spawn(mut stage: Stage, mut events: MessageReader<SimEvent>) {
+fn spawn(
+    mut stage: Stage,
+    mut events: MessageReader<SimEvent>,
+    compliments: Query<Entity, With<Compliment>>,
+) {
     let events: Vec<&Event> = events.read().map(|SimEvent(event)| event).collect();
     for (i, event) in events.iter().enumerate() {
         match event {
@@ -82,13 +87,13 @@ fn spawn(mut stage: Stage, mut events: MessageReader<SimEvent>) {
             Event::Exploded(e) => stage.show_explosion(e),
             Event::Leapt(leap) => stage.leap(leap, false),
             Event::Struck(gem) => stage.zap(gem),
-            Event::MoveFinished { points, .. } => stage.show_compliment(*points),
+            Event::Praised { tier, .. } => stage.show_compliment(*tier, &compliments),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
             Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::TimeUp => stage.announce("Time's up!", 1.8),
             // Shown with the points of its match.
             Event::SpeedBonus { .. } => {}
-            Event::Landed | Event::SwapRejected | Event::GameOver => {}
+            Event::Landed | Event::SwapRejected | Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }
 }
@@ -101,6 +106,10 @@ fn bonus_for(m: &Match, later: &[&Event]) -> u32 {
     });
     bonus.unwrap_or(0)
 }
+
+/// The text of a compliment. A better one takes its place.
+#[derive(Component)]
+struct Compliment;
 
 /// Goes where the gem with this id goes. Stays where it is once the gem is gone.
 #[derive(Component)]

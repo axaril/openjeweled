@@ -1497,3 +1497,58 @@ fn a_swap_that_makes_two_matches_charges_the_meter_twice() {
     assert!(once.1 > 0.0);
     assert_eq!(twice.1, 2.0 * once.1);
 }
+
+/// What the only move under way has done, once its first match or explosion has come.
+fn tally_at_first(sim: &mut Sim) -> compliments::Tally {
+    for _ in 0..400 {
+        let events = sim.step();
+        if !matches(&events).is_empty() || !explosions(&events).is_empty() {
+            assert_eq!(sim.active.len(), 1);
+            return sim.active[0].tally;
+        }
+    }
+    panic!("nothing happened");
+}
+
+#[test]
+fn moves_keep_a_tally_of_what_they_do() {
+    let none = compliments::Tally::default();
+    // Every gem of a match counts, whether or not it becomes a special gem.
+    let mut sim = board(FOUR);
+    assert!(sim.swap(swap((5, 2), (6, 2))));
+    let four = compliments::Tally {
+        waves: 1,
+        new_flames: 1,
+        largest: 4,
+        gems: 4,
+        ..none
+    };
+    assert_eq!(tally_at_first(&mut sim), four);
+
+    // A flame gem that is matched is not counted twice.
+    let mut sim = board(PLAIN);
+    make_flame(&mut sim, 7, 1);
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    let tally = tally_at_first(&mut sim);
+    // Of the 3 x 3 around it, only the row above and its own row are on the board.
+    let flame = compliments::Tally {
+        waves: 1,
+        flames: 1,
+        largest: 3,
+        gems: 6,
+        ..none
+    };
+    assert_eq!(tally, flame);
+
+    // Two hypercubes clear the whole board, themselves included. Only one of them goes off.
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 4, 4, SpecialKind::Hypercube);
+    make_special(&mut sim, 4, 5, SpecialKind::Hypercube);
+    assert!(sim.swap(swap((4, 4), (4, 5))));
+    let all = compliments::Tally {
+        hypercubes: 1,
+        gems: 64,
+        ..none
+    };
+    assert_eq!(tally_at_first(&mut sim), all);
+}

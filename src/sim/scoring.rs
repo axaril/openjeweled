@@ -1,12 +1,23 @@
 //! Points, and the moves that earn them.
 
-use super::{Cause, Event, MoveId, Sim, gem::Cell};
+use super::{Cause, Event, MoveId, Sim, compliments::Tally, gem::Cell};
 
 /// A move whose cascades are still running, and what it has scored so far.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct ActiveMove {
     pub(super) id: MoveId,
     pub(super) points: u32,
+    pub(super) tally: Tally,
+}
+
+impl ActiveMove {
+    pub(super) fn new(id: MoveId) -> Self {
+        Self {
+            id,
+            points: 0,
+            tally: Tally::default(),
+        }
+    }
 }
 
 impl Sim {

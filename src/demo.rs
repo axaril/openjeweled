@@ -17,7 +17,6 @@ use crate::{
     game::{Action, Game},
     input::{Pointer, read_pointer},
     layout::{Orientation, pos_center},
-    replay::AWESOME_POINTS,
     save::SavedGame,
     sim::{Event, Sim, Swap, Variant},
     sound::Muted,
@@ -72,8 +71,6 @@ enum Step {
     /// What a key would do.
     Do(Action),
     DragSwap,
-    /// Keep swapping until a replay is offered.
-    PlayUntilReplay,
     /// Start a game of blitz, from this seed.
     NewBlitz(u64),
     /// Keep swapping until this holds.
@@ -264,13 +261,6 @@ fn run(
             Some(swap) => demo.drag(swap),
             None => demo.steps.push_front(step),
         },
-        Step::PlayUntilReplay => {
-            if game.replay_offered() {
-                info!("demo: a move scored at least {AWESOME_POINTS}");
-            } else {
-                demo.play_on(sim, step);
-            }
-        }
         Step::PlayUntil(holds) => {
             if !holds(&game) {
                 demo.play_on(sim, step);

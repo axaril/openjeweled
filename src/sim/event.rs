@@ -136,6 +136,12 @@ pub enum Event {
         move_id: MoveId,
         points: u32,
     },
+    /// The moves under way have become good enough for a better compliment than before.
+    Praised {
+        /// From 0 up to [`COMPLIMENT_TIERS`](super::COMPLIMENT_TIERS), exclusive.
+        tier: usize,
+        earns_replay: bool,
+    },
     /// There were no moves left, so the board was recoloured.
     Shuffled,
     /// A match made quickly after others has earned points on top of its own.

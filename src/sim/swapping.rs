@@ -50,10 +50,7 @@ impl Sim {
             depth: 0,
         };
         self.next_move += 1;
-        self.active.push(ActiveMove {
-            id: cause.move_id,
-            points: 0,
-        });
+        self.active.push(ActiveMove::new(cause.move_id));
         if !self.trigger_hypercube(swap, cause) {
             self.begin_swap(swap, cause, false);
         }

@@ -69,6 +69,7 @@ impl Sim {
         events: &mut Vec<Event>,
     ) -> Cleared {
         let mut cleared = Cleared::default();
+        let mut matching: Vec<MoveId> = Vec::new();
         for (color, cells) in groups {
             // Matches only form when a gem comes to rest, and those always carry a cause,
             // except for the opening drop, which is dealt without matches.
@@ -87,6 +88,11 @@ impl Sim {
                     .iter()
                     .filter_map(|&at| Some(detonation(at, self.gem(at)?.special?))),
             );
+            // Several matches at once are one wave.
+            if !matching.contains(&cause.move_id) {
+                matching.push(cause.move_id);
+                self.tally(cause, |tally| tally.waves += 1);
+            }
             let swap_behind = self.swap_behind(&cells);
             let matched = self.clear_match(color, cells, cause);
             if let Some(id) = swap_behind {
@@ -176,6 +182,10 @@ impl Sim {
             }
         }
         self.award(points, cause);
+        self.tally(cause, |tally| {
+            let earned = matched.specials.iter().map(|earned| earned.kind);
+            tally.add_match(matched.cells.len() as u32, earned);
+        });
         matched
     }
 

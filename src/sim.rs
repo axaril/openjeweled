@@ -9,6 +9,7 @@
 
 mod blitz;
 mod clearing;
+mod compliments;
 mod event;
 mod explosions;
 mod falling;
@@ -29,6 +30,7 @@ mod tests;
 mod variant;
 mod waiting;
 
+pub use compliments::COMPLIMENT_TIERS;
 pub use event::*;
 pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach};
 pub use gem::{Ending, Gem, GemState, SWELL};
@@ -69,6 +71,8 @@ pub struct Sim {
     next_gem: u32,
     next_move: MoveId,
     active: Vec<ActiveMove>,
+    /// How many of the compliments count as paid already, see `compliments.rs`.
+    praised: usize,
     /// Ticks until gems may start to fall again, after a lightning gem or a hypercube has gone off,
     /// or a flame gem that set off another special gem.
     hold: u32,
@@ -94,6 +98,7 @@ impl Sim {
             next_gem: 0,
             next_move: 0,
             active: Vec::new(),
+            praised: 0,
             hold: 0,
             is_striking: false,
             storms: Vec::new(),
@@ -177,6 +182,11 @@ impl Sim {
             .any(|(_, gem)| gem.is_hypercube() && !gem.is_doomed())
     }
 
+    /// The moves whose cascades are still running, oldest first.
+    pub fn active_moves(&self) -> impl Iterator<Item = MoveId> {
+        self.active.iter().map(|m| m.id)
+    }
+
     /// The id the next accepted swap will get.
     pub fn next_move_id(&self) -> MoveId {
         self.next_move
@@ -215,6 +225,7 @@ impl Sim {
         self.move_falling_gems(&mut events);
         self.find_matches(&mut events);
         self.finish_moves(&mut events);
+        self.rate_moves(&mut events);
         self.apply_variant(&mut events);
         self.shuffle_if_stuck(&mut events);
         events

@@ -8,7 +8,6 @@ mod synth;
 
 use crate::{
     Frame,
-    effects::COMPLIMENTS,
     game::{Action, Game, SimEvent},
     sim::{Event, MoveId, Pos, SpecialKind, TOP_STREAK},
 };
@@ -53,7 +52,7 @@ enum Sound {
     Shatter,
     /// Gems landing on each other.
     Land,
-    /// The choir for a compliment, by its place in [`COMPLIMENTS`].
+    /// The choir for a compliment, by its tier.
     Praise(usize),
     LevelUp,
     Shuffle,
@@ -67,7 +66,7 @@ enum Sound {
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 38] = [
+const LOUDNESS: [(Sound, f32); 39] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -86,11 +85,12 @@ const LOUDNESS: [(Sound, f32); 38] = [
     (Sound::Arc, 0.075),
     (Sound::Shatter, 0.125),
     (Sound::Land, 0.032),
-    (Sound::Praise(0), 0.14),
-    (Sound::Praise(1), 0.14),
-    (Sound::Praise(2), 0.14),
-    (Sound::Praise(3), 0.13),
-    (Sound::Praise(4), 0.13),
+    (Sound::Praise(0), 0.11),
+    (Sound::Praise(1), 0.13),
+    (Sound::Praise(2), 0.13),
+    (Sound::Praise(3), 0.14),
+    (Sound::Praise(4), 0.14),
+    (Sound::Praise(5), 0.14),
     (Sound::LevelUp, 0.16),
     (Sound::Shuffle, 0.12),
     (Sound::Button, 0.05),
@@ -353,12 +353,12 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::Struck(_) => sounds.push(Sound::Shatter),
             Event::Landed => has_landed = true,
             Event::SwapRejected => sounds.push(Sound::Reject),
-            Event::MoveFinished { points, .. } => sounds.extend(praise(*points)),
+            Event::Praised { tier, .. } => sounds.push(Sound::Praise(*tier)),
             Event::Shuffled => sounds.push(Sound::Shuffle),
             Event::TimeUp => sounds.push(Sound::LevelUp),
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
-            Event::GameOver => {}
+            Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }
     sounds.extend(deepest.map(match_sound));
@@ -375,14 +375,6 @@ fn match_sound(depth: u32) -> Sound {
 /// Higher and quicker for each match in a streak, as long as the bonus grows.
 fn speed_sound(streak: u32) -> Sound {
     Sound::Speed(streak.clamp(1, TOP_STREAK) - 1)
-}
-
-/// The choir for the compliment that is shown for a move, if it earned one.
-fn praise(points: u32) -> Option<Sound> {
-    COMPLIMENTS
-        .iter()
-        .position(|(least, _)| points >= *least)
-        .map(Sound::Praise)
 }
 
 /// Whether to vary the pitch. Not for anything with a tune.
@@ -415,6 +407,7 @@ fn is_click(action: Action, game: &Game) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::COMPLIMENT_TIERS;
     use bevy::audio::Decodable;
 
     /// Bevy panics on a sound it cannot decode, but only once it is played.
@@ -482,11 +475,7 @@ mod tests {
 
     #[test]
     fn every_compliment_has_a_choir() {
-        for (place, (least, _)) in COMPLIMENTS.iter().enumerate() {
-            assert_eq!(praise(*least), Some(Sound::Praise(place)));
-            assert!(is_made(Sound::Praise(place)));
-        }
-        assert_eq!(praise(0), None);
+        assert!((0..COMPLIMENT_TIERS).map(Sound::Praise).all(is_made));
     }
 
     #[test]

@@ -10,7 +10,7 @@ pub use controls::Action;
 use crate::{
     Frame,
     layout::{BOARD, CELL},
-    replay::{AWESOME_POINTS, Replay, Session},
+    replay::{Replay, Session},
     sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant, level_for},
 };
 use bevy::prelude::*;
@@ -52,6 +52,14 @@ struct Offer {
     until: MoveId,
 }
 
+/// Moves that have earned a replay, but are still running. It is offered once they have finished.
+struct Recording {
+    /// The first of them, which the replay starts with.
+    first: MoveId,
+    /// Those that have yet to finish.
+    running: Vec<MoveId>,
+}
+
 /// The game in progress, and what the player is doing with it.
 #[derive(Resource)]
 pub struct Game {
@@ -63,6 +71,7 @@ pub struct Game {
     pub hint: Option<Hint>,
     /// Seconds until the next hint can be had.
     hint_cooldown: f32,
+    recording: Option<Recording>,
     offer: Option<Offer>,
     /// Asked for in debug mode, and done once the board is settled.
     setups: VecDeque<Setup>,
@@ -95,6 +104,7 @@ impl Game {
             drag: None,
             hint: None,
             hint_cooldown: 0.0,
+            recording: None,
             offer: None,
             setups: VecDeque::new(),
         }
@@ -271,15 +281,10 @@ impl Game {
         self.run_timers(1.0 / TICK_HZ as f32);
         for event in &events {
             match *event {
-                // Not in blitz, where there is no time to watch it.
-                Event::MoveFinished { move_id, points }
-                    if points >= AWESOME_POINTS && self.variant() == Variant::Classic =>
-                {
-                    self.offer = Some(Offer {
-                        replay: self.session.replay_of(move_id),
-                        until: self.session.sim().next_move_id() + REPLAY_OFFERED,
-                    });
-                }
+                Event::Praised {
+                    earns_replay: true, ..
+                } => self.record(),
+                Event::MoveFinished { move_id, .. } => self.finish_recording(move_id),
                 Event::TimeUp => self.drop_gestures(),
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
@@ -293,6 +298,30 @@ impl Game {
             self.selected = None;
         }
         events
+    }
+
+    /// Have a replay of the moves under way, unless there is going to be one already.
+    fn record(&mut self) {
+        let running: Vec<MoveId> = self.session.sim().active_moves().collect();
+        if self.recording.is_none()
+            && let Some(&first) = running.first()
+        {
+            self.recording = Some(Recording { first, running });
+        }
+    }
+
+    /// Offer the replay if the move that has just finished was the last it waited for.
+    fn finish_recording(&mut self, finished: MoveId) {
+        let done = self.recording.take_if(|recording| {
+            recording.running.retain(|id| *id != finished);
+            recording.running.is_empty()
+        });
+        if let Some(Recording { first, .. }) = done {
+            self.offer = Some(Offer {
+                replay: self.session.replay_of(first),
+                until: self.session.sim().next_move_id() + REPLAY_OFFERED,
+            });
+        }
     }
 
     /// Count down the hint, and withdraw it and the replay offer when it is time.
