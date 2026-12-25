@@ -5,6 +5,7 @@ use super::{
 use crate::{
     input::Pointer,
     layout::pos_center,
+    save::SavedGame,
     sim::{GemState, SpecialKind},
 };
 
@@ -62,6 +63,7 @@ fn direction_keys_swap_the_gem_under_the_pointer() {
 fn debug_setups_wait_for_the_dialog_to_close() {
     let mut app = App::new();
     app.insert_resource(settled_game())
+        .init_resource::<SavedGame>()
         .add_message::<Action>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
@@ -87,6 +89,7 @@ fn debug_setups_wait_for_the_dialog_to_close() {
 fn the_main_menu_waits_for_a_new_game() {
     let mut app = App::new();
     app.insert_resource(Game::at_title(7))
+        .init_resource::<SavedGame>()
         .add_message::<Action>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
@@ -118,6 +121,7 @@ fn blitz_ends_with_a_result_and_can_be_played_again() {
     assert!(game.is_over() && game.seconds_left() == Some(0));
     let mut app = App::new();
     app.insert_resource(game)
+        .init_resource::<SavedGame>()
         .add_message::<Action>()
         .add_systems(Update, handle_actions);
     let mut act = |action| {
@@ -198,6 +202,57 @@ fn only_classic_offers_replays() {
 }
 
 #[test]
+fn a_replay_can_be_watched_again_until_three_moves_later() {
+    let mut game = settled_game();
+    let make_move = |game: &mut Game| {
+        let swap = loop {
+            if let Some(swap) = game.session.sim().suggest_move() {
+                break swap;
+            }
+            game.step();
+        };
+        game.swap(swap.from, swap.to);
+        game.step();
+    };
+    while !game.replay_offered() {
+        make_move(&mut game);
+        while !game.session.sim().is_settled() {
+            game.step();
+        }
+    }
+    // Time alone does not take it away.
+    for _ in 0..60 * TICK_HZ as u32 {
+        game.step();
+    }
+    assert!(game.replay_offered());
+
+    let mut app = App::new();
+    app.insert_resource(game)
+        .init_resource::<SavedGame>()
+        .add_message::<Action>()
+        .add_systems(Update, handle_actions);
+    for _ in 0..2 {
+        app.world_mut().write_message(Action::Replay);
+        app.update();
+        let mut game = app.world_mut().resource_mut::<Game>();
+        assert!(game.is_replaying() && !game.replay_offered());
+        while game.is_replaying() {
+            game.step();
+        }
+        assert!(game.replay_offered());
+    }
+
+    let mut game = app.world_mut().resource_mut::<Game>();
+    // Another good move would be offered instead, so look at this offer only.
+    let until = game.offer.as_ref().unwrap().until;
+    for left in [2, 1, 0] {
+        make_move(&mut game);
+        let is_same = game.offer.as_ref().is_some_and(|o| o.until == until);
+        assert_eq!(is_same, left > 0, "{left} left");
+    }
+}
+
+#[test]
 fn direction_keys_do_nothing_off_the_board_in_gaps_or_while_paused() {
     let corner = Pos::new(0, 0);
     assert_eq!(press_key(settled_game(), KeyCode::KeyW, corner), None);
@@ -209,4 +264,39 @@ fn direction_keys_do_nothing_off_the_board_in_gaps_or_while_paused() {
     let mut paused = settled_game();
     paused.mode = Mode::Paused;
     assert_eq!(press_key(paused, KeyCode::KeyD, corner), None);
+}
+
+#[test]
+fn classic_goes_on_where_it_was_and_blitz_does_not() {
+    let mut game = settled_game();
+    let swap = game.visible_sim().available_moves()[0];
+    game.swap(swap.from, swap.to);
+    for _ in 0..40 {
+        game.step();
+    }
+    assert!(!game.visible_sim().is_settled());
+    let left = game.save();
+    assert!(left.as_ref().is_some_and(|saved| saved.score > 0));
+    let mut app = App::new();
+    app.insert_resource(game)
+        .init_resource::<SavedGame>()
+        .add_message::<Action>()
+        .add_systems(Update, handle_actions);
+    let mut act = |action| {
+        app.world_mut().write_message(action);
+        app.update();
+        let game = app.world().resource::<Game>();
+        (game.variant(), game.score(), game.save())
+    };
+    act(Action::MainMenu);
+    let blitz = act(Action::Play(Variant::Blitz));
+    assert_eq!(blitz, (Variant::Blitz, 0, None));
+    act(Action::MainMenu);
+    let (_, score, resumed) = act(Action::Play(Variant::Classic));
+    assert!(score > 0 && resumed == left);
+    // A new game takes its place.
+    let (_, score, new) = act(Action::NewGame);
+    assert!(score == 0 && new != left);
+    act(Action::MainMenu);
+    assert_eq!(act(Action::Play(Variant::Classic)).2, new);
 }

@@ -15,6 +15,7 @@ mod layout;
 mod marker;
 mod material;
 mod replay;
+mod save;
 mod sim;
 mod sound;
 mod ui;
@@ -62,6 +63,7 @@ fn main() -> AppExit {
         background::plugin,
         input::plugin,
         game::plugin,
+        save::plugin,
         material::plugin,
         gem::plugin,
         board::plugin,

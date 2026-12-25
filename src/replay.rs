@@ -39,7 +39,11 @@ pub struct Session {
 
 impl Session {
     pub fn new(seed: u64, variant: Variant) -> Self {
-        let sim = Sim::new(seed, variant);
+        Self::resume(Sim::new(seed, variant))
+    }
+
+    /// Go on with a game. What came before cannot be replayed.
+    pub fn resume(sim: Sim) -> Self {
         Self {
             snapshots: VecDeque::from([sim.clone()]),
             sim,

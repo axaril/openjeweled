@@ -18,6 +18,7 @@ use crate::{
     input::{Pointer, read_pointer},
     layout::{Orientation, pos_center},
     replay::AWESOME_POINTS,
+    save::SavedGame,
     sim::{Event, Sim, Swap, Variant},
     sound::Muted,
     ui::Places,
@@ -172,6 +173,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Render, count_broken.in_set(RenderSystems::Cleanup));
     app.insert_resource(broken)
         .insert_resource(Game::new(7, Variant::Classic))
+        // Leaves the game that the player has saved alone.
+        .insert_resource(SavedGame::default())
         // Sounds still play, but nobody has to hear them.
         .insert_resource(Muted(true))
         .insert_resource(Demo {

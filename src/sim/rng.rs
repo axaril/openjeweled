@@ -1,9 +1,10 @@
 //! The random numbers of the simulation.
 
 use super::COLORS;
+use serde::{Deserialize, Serialize};
 
 /// SplitMix64. Small, and identical on every platform.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Rng(u64);
 
 impl Rng {

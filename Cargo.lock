@@ -4018,6 +4018,9 @@ name = "openjeweled"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
+ "serde",
+ "web-sys",
  "web-time",
 ]
 

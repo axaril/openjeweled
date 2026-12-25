@@ -40,10 +40,18 @@ pub struct Button {
 }
 
 impl Button {
+    pub fn action(&self) -> Action {
+        self.action
+    }
+
     fn contains(&self, p: Vec2) -> bool {
         ((p - self.center) / self.half_size).abs().max_element() <= 1.0
     }
 }
+
+/// The less important text at the right end of a row.
+#[derive(Component)]
+pub struct Note;
 
 /// The colour of a text on a button while the pointer is elsewhere.
 #[derive(Component)]
@@ -166,6 +174,7 @@ pub fn spawn_rows(
                     Transform::from_xyz(-half, 0.0, 1.0),
                 ));
                 row.spawn((
+                    Note,
                     Ink(MUTED),
                     text(note, 22.0 * scale, 0.02, MUTED),
                     Anchor::CENTER_RIGHT,

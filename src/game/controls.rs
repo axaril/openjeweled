@@ -4,6 +4,7 @@ use super::{Game, Mode, clock_seed};
 use crate::{
     Frame,
     input::{Pointer, is_shift_held},
+    save::SavedGame,
     sim::{Setup, SpecialKind, Variant},
 };
 use bevy::prelude::*;
@@ -16,11 +17,11 @@ pub enum Action {
     SkipReplay,
     OpenMenu,
     Resume,
-    /// Start a game of this kind.
+    /// Start a game of this kind, or go on with the one that was saved.
     Play(Variant),
     /// Start another game of the same kind.
     NewGame,
-    /// Give up the game and go back to the main menu.
+    /// Go back to the main menu. The game is saved if it is classic, and otherwise given up.
     MainMenu,
     /// Open or close the dialog of debug mode.
     ToggleDebug,
@@ -117,6 +118,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
 
 pub(super) fn handle_actions(
     mut game: ResMut<Game>,
+    mut saved: ResMut<SavedGame>,
     mut actions: MessageReader<Action>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -125,10 +127,12 @@ pub(super) fn handle_actions(
             Action::Hint => game.show_hint(),
             Action::Replay => {
                 if game.is_playing()
-                    && let Some(offer) = game.offer.take()
+                    && let Some(offer) = &game.offer
                 {
+                    // The offer stays, to watch it again.
+                    let replay = Box::new(offer.replay.clone());
                     game.drop_gestures();
-                    game.mode = Mode::Replaying(Box::new(offer.replay));
+                    game.mode = Mode::Replaying(replay);
                 }
             }
             Action::SkipReplay => {
@@ -142,12 +146,16 @@ pub(super) fn handle_actions(
             }
             Action::Resume => game.mode = Mode::Playing,
             Action::Play(variant) => {
-                *game = Game::new(clock_seed(), *variant);
+                *game = match saved.sim() {
+                    Some(sim) if *variant == Variant::Classic => Game::resume(sim),
+                    _ => Game::new(clock_seed(), *variant),
+                };
             }
             Action::NewGame => {
                 *game = Game::new(clock_seed(), game.variant());
             }
             Action::MainMenu => {
+                saved.keep(&game);
                 *game = Game::at_title(clock_seed());
             }
             Action::ToggleDebug => {

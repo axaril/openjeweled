@@ -10,15 +10,15 @@ pub use controls::Action;
 use crate::{
     layout::{BOARD, CELL},
     replay::{AWESOME_POINTS, Replay, Session},
-    sim::{Event, Pos, SIZE, Setup, Sim, Swap, TICK_HZ, Variant, level_for},
+    sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant, level_for},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;
 
 const HINT_COOLDOWN: f32 = 8.0;
 const HINT_SHOWN: f32 = 4.0;
-/// How long the replay button stays up, in seconds of play.
-const REPLAY_OFFERED: f32 = 12.0;
+/// The replay button goes away with this many moves after it came up.
+const REPLAY_OFFERED: MoveId = 3;
 /// How far to drag a gem, in cells, before it swaps.
 const DRAG: f32 = 0.4;
 
@@ -42,11 +42,11 @@ pub struct Hint {
     remaining: f32,
 }
 
-/// A replay the player may watch, for a while.
+/// A replay the player may watch, as often as they like, until they have moved on.
 struct Offer {
     replay: Replay,
-    /// In seconds of play.
-    remaining: f32,
+    /// It is withdrawn once this is the next move.
+    until: MoveId,
 }
 
 /// The game in progress, and what the player is doing with it.
@@ -76,8 +76,17 @@ struct Drag {
 
 impl Game {
     pub fn new(seed: u64, variant: Variant) -> Self {
+        Self::with(Session::new(seed, variant))
+    }
+
+    /// Go on with a saved game.
+    pub fn resume(saved: &SavedSim) -> Self {
+        Self::with(Session::resume(Sim::restore(saved)))
+    }
+
+    fn with(session: Session) -> Self {
         Self {
-            session: Session::new(seed, variant),
+            session,
             mode: Mode::Playing,
             selected: None,
             drag: None,
@@ -102,6 +111,15 @@ impl Game {
             Mode::Replaying(replay) => replay.sim(),
             _ => self.session.sim(),
         }
+    }
+
+    /// The live game as it is to be saved, if it is one that is kept: only classic is.
+    pub fn save(&self) -> Option<SavedSim> {
+        // The one behind the main menu is not a real game.
+        if self.is_at_title() {
+            return None;
+        }
+        self.session.sim().save()
     }
 
     pub fn is_at_title(&self) -> bool {
@@ -247,7 +265,7 @@ impl Game {
                 {
                     self.offer = Some(Offer {
                         replay: self.session.replay_of(move_id),
-                        remaining: REPLAY_OFFERED,
+                        until: self.session.sim().next_move_id() + REPLAY_OFFERED,
                     });
                 }
                 Event::TimeUp => self.drop_gestures(),
@@ -265,7 +283,7 @@ impl Game {
         events
     }
 
-    /// Count down the hint and the replay offer, and withdraw them when it is time.
+    /// Count down the hint, and withdraw it and the replay offer when it is time.
     fn run_timers(&mut self, dt: f32) {
         self.hint_cooldown = (self.hint_cooldown - dt).max(0.0);
         if let Some(hint) = &mut self.hint {
@@ -274,12 +292,8 @@ impl Game {
                 self.hint = None;
             }
         }
-        if let Some(offer) = &mut self.offer {
-            offer.remaining -= dt;
-            if offer.remaining <= 0.0 {
-                self.offer = None;
-            }
-        }
+        let next_move = self.session.sim().next_move_id();
+        self.offer.take_if(|offer| next_move >= offer.until);
     }
 
     /// The pointer went down at `start`: swap with the selected gem, or pick one up.

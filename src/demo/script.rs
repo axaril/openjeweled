@@ -471,13 +471,17 @@ fn title() -> Vec<Step> {
         Press(MAIN_MENU),
         Wait(0.3),
         Check("back in the main menu", |g| g.is_at_title()),
+        Shot("19e-title-saved"),
         Resize(450.0, 900.0),
         Wait(0.5),
         CheckOrientation(Orientation::Portrait),
         Shot("19e-title-portrait"),
         Press(CLASSIC),
         Wait(0.5),
-        Check("a game started in portrait", |g| g.is_playing()),
+        // A new one would still be dropping in.
+        Check("the game goes on in portrait", |g| {
+            g.is_playing() && g.visible_sim().is_settled()
+        }),
     ]
 }
 

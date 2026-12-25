@@ -21,7 +21,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
-/// How long the effect takes to come and go, in seconds.
+/// How long the effect takes to come, in seconds. It goes at once.
 const EASE: f32 = 0.35;
 
 pub fn plugin(app: &mut App) {
@@ -59,7 +59,7 @@ impl FullscreenMaterial for Tape {
     }
 }
 
-/// Bring the effect in when a replay starts, and take it away when it ends.
+/// Bring the effect in when a replay starts, and cut it off when it ends.
 pub fn play(
     mut commands: Commands,
     time: Res<Time>,
@@ -90,8 +90,11 @@ pub fn play(
 }
 
 fn ease(amount: f32, replaying: bool, seconds: f32) -> f32 {
-    let step = seconds / EASE;
-    (amount + if replaying { step } else { -step }).clamp(0.0, 1.0)
+    if replaying {
+        (amount + seconds / EASE).min(1.0)
+    } else {
+        0.0
+    }
 }
 
 #[cfg(test)]
@@ -99,10 +102,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn comes_and_goes_completely() {
+    fn comes_gradually_and_goes_at_once() {
         let halfway = ease(0.0, true, EASE / 2.0);
         assert!(halfway > 0.4 && halfway < 0.6);
         assert_eq!(ease(halfway, true, EASE), 1.0);
-        assert_eq!(ease(halfway, false, EASE), 0.0);
+        assert_eq!(ease(1.0, false, 0.001), 0.0);
     }
 }

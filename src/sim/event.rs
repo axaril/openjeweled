@@ -1,6 +1,7 @@
 //! What the simulation reports: matches, explosions and finished moves, and their causes.
 
 use super::{CUBE_CHARGE, EVERY_COLOR, GEM_CHARGE, Pos};
+use serde::{Deserialize, Serialize};
 
 /// Numbers the accepted swaps of a game, from 0.
 pub type MoveId = u32;
@@ -20,7 +21,7 @@ impl Cause {
 }
 
 /// A kind of special gem.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum SpecialKind {
     /// Four in a line. When matched, destroys the gems around it.
     Flame,

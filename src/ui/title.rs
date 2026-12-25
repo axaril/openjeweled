@@ -2,14 +2,15 @@
 
 use super::{
     Dialog, Places, When, spawn_dialog,
-    widgets::{INK, text},
+    widgets::{Button, INK, Note, set_text, text},
 };
 use crate::{
     Frame,
     game::{Action, Game},
     gem::{self, GemMaterial},
     layout::{CELL, Orientation, at, z},
-    sim::{COLORS, Variant},
+    save::SavedGame,
+    sim::{COLORS, Variant, level_for},
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use std::f32::consts::TAU;
@@ -51,7 +52,8 @@ struct Ornament(f32);
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup).add_systems(
         Update,
-        turn.run_if(|game: Res<Game>| game.is_at_title())
+        (turn, show_saved_game)
+            .run_if(|game: Res<Game>| game.is_at_title())
             .in_set(Frame::Draw),
     );
 }
@@ -93,5 +95,23 @@ fn turn(time: Res<Time>, mut gems: Query<(&Ornament, &mut MeshTag)>) {
     let turned = time.elapsed_secs_wrapped() / TURN * TAU;
     for (Ornament(ahead), mut tag) in &mut gems {
         tag.set_if_neq(gem::pack(turned + ahead, 1.0, 0.0));
+    }
+}
+
+/// Beside CLASSIC, show the level of the game that it goes on with. There always is one from the
+/// first game on, so this never has to go back to the key.
+fn show_saved_game(
+    saved: Res<SavedGame>,
+    buttons: Query<(&Button, &Children)>,
+    mut notes: Query<&mut Text2d, With<Note>>,
+) {
+    let Some(sim) = saved.sim() else { return };
+    let is_classic = |button: &Button| button.action() == Action::Play(Variant::Classic);
+    for (_, children) in buttons.iter().filter(|(button, _)| is_classic(button)) {
+        for &child in children {
+            if let Ok(mut note) = notes.get_mut(child) {
+                set_text(&mut note, format!("Level {}", level_for(sim.score)));
+            }
+        }
     }
 }
