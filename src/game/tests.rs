@@ -35,7 +35,11 @@ fn press_key(game: Game, key: KeyCode, over: Pos) -> Option<Pos> {
 }
 
 fn settled_game() -> Game {
-    let mut game = Game::new(7, Variant::Classic);
+    settled_game_of(7)
+}
+
+fn settled_game_of(seed: u64) -> Game {
+    let mut game = Game::new(seed, Variant::Classic);
     while !game.visible_sim().is_settled() {
         game.step();
     }
@@ -219,7 +223,7 @@ fn a_flame_gem_does_not_lock_the_board() {
 #[test]
 fn only_classic_offers_replays() {
     for variant in [Variant::Classic, Variant::Blitz] {
-        let mut game = Game::new(7, variant);
+        let mut game = Game::new(5, variant);
         let mut is_offered = false;
         for tick in 0..60 * TICK_HZ as u32 {
             if tick % 60 == 0
@@ -274,12 +278,14 @@ fn a_replay_is_offered_once_the_moves_that_earned_it_have_finished() {
 
 #[test]
 fn a_replay_can_be_watched_again_until_three_moves_later() {
-    let mut game = settled_game();
+    // One in which a replay is earned before the moves run out.
+    let mut game = settled_game_of(5);
     let make_move = |game: &mut Game| {
         let swap = loop {
             if let Some(swap) = game.session.sim().suggest_move() {
                 break swap;
             }
+            assert!(!game.is_over(), "out of moves");
             game.step();
         };
         game.swap(swap.from, swap.to);

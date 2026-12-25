@@ -305,8 +305,8 @@ fn a_matched_flame_gem_destroys_the_3x3_around_it() {
         assert_eq!(is_clearing(&sim, p.row, p.col), near || matched, "{p:?}");
     }
     // (7,1) went with the match, which leaves four.
-    assert_eq!((blast.gems.len(), blast.points), (4, 80));
-    assert_eq!(sim.score, 50 + 80);
+    assert_eq!((blast.gems.len(), blast.points), (4, 20 + 80));
+    assert_eq!(sim.score, 50 + 100);
     settle(&mut sim);
 }
 
@@ -325,6 +325,22 @@ fn an_explosion_sets_off_other_flame_gems_after_a_moment() {
     );
     assert!(is_clearing(&sim, 6, 3) && is_clearing(&sim, 5, 4));
     settle(&mut sim);
+}
+
+#[test]
+fn a_special_gem_that_is_hit_scores_only_by_going_off() {
+    use SpecialKind::{Flame, Hypercube, Lightning};
+    // What the first earns, with one ordinary gem less than it would hit otherwise.
+    for (first, points) in [(Flame, 20 + 3 * 20), (Lightning, 11 * 50)] {
+        for second in [Flame, Lightning, Hypercube] {
+            let mut sim = board(PLAIN);
+            make_special(&mut sim, 6, 2, first);
+            make_special(&mut sim, 7, 3, second);
+            assert!(sim.swap(swap((6, 2), (7, 2))));
+            let events = step_to_explosion(&mut sim);
+            assert_eq!(explosions(&events)[0].points, points, "{second:?}");
+        }
+    }
 }
 
 #[test]
@@ -447,7 +463,7 @@ fn a_t_leaves_a_lightning_gem_where_the_lines_cross() {
             .iter()
             .all(|&(row, col)| is_clearing(&sim, row, col))
     );
-    assert_eq!(sim.score, 250);
+    assert_eq!(sim.score, 500);
     settle(&mut sim);
 }
 
@@ -465,9 +481,9 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     );
     assert_eq!(strike.color, struck_color);
     // The match took three of the fifteen. Nothing is destroyed yet, not even those.
-    assert_eq!((strike.gems.len(), strike.points), (0, 240));
+    assert_eq!((strike.gems.len(), strike.points), (0, 600));
     assert!(positions().all(|p| !is_clearing(&sim, p.row, p.col)));
-    assert_eq!(sim.score, 50 + 240);
+    assert_eq!(sim.score, 50 + 600);
     let mut struck = Vec::new();
     let places: Vec<_> = sim.gems().map(|(p, gem)| (gem.id, p, gem.y)).collect();
     let strike_ticks = 224;
@@ -633,7 +649,7 @@ fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
         assert_eq!(blast.targets.len(), doomed.len());
         let swapped = blast.swapped.unwrap();
         assert_eq!((swapped.y, swapped.col), (3.0, 4));
-        assert_eq!(blast.points, 20 * doomed.len() as u32);
+        assert_eq!(blast.points, 50 * doomed.len() as u32);
         assert!(sim.gem(Pos::new(3, 3)).unwrap().is_spent());
         let mut leapt = Vec::new();
         let mut struck = Vec::new();
@@ -1318,6 +1334,8 @@ fn blazing_speed_quickens_swaps_and_has_them_explode() {
     assert_eq!((explosion.y, explosion.col), (7.0, 2), "at the swapped gem");
     // The three above, and the one to the right. Those to the left are in the match.
     assert_eq!(explosion.gems.len(), 4);
+    // Nothing for going off, as it is no flame gem.
+    assert_eq!(explosion.points, 4 * 20 * 5);
     // Cascades do not explode by themselves, and it leaves no flame gem.
     assert!(sim.gems().all(|(_, gem)| gem.special.is_none()));
     let later = settle(&mut sim);

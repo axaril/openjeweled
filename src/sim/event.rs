@@ -115,7 +115,8 @@ pub struct Explosion {
     /// The gem that a hypercube was swapped with, if that set it off.
     pub swapped: Option<Blasted>,
     pub cause: Cause,
-    /// For all the gems it hits, including those that lightning has yet to destroy.
+    /// For going off, and for the ordinary gems it hits, including those that lightning has yet to
+    /// destroy.
     pub points: u32,
 }
 

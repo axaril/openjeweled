@@ -121,9 +121,8 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(id, &tally)| ActiveMove {
-                id: id as MoveId,
-                points: 0,
                 tally,
+                ..ActiveMove::new(id as MoveId)
             })
             .collect();
         sim

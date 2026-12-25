@@ -7,7 +7,6 @@ use super::{
     gem::{CLEAR_TICKS, Cell},
     matching::{crossing, earned_specials, match_groups},
     positions,
-    scoring::points_for,
 };
 
 /// The matches that were cleared on one tick.
@@ -82,6 +81,7 @@ impl Sim {
                 color,
                 cause,
                 partner: None,
+                is_blaze: false,
             };
             going_off.extend(
                 cells
@@ -100,7 +100,10 @@ impl Sim {
                 cleared.quick.push((id, at));
                 if self.is_blazing() && !going_off.iter().any(|other| other.at == at) {
                     // The swapped gem explodes as a flame gem does.
-                    going_off.push(detonation(at, SpecialKind::Flame));
+                    going_off.push(Detonation {
+                        is_blaze: true,
+                        ..detonation(at, SpecialKind::Flame)
+                    });
                 }
             }
             let created = matched.specials.iter().map(|earned| earned.at);
@@ -143,7 +146,7 @@ impl Sim {
 
     /// Score a match and start clearing its gems, except those that become special gems.
     pub(super) fn clear_match(&mut self, color: usize, cells: Vec<Pos>, cause: Cause) -> Match {
-        let points = self.award(points_for(cells.len(), cause.depth), cause);
+        let points = self.award_match(cells.len(), cause);
         let origin = cells
             .iter()
             .copied()

@@ -5,6 +5,7 @@ use super::{
     SIZE, Sim, SpecialKind, Swap, TICK_HZ,
     gem::{BURN_TICKS, CLEAR_TICKS, Fuse},
     leaps, positions,
+    scoring::explosion_points,
 };
 
 // These times are those of Bejeweled 3, in seconds. It counts in hundredths, see [`ticks`].
@@ -25,8 +26,6 @@ const STRIKE_END: f32 = 1.10;
 const STORM_GAP: f32 = 0.25;
 /// How far the explosion of a flame gem reaches from its centre, in cells: 3 x 3.
 const BLAST_REACH: f32 = 1.5;
-/// Points for each gem an explosion destroys, multiplied by the position in the chain.
-const BLAST_POINTS: u32 = 20;
 
 /// A lightning gem that has gone off, and when that began and will be over.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -46,6 +45,8 @@ pub(super) struct Detonation {
     pub(super) cause: Cause,
     /// See [`Fuse::partner`].
     pub(super) partner: Option<u32>,
+    /// Whether it is no flame gem, but a match made during blazing speed that explodes like one.
+    pub(super) is_blaze: bool,
 }
 
 impl Detonation {
@@ -141,6 +142,7 @@ impl Sim {
                         color: gem.color,
                         cause,
                         partner,
+                        is_blaze: false,
                     });
                 } else if struck {
                     events.push(Event::Struck(gem.blasted(p.col)));
@@ -207,6 +209,7 @@ impl Sim {
             color,
             cause,
             partner,
+            is_blaze,
         } = detonation;
         let y = self.height_at(center);
         let mut gems = Vec::new();
@@ -215,6 +218,8 @@ impl Sim {
         let mut struck = Vec::new();
         let mut swapped = None;
         let mut hits = 0;
+        // Those of them that are not special.
+        let mut ordinary = 0;
         let now = self.tick;
         let mut has_lit = false;
         for p in positions() {
@@ -231,6 +236,7 @@ impl Sim {
             }
             hits += 1;
             let is_special = gem.special.is_some();
+            ordinary += u32::from(!is_special);
             if gem.is_hypercube() {
                 // It goes on to destroy the colour of what set it off.
                 gem.color = color;
@@ -272,7 +278,7 @@ impl Sim {
             targets.reverse();
             self.plan_leaps(detonation, y, &struck, &targets);
         }
-        let points = self.award(BLAST_POINTS * hits * (cause.depth + 1), cause);
+        let points = self.award(explosion_points(kind, is_blaze, ordinary), cause);
         self.tally(cause, |tally| {
             tally.add_detonation(kind);
             tally.gems += hits;
