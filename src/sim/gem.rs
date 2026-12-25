@@ -23,9 +23,18 @@ pub enum GemState {
     Clearing {
         ticks: u32,
         cause: Cause,
-        /// Whether a flame gem destroys it. Then it does not shrink, but goes up in the fire.
-        burns: bool,
+        ending: Ending,
     },
+}
+
+/// How a gem vanishes.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ending {
+    Shrinks,
+    /// A flame gem destroys it, and it goes up in the fire.
+    Burns,
+    /// It is pulled into the special gem with this id, which its match has earned.
+    Joins(u32),
 }
 
 impl GemState {
@@ -34,7 +43,7 @@ impl GemState {
         Self::Clearing {
             ticks: 0,
             cause,
-            burns: false,
+            ending: Ending::Shrinks,
         }
     }
 }
@@ -120,7 +129,9 @@ impl Gem {
             GemState::Free => 0.0,
             GemState::Swapping { ticks, .. } => (ticks / SWAP_TICKS as f32).min(1.0),
             GemState::Clearing {
-                ticks, burns: true, ..
+                ticks,
+                ending: Ending::Burns,
+                ..
             } => 1.0 - (CLEAR_TICKS - ticks) as f32 / BURN_TICKS as f32,
             GemState::Clearing { ticks, .. } => ticks as f32 / CLEAR_TICKS as f32,
         }

@@ -15,7 +15,12 @@ impl Pos {
     }
 
     pub fn adjacent(self, other: Pos) -> bool {
-        self.row.abs_diff(other.row) + self.col.abs_diff(other.col) == 1
+        self.distance(other) == 1
+    }
+
+    /// In steps along the rows and columns.
+    pub(super) fn distance(self, other: Pos) -> usize {
+        self.row.abs_diff(other.row) + self.col.abs_diff(other.col)
     }
 
     /// The places beside this one: right, below, left and above. Leaves out any off the board.

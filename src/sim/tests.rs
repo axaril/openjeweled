@@ -266,6 +266,32 @@ fn four_in_a_row_leaves_a_flame_gem_where_the_swap_was() {
 }
 
 #[test]
+fn matched_gems_join_the_nearest_special_gem_they_earn() {
+    let ending = |sim: &Sim, p: Pos| match sim.gem(p).unwrap().state {
+        GemState::Clearing { ending, .. } => Some(ending),
+        _ => None,
+    };
+    let cause = Cause {
+        move_id: 0,
+        depth: 0,
+    };
+    // An L, with a line of four along the bottom.
+    let cells = [(7, 0), (7, 1), (7, 2), (7, 3), (6, 0), (5, 0)].map(|(r, c)| Pos::new(r, c));
+    let mut sim = board(PLAIN);
+    let matched = sim.clear_match(0, cells.to_vec(), cause);
+    let at: Vec<Pos> = matched.specials.iter().map(|earned| earned.at).collect();
+    assert_eq!(at, [Pos::new(7, 0), Pos::new(7, 2)]);
+    let joins = |sim: &Sim, i: usize| Some(Ending::Joins(sim.gem(at[i]).unwrap().id));
+    for (row, col, i) in [(6, 0, 0), (5, 0, 0), (7, 3, 1)] {
+        assert_eq!(ending(&sim, Pos::new(row, col)), joins(&sim, i));
+    }
+    // Three in a line earn none.
+    let mut sim = board(PLAIN);
+    sim.clear_match(0, cells[..3].to_vec(), cause);
+    assert_eq!(ending(&sim, cells[0]), Some(Ending::Shrinks));
+}
+
+#[test]
 fn a_matched_flame_gem_destroys_the_3x3_around_it() {
     let mut sim = board(PLAIN);
     make_flame(&mut sim, 6, 2);

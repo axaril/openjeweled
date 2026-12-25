@@ -2,7 +2,7 @@
 
 use crate::{
     layout::{CELL, at, cell_center, z},
-    sim::{COLORS, Gem, GemState, Pos},
+    sim::{COLORS, Ending, Gem, GemState, Pos, Sim},
 };
 use bevy::prelude::*;
 use std::f32::consts::PI;
@@ -28,7 +28,8 @@ pub(super) struct Pose {
 }
 
 impl Pose {
-    pub(super) fn of(p: Pos, gem: &Gem) -> Self {
+    /// `gem` is the one at `p` in `sim`.
+    pub(super) fn of(sim: &Sim, p: Pos, gem: &Gem) -> Self {
         let mut pose = Self {
             row: gem.y,
             col: p.col as f32,
@@ -52,10 +53,27 @@ impl Pose {
                     pose.scale -= bulge;
                 }
             }
-            GemState::Clearing { burns: true, .. } => {
+            GemState::Clearing {
+                ending: Ending::Burns,
+                ..
+            } => {
                 // Whole until the fire is over it.
                 pose.scale = 1.0 + 0.1 * progress;
                 pose.alpha = 1.0 - progress.powi(4);
+            }
+            GemState::Clearing {
+                ending: Ending::Joins(id),
+                ..
+            } if let Some((at, special)) = sim.gems().find(|(_, gem)| gem.id == id) => {
+                // Slow at first, then faster and faster. The special gem may itself be moving.
+                let target = Self::of(sim, at, special);
+                let t = progress * progress;
+                pose.row += (target.row - pose.row) * t;
+                pose.col += (target.col - pose.col) * t;
+                // Over the gems it passes, but behind the special gem, where it disappears.
+                pose.depth += 1.0;
+                pose.scale = 1.0 - 0.5 * t;
+                pose.alpha = 1.0 - progress.powi(6);
             }
             GemState::Clearing { .. } => {
                 // Swell briefly, then vanish.

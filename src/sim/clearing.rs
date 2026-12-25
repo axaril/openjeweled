@@ -2,7 +2,7 @@
 //! matches, and `explosions.rs` has special gems go off.
 
 use super::{
-    CUBE_CHARGE, Cause, Event, GemState, Match, MoveId, Pos, Sim, SpecialKind,
+    CUBE_CHARGE, Cause, Ending, Event, GemState, Match, MoveId, Pos, Sim, SpecialKind,
     explosions::Detonation,
     gem::{CLEAR_TICKS, Cell},
     matching::{crossing, earned_specials, match_groups},
@@ -131,7 +131,7 @@ impl Sim {
     }
 
     /// Score a match and start clearing its gems, except those that become special gems.
-    fn clear_match(&mut self, color: usize, cells: Vec<Pos>, cause: Cause) -> Match {
+    pub(super) fn clear_match(&mut self, color: usize, cells: Vec<Pos>, cause: Cause) -> Match {
         let points = points_for(cells.len(), cause.depth);
         let origin = cells
             .iter()
@@ -148,6 +148,12 @@ impl Sim {
             points,
         };
         let protected_until = self.protected_until();
+        // The special gems, which the others are pulled into.
+        let earned: Vec<(Pos, u32)> = matched
+            .specials
+            .iter()
+            .filter_map(|earned| Some((earned.at, self.gem(earned.at)?.id)))
+            .collect();
         for &p in &matched.cells {
             let Some(gem) = self.gem_mut(p) else { continue };
             if let Some(earned) = matched.specials.iter().find(|earned| earned.at == p) {
@@ -156,7 +162,12 @@ impl Sim {
                 gem.countdown = None;
                 gem.protected_until = protected_until;
             } else {
-                gem.state = GemState::clearing(cause);
+                let nearest = earned.iter().min_by_key(|(at, _)| at.distance(p));
+                gem.state = GemState::Clearing {
+                    ticks: 0,
+                    cause,
+                    ending: nearest.map_or(Ending::Shrinks, |&(_, id)| Ending::Joins(id)),
+                };
             }
         }
         self.award(points, cause);

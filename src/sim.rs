@@ -31,7 +31,7 @@ mod waiting;
 
 pub use event::*;
 pub use explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach};
-pub use gem::{Gem, GemState};
+pub use gem::{Ending, Gem, GemState};
 pub use grid::*;
 pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
 pub use saving::SavedSim;

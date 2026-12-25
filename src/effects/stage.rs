@@ -77,7 +77,8 @@ pub(super) struct Stage<'w, 's> {
 }
 
 impl Stage<'_, '_> {
-    /// Matched gems only shrink away, in `draw_gems`. Shards are for explosions.
+    /// Matched gems only shrink away or are pulled into the special gem they earn, see
+    /// `board/pose.rs`. Shards are for explosions.
     pub(super) fn show_match(&mut self, m: &Match) {
         let center = |p: &Pos| pos_center(*p);
         for earned in &m.specials {

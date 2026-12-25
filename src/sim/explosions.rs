@@ -1,8 +1,8 @@
 //! Special gems going off: what they hit, when it is destroyed, and what that scores.
 
 use super::{
-    Blasted, CUBE_CHARGE, Cause, EVERY_COLOR, Event, Explosion, Gem, GemState, Leap, Pos, SIZE,
-    Sim, SpecialKind, Swap, TICK_HZ,
+    Blasted, CUBE_CHARGE, Cause, EVERY_COLOR, Ending, Event, Explosion, Gem, GemState, Leap, Pos,
+    SIZE, Sim, SpecialKind, Swap, TICK_HZ,
     gem::{BURN_TICKS, CLEAR_TICKS, Fuse},
     leaps, positions,
 };
@@ -182,11 +182,14 @@ impl Sim {
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
                 && detonation.hits(y, gem, p.col)
-                && let GemState::Clearing { ticks, burns, .. } = &mut gem.state
+                && let GemState::Clearing { ticks, ending, .. } = &mut gem.state
             {
+                // One that is on its way into a special gem already goes on.
+                if *ticks == 0 || !matches!(ending, Ending::Joins(_)) {
+                    *ending = Ending::Burns;
+                }
                 // Another explosion does not make it last longer.
                 *ticks = (*ticks).max(CLEAR_TICKS - BURN_TICKS);
-                *burns = true;
             }
         }
     }
