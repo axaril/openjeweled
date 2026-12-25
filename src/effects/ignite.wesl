@@ -46,6 +46,10 @@ fn gas(heat: f32) -> vec3<f32> {
 fn blown_gas(p: vec2<f32>, r: f32, way: vec2<f32>, blown: f32, shift: vec2<f32>) -> vec4<f32> {
     let left = 1.0 - blown;
     let radius = mix(GEM * 0.8, BLOWN, 1.0 - left * left * left);
+    // Gone, or beyond where the front can get.
+    if left <= 0.0 || r > 1.25 * radius + 0.25 {
+        return vec4<f32>(0.0);
+    }
     let puffs = clouds(p / radius * 3.2 + shift) - 0.5;
     let threads = noise(way * (5.0 + 1.5 * r / radius) + shift.yx) - 0.5;
     // A sharp front, and wisps that trail behind it.

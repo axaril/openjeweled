@@ -40,6 +40,8 @@ const FLICKER: f32 = 0.3;
 const DECAY: f32 = 0.3;
 /// Brightness of the beam. It adds light, so that the gems show through it.
 const BEAM_LIGHT: f32 = 0.85;
+/// The light of a branch is too faint to see this far from it, in cells.
+const BRANCH_GLOW: f32 = 0.4;
 
 /// The corners of the board, in cells.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> board: vec4<f32>;
@@ -108,9 +110,19 @@ fn branches(p: vec2<f32>, shape: Shape) -> vec4<f32> {
     for (var i = cell - 1; i <= cell + 1; i++) {
         let one = vec2<i32>(i, shape.now + 500);
         let x = f32(i) + hash(one);
+        // Most are too far away to be seen, and working out a bolt takes long.
+        let ahead = select(-1.0, 1.0, x > 0.0);
+        let beyond = (p.x - x) * ahead;
+        if beyond < -BRANCH_GLOW || beyond > 0.45 + BRANCH_GLOW {
+            continue;
+        }
         let root = vec2<f32>(x, strand(x, 0, shape));
         let up = select(-1.0, 1.0, hash(one + vec2<i32>(0, 700)) > 0.5);
-        let ahead = select(-1.0, 1.0, x > 0.0);
+        // It rises by up to 0.4, and strays by up to 0.125.
+        let above = (p.y - root.y) * up;
+        if above < -0.125 - BRANCH_GLOW || above > 0.525 + BRANCH_GLOW {
+            continue;
+        }
         let to = root + vec2<f32>(0.45 * ahead, (0.2 + 0.2 * hash(one + vec2<i32>(0, 900))) * up);
         let branch = bolt(p, root, to, 0.25, 0.0, shape.now + i * 7);
         light = max(light, plasma(branch.x, 0.5 * WIDTH * (1.0 - 0.8 * branch.y)));
@@ -124,6 +136,10 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
     var light = vec3<f32>(0.0);
     let cell = i32(round(p.x));
     for (var i = cell - 1; i <= cell + 1; i++) {
+        let r = length(p - vec2<f32>(f32(i), 0.0));
+        if r >= 1.15 {
+            continue;
+        }
         let far = abs(f32(i));
         let breaks = far * timing.y + timing.z;
         let after = (age - breaks) / timing.w;
@@ -138,7 +154,6 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
         let tension = pow(saturate(age / breaks), 3.0);
         let left = 1.0 - max(after, 0.0);
         let power = select(0.15 + 0.6 * hit + 0.5 * tension, 1.0, after >= 0.0) * left * left;
-        let r = length(p - vec2<f32>(f32(i), 0.0));
         let glow = vec3<f32>(1.1 * exp(-9.0 * r * r)) + tint.rgb * exp(-3.5 * r * r);
         // The other copy adds the same again in the middle.
         light += select(1.0, 0.5, i == 0) * glow * power * (1.0 - smoothstep(0.7, 1.15, r));
@@ -174,6 +189,10 @@ fn beam(p: vec2<f32>, age: f32, shape: Shape) -> vec4<f32> {
 
     // The beam, with a white haze around the bolts. Its two edges are uneven, each in its own way.
     // They blend in the middle, or there would be a seam. Elsewhere only one of them counts.
+    // Beyond where they can get there is only the light of the bolts.
+    if abs(q.y) >= BEAM.y + 0.65 * RAGGED {
+        return light;
+    }
     let upper = smoothstep(-0.15, 0.15, q.y);
     var above = 0.0;
     var below = 0.0;
@@ -185,6 +204,9 @@ fn beam(p: vec2<f32>, age: f32, shape: Shape) -> vec4<f32> {
     }
     let uneven = RAGGED * mix(below, above, upper);
     let beam = 1.0 - smoothstep(BEAM.x, BEAM.y, abs(q.y) - uneven * smoothstep(0.0, 0.2, abs(q.y)));
+    if beam <= 0.0 {
+        return light;
+    }
     let clouds = noise(vec2<f32>(p.x * 3.0, p.y * 5.0 + f32(shape.now % 997)));
     let haze = 0.4 * exp(-nearest * 11.0) * clouds * beam;
     // Pale colours would hide the gems and the bolts at full strength.

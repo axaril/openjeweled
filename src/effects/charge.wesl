@@ -61,7 +61,7 @@ fn bolts_out(turn: f32, r: f32, time: f32, after: f32, seed: i32) -> vec2<f32> {
     let left = 1.0 - after;
     let tip = mix(GEM, far, 1.0 - pow(left, 6.0));
     let foot = mix(0.8 * GEM, far, smoothstep(0.12, 0.75, after));
-    if r < foot || r > tip {
+    if after >= 0.8 || r < foot || r > tip {
         return vec2<f32>(0.0);
     }
     let bolt = radial_bolt(turn, r, TAU * r, BOLTS_OUT, 0.34, 5.0, time, seed);
@@ -75,18 +75,25 @@ fn bolts_out(turn: f32, r: f32, time: f32, after: f32, seed: i32) -> vec2<f32> {
 fn ring(turn: f32, r: f32, time: f32, after: f32, seed: i32) -> vec2<f32> {
     let left = 1.0 - after;
     let grown = 1.0 - left * left * left;
+    let width = WIDTH * (0.35 + 1.2 * left);
+    let stray = 0.16 + 0.24 * grown;
+    // Beyond this, the light of a strand is too faint to see, however far it strays.
+    let reach = 0.5 * stray + 31.0 * width;
     var light = vec2<f32>(0.0);
     for (var i = 0; i < 2; i++) {
         let key = seed + 31 * i;
+        let middle = mix(GEM, RING * (1.0 - 0.13 * f32(i)), grown);
+        if abs(r - middle) > reach {
+            continue;
+        }
         let line = live_ring(turn, RING_CORNERS + 8 * i, time, key);
-        let stray = 0.16 + 0.24 * grown;
-        let radius = mix(GEM, RING * (1.0 - 0.13 * f32(i)), grown) + stray * line.x;
+        let radius = middle + stray * line.x;
         let away = abs(r - radius);
         let beside = away / sqrt(1.0 + pow(stray * line.y / (TAU * max(r, 0.1)), 2.0));
         // It breaks up as it grows.
         let place = slow_ring(turn, 7, 0.4 * time, key + 3);
         let strength = saturate(1.0 + 1.6 * place - 1.5 * after) * left;
-        light = max(light, line_light(beside, away, WIDTH * (0.35 + 1.2 * left)) * strength);
+        light = max(light, line_light(beside, away, width) * strength);
     }
     return light * smoothstep(0.0, 0.04, after);
 }
