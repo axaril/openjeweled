@@ -1,7 +1,7 @@
 //! Spawns the effects, each made of what it is drawn with, how long it lasts and how it moves.
 
 use super::{
-    COMPLIMENTS, FIERY, Following,
+    COMPLIMENTS, Following,
     art::{CHAIN_FLASH, Drawn, EffectArt},
     burst, chain,
     motion::{Bursting, Fading, Tumbling},
@@ -79,7 +79,8 @@ pub(super) struct Stage<'w, 's> {
 impl Stage<'_, '_> {
     /// Matched gems only shrink away or are pulled into the special gem they earn, see
     /// `board/pose.rs`. Shards are for explosions.
-    pub(super) fn show_match(&mut self, m: &Match) {
+    /// `bonus` is the speed bonus it has earned, which is shown as part of its points.
+    pub(super) fn show_match(&mut self, m: &Match, bonus: u32) {
         let center = |p: &Pos| pos_center(*p);
         for earned in &m.specials {
             match earned.kind {
@@ -91,7 +92,7 @@ impl Stage<'_, '_> {
             }
         }
         let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
-        self.show_points(m.points, m.cause.depth, middle, GEM_COLORS[m.color]);
+        self.show_points(m.points + bonus, m.cause.depth, middle, GEM_COLORS[m.color]);
     }
 
     pub(super) fn show_explosion(&mut self, explosion: &Explosion) {
@@ -176,16 +177,6 @@ impl Stage<'_, '_> {
             popup(points.to_string(), size, color, 3.0),
             at(middle, z::POPUPS),
             Fading::new(1.1).moving(Vec2::Y * 55.0).popping(),
-        ));
-    }
-
-    /// The speed bonus of a match, above its points.
-    pub(super) fn show_bonus(&mut self, p: Pos, points: u32) {
-        let middle = pos_center(p) - Vec2::Y * CELL * 0.7;
-        self.commands.spawn((
-            popup(format!("+{points}"), 46.0, FIERY, 3.0),
-            at(middle, z::POPUPS + 0.5),
-            Fading::new(1.0).moving(Vec2::Y * 70.0).popping(),
         ));
     }
 

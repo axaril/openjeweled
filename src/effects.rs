@@ -25,7 +25,7 @@ use crate::{
     Frame, board,
     game::{Action, Game, SimEvent},
     replay::AWESOME_POINTS,
-    sim::Event,
+    sim::{Event, Match},
 };
 use bevy::prelude::*;
 use motion::Fading;
@@ -75,20 +75,31 @@ pub fn plugin(app: &mut App) {
 }
 
 fn spawn(mut stage: Stage, mut events: MessageReader<SimEvent>) {
-    for SimEvent(event) in events.read() {
+    let events: Vec<&Event> = events.read().map(|SimEvent(event)| event).collect();
+    for (i, event) in events.iter().enumerate() {
         match event {
-            Event::Matched(m) => stage.show_match(m),
+            Event::Matched(m) => stage.show_match(m, bonus_for(m, &events[i..])),
             Event::Exploded(e) => stage.show_explosion(e),
             Event::Leapt(leap) => stage.leap(leap, false),
             Event::Struck(gem) => stage.zap(gem),
             Event::MoveFinished { points, .. } => stage.show_compliment(*points),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
-            Event::SpeedBonus { at, points, .. } => stage.show_bonus(*at, *points),
             Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::TimeUp => stage.announce("Time's up!", 1.8),
+            // Shown with the points of its match.
+            Event::SpeedBonus { .. } => {}
             Event::Landed | Event::SwapRejected | Event::GameOver => {}
         }
     }
+}
+
+/// The speed bonus that a match has earned, or 0. It is reported after the match, on the same tick.
+fn bonus_for(m: &Match, later: &[&Event]) -> u32 {
+    let bonus = later.iter().find_map(|event| match event {
+        Event::SpeedBonus { at, points, .. } if *at == m.origin => Some(*points),
+        _ => None,
+    });
+    bonus.unwrap_or(0)
 }
 
 /// Goes where the gem with this id goes. Stays where it is once the gem is gone.
