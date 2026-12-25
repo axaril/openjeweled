@@ -12,7 +12,7 @@ use crate::{
     gem::{self, GemMaterial},
     layout::{CELL, Orientation, at, z},
     save::SavedGame,
-    sim::{COLORS, Variant, level_for},
+    sim::{COLORS, Variant},
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use std::f32::consts::TAU;
@@ -124,7 +124,7 @@ fn show_saved_game(
     mut notes: Query<&mut Text2d, With<Note>>,
 ) {
     let content = match saved.sim() {
-        Some(sim) => format!("Level {}", level_for(sim.score)),
+        Some(sim) => format!("Level {}", sim.level),
         None => CLASSIC_KEY.to_string(),
     };
     let is_classic = |button: &Button| button.action() == Action::Play(Variant::Classic);

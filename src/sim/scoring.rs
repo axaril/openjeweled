@@ -1,6 +1,6 @@
 //! Points, and the moves that earn them.
 
-use super::{Cause, Event, MoveId, Sim, compliments::Tally, gem::Cell};
+use super::{Cause, Event, MoveId, Sim, compliments::Tally, gem::Cell, variant::Rules};
 
 /// A move whose cascades are still running, and what it has scored so far.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -21,12 +21,21 @@ impl ActiveMove {
 }
 
 impl Sim {
-    /// Add points to the score and to the move that earned them.
-    pub(super) fn award(&mut self, points: u32, cause: Cause) {
+    /// Add points to the score and to the move that earned them. Returns how many there are once
+    /// they are multiplied by the level, if there are levels.
+    pub(super) fn award(&mut self, points: u32, cause: Cause) -> u32 {
+        let points = match &mut self.rules {
+            Rules::Classic(classic) => {
+                classic.progress += points;
+                points * classic.level
+            }
+            Rules::Blitz(_) => points,
+        };
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
             m.points += points;
         }
+        points
     }
 
     /// Report the moves that no gem or hole on the board belongs to any more.
@@ -57,9 +66,4 @@ pub(super) fn points_for(gems: usize, depth: u32) -> u32 {
         n => 250 + 150 * (n as u32 - 5),
     };
     base * (depth + 1)
-}
-
-/// The level reached with `score`. Each level takes 1500 points more than the last.
-pub fn level_for(score: u32) -> u32 {
-    (1..).find(|n| score < 750 * n * (n + 1)).unwrap_or(1)
 }

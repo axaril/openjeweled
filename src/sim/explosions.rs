@@ -272,8 +272,7 @@ impl Sim {
             targets.reverse();
             self.plan_leaps(detonation, y, &struck, &targets);
         }
-        let points = BLAST_POINTS * hits * (cause.depth + 1);
-        self.award(points, cause);
+        let points = self.award(BLAST_POINTS * hits * (cause.depth + 1), cause);
         self.tally(cause, |tally| {
             tally.add_detonation(kind);
             tally.gems += hits;

@@ -1,4 +1,5 @@
 use super::{
+    classic::{Classic, progress_needed},
     gem::{CLEAR_TICKS, SWAP_TICKS},
     generation::Batch,
     matching::{
@@ -105,8 +106,9 @@ fn special_moves_are_four_in_a_line_or_crossing_lines() {
 #[test]
 fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
     let new: Vec<Pos> = positions().filter(|p| p.row < 2).collect();
-    let refills = |variant, score| {
-        let mut sim = Sim::new(1, variant);
+    let refills = |rules| {
+        let mut sim = Sim::new(1, Variant::Classic);
+        sim.rules = rules;
         let boards: Vec<Colors> = (0..500)
             .map(|_| {
                 for p in positions() {
@@ -114,7 +116,6 @@ fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
                 }
                 let before = colors(&sim);
                 assert!(!has_move(&before));
-                sim.score = score;
                 sim.draw_colors(&new, Batch::Refill);
                 let after = colors(&sim);
                 assert_eq!(before[2..], after[2..], "only new gems change");
@@ -124,10 +125,9 @@ fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
         assert!(boards.iter().any(has_match), "cascades may go on");
         boards.iter().filter(|board| !has_move(board)).count()
     };
-    assert_eq!(refills(Variant::Classic, 0), 0);
-    assert_eq!(refills(Variant::Blitz, 0), 0);
-    assert_eq!(refills(Variant::Blitz, 1_000_000), 0);
-    assert!(refills(Variant::Classic, 1_000_000) > 0);
+    assert_eq!(refills(variant::Rules::new(Variant::Classic)), 0);
+    assert_eq!(refills(variant::Rules::new(Variant::Blitz)), 0);
+    assert!(refills(variant::Rules::Classic(Classic::new(2, 0))) > 0);
 }
 
 #[test]
@@ -1032,11 +1032,39 @@ fn crossing_lines_are_one_match() {
 
 #[test]
 fn levels() {
-    assert_eq!(level_for(0), 1);
-    assert_eq!(level_for(1_499), 1);
-    assert_eq!(level_for(1_500), 2);
-    assert_eq!(level_for(22_490), 5);
-    assert_eq!(level_for(22_500), 6);
+    for (level, needed) in [
+        (1, 2_500),
+        (2, 3_250),
+        (4, 4_750),
+        (20, 16_750),
+        (100, 76_750),
+    ] {
+        assert_eq!(progress_needed(level), needed);
+    }
+}
+
+#[test]
+fn a_level_ends_once_its_progress_is_made() {
+    // The first match on level 4, which is worth 50, after this much progress.
+    let play = |progress| {
+        let mut sim = board(PLAIN);
+        sim.rules = variant::Rules::Classic(Classic::new(4, progress));
+        assert!(sim.swap(swap((6, 2), (7, 2))));
+        loop {
+            let events = sim.step();
+            if let [first] = matches(&events)[..] {
+                assert_eq!((first.points, sim.score), (200, 200), "times the level");
+                let variant::Rules::Classic(classic) = sim.rules else {
+                    unreachable!()
+                };
+                return (classic.level, classic.progress);
+            }
+        }
+    };
+    assert_eq!(play(0), (4, 50), "progress is not multiplied");
+    assert_eq!(play(4_699), (4, 4_749));
+    assert_eq!(play(4_700), (5, 0));
+    assert_eq!(play(4_740), (5, 0), "nothing is carried over");
 }
 
 /// Swap constantly, including mid-cascade, and check the board stays coherent.
@@ -1207,7 +1235,7 @@ fn games_of_classic_end_only_without_a_move() {
             if events.contains(&Event::NoMoves) {
                 assert!(sim.is_idle() && !has_move(&colors(&sim)) && !sim.has_hypercube());
                 assert!(
-                    level_for(sim.score) > 1,
+                    sim.level() > Some(1),
                     "the first level always leaves a move"
                 );
                 ended += 1;

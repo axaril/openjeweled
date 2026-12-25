@@ -8,7 +8,7 @@ use std::time::Duration;
 use store::Store;
 
 /// Raise this when a change gives what is saved another meaning. Older games are then ignored.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// How often to look for something new to save. A web page is not told when it is closed, so no more
 /// than this is lost.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -77,7 +77,7 @@ fn parse(text: &str) -> Result<SavedSim, String> {
         return Err(format!("it has version {}", save.version));
     }
     if !save.sim.is_sound() {
-        return Err("it has gems that do not exist".into());
+        return Err("it has gems or a level that cannot be".into());
     }
     Ok(save.sim)
 }
@@ -234,8 +234,11 @@ mod tests {
         assert!(parse(&text).is_ok());
         assert!(parse("").is_err());
         assert!(parse(&text[..text.len() / 2]).is_err());
-        assert!(parse(&text.replacen("version:1", "version:0", 1)).is_err());
+        assert!(parse(&text.replacen("version:2", "version:1", 1)).is_err());
         assert!(parse(&text.replacen("(0,None)", "(7,None)", 1)).is_err());
+        assert!(parse(&text.replacen("level:1", "level:0", 1)).is_err());
+        assert!(parse(&text.replacen("progress:0", "progress:2499", 1)).is_ok());
+        assert!(parse(&text.replacen("progress:0", "progress:2500", 1)).is_err());
         assert!(Sim::new(1, Variant::Blitz).save().is_none());
     }
 

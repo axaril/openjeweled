@@ -24,7 +24,7 @@ pub(super) enum Rules {
 impl Rules {
     pub(super) fn new(variant: Variant) -> Self {
         match variant {
-            Variant::Classic => Self::Classic(Classic::default()),
+            Variant::Classic => Self::Classic(Classic::new(1, 0)),
             Variant::Blitz => Self::Blitz(Blitz::new()),
         }
     }
@@ -35,6 +35,14 @@ impl Sim {
         match self.rules {
             Rules::Classic(_) => Variant::Classic,
             Rules::Blitz(_) => Variant::Blitz,
+        }
+    }
+
+    /// Only classic has levels. The first is 1.
+    pub fn level(&self) -> Option<u32> {
+        match &self.rules {
+            Rules::Classic(classic) => Some(classic.level),
+            Rules::Blitz(_) => None,
         }
     }
 

@@ -13,7 +13,7 @@ use crate::{
     Frame,
     layout::{BOARD, CELL},
     replay::{Replay, Session},
-    sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant, level_for},
+    sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -195,7 +195,7 @@ impl Game {
 
     /// Only classic has levels.
     pub fn level(&self) -> Option<u32> {
-        (self.variant() == Variant::Classic).then(|| level_for(self.score()))
+        self.session.sim().level()
     }
 
     /// What the clock shows, if there is a time limit. At 0, blazing speed may still go on.

@@ -238,7 +238,7 @@ fn only_classic_offers_replays() {
 #[test]
 fn a_replay_is_offered_once_the_moves_that_earned_it_have_finished() {
     let mut checked = 0;
-    for seed in 0..10 {
+    for seed in 0..20 {
         let mut game = Game::new(seed, Variant::Classic);
         // Fast enough that moves overlap.
         for tick in 0..60 * TICK_HZ as u32 {

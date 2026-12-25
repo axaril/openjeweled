@@ -2,7 +2,7 @@
 //! all drawn again if the board they lead to is no good.
 
 use super::{
-    Pos, Sim, Variant, level_for,
+    Pos, Sim,
     matching::{has_match, has_move, has_special_move},
 };
 
@@ -57,6 +57,6 @@ impl Sim {
 
     /// Whether new gems may leave no move: in classic, from the second level on.
     fn may_run_out_of_moves(&self) -> bool {
-        self.variant() == Variant::Classic && level_for(self.score) > 1
+        self.level().is_some_and(|level| level > 1)
     }
 }

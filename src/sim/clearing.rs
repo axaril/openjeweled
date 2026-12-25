@@ -143,7 +143,7 @@ impl Sim {
 
     /// Score a match and start clearing its gems, except those that become special gems.
     pub(super) fn clear_match(&mut self, color: usize, cells: Vec<Pos>, cause: Cause) -> Match {
-        let points = points_for(cells.len(), cause.depth);
+        let points = self.award(points_for(cells.len(), cause.depth), cause);
         let origin = cells
             .iter()
             .copied()
@@ -181,7 +181,6 @@ impl Sim {
                 };
             }
         }
-        self.award(points, cause);
         self.tally(cause, |tally| {
             let earned = matched.specials.iter().map(|earned| earned.kind);
             tally.add_match(matched.cells.len() as u32, earned);

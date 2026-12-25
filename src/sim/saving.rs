@@ -1,6 +1,11 @@
 //! What is left of a game once everything on the board has come to rest, to go on from later.
 
-use super::{COLORS, Rng, SIZE, Sim, SpecialKind, Variant, positions};
+use super::{
+    COLORS, Rng, SIZE, Sim, SpecialKind, Variant,
+    classic::{Classic, progress_needed},
+    positions,
+    variant::Rules,
+};
 use serde::{Deserialize, Serialize};
 
 /// Far longer than any cascade takes, in ticks.
@@ -13,12 +18,17 @@ pub struct SavedSim {
     gems: [[(usize, Option<SpecialKind>); SIZE]; SIZE],
     rng: Rng,
     pub score: u32,
+    pub level: u32,
+    /// Towards the next level.
+    progress: u32,
 }
 
 impl SavedSim {
     /// Whether there can be such a game. One read from a file may hold anything.
     pub fn is_sound(&self) -> bool {
         self.gems.iter().flatten().all(|&(color, _)| color < COLORS)
+            && self.level >= 1
+            && self.progress < progress_needed(self.level)
     }
 }
 
@@ -41,6 +51,9 @@ impl Sim {
             }
             sim.step();
         }
+        let Rules::Classic(classic) = sim.rules else {
+            return None;
+        };
         if !sim.is_idle() {
             return None;
         }
@@ -52,6 +65,8 @@ impl Sim {
             gems,
             rng: sim.rng,
             score: sim.score,
+            level: classic.level,
+            progress: classic.progress,
         })
     }
 
@@ -65,6 +80,7 @@ impl Sim {
         }
         sim.rng = saved.rng.clone();
         sim.score = saved.score;
+        sim.rules = Rules::Classic(Classic::new(saved.level, saved.progress));
         sim
     }
 }

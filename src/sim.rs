@@ -38,7 +38,6 @@ pub use gem::{Ending, Gem, GemState, SWELL};
 pub use grid::*;
 pub use leaps::{CUBE_CHARGE, GEM_CHARGE};
 pub use saving::SavedSim;
-pub use scoring::level_for;
 pub use setup::Setup;
 pub use speed::TOP_STREAK;
 pub use variant::Variant;
