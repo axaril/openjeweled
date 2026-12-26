@@ -54,6 +54,11 @@ impl Transition {
         self.pending.is_some()
     }
 
+    /// A level change keeps the same game and its music.
+    pub fn is_leaving_game(&self) -> bool {
+        matches!(self.pending, Some(Action::MainMenu | Action::NewGame))
+    }
+
     /// Whether too little of the game is seen for it to go on.
     pub fn is_covering(&self) -> bool {
         self.amount > CLEAR

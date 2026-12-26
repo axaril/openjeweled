@@ -46,15 +46,21 @@ For layering, consult `layout::z`. Tiles sit behind gems, markers above them, th
 
 For a missing cue, check the event mapping, the `LOUDNESS` table and the recipe. **M** toggles mute. The browser page also tries to resume audio contexts on the first user interaction. During replays, game sounds slow with playback while button clicks retain their usual speed.
 
-## Blitz music
+## Music
 
-Blitz and Alchemy Blitz share the [Speed player](../src/sound/music/mod.rs). It starts at GO and streams the [arranged score](../src/sound/music/score.rs) through one stereo source. The [instruments](../src/sound/music/instruments.rs) use synthesized waveforms and percussion. The original tracker file is only a reference for the arrangement.
+The [music player](../src/sound/music/mod.rs) streams the [Classic](../src/sound/music/classic.rs) and [Speed](../src/sound/music/speed.rs) arrangements through one stereo source. The scores are Rust data, and the [instruments](../src/sound/music/instruments.rs) use synthesized waveforms and percussion. The original tracker file is only a reference for the arrangements.
+
+Classic starts as the board appears. Its opening lasts about 26 seconds. The complete first pass lasts 9 minutes 36 seconds, moving through 112, 104 and 122 BPM before returning to 112. Level changes keep the current musical position. Starting a new game restarts the intro. Blitz and Alchemy Blitz both start Speed at GO.
 
 | Cue | Tracker orders | Timing |
 | --- | --- | --- |
+| Classic | 45, then 46–82 on repeat | Patterns range from 1 to 256 rows. All 20 channels play at their written volumes. |
+| Classic break | No moves left | Switches to the ending on the next row divisible by four. |
 | Speed | 12–13, then 14–20 on repeat | 125 BPM, 120 ms per row. Short saves skip the intro if it would overlap the urgency cue. |
 | Panic | Channels 17–20 of orders 14–20 | Fades in from 17 to 5 seconds remaining. Extra time from a gold board brings it back down. |
-| Break | Next eligible row after time runs out | Rows 1, 5, then every fourth row from 8 to 124. Blazing Speed can keep play going at zero. |
-| Speed_lose | 22, then 23–25 on repeat | Slows to 112 BPM at row 4. The results loop starts after row 85 and doubles the row length. |
+| Speed break | Next eligible row after time runs out | Rows 1, 5, then every fourth row from 8 to 124. Blazing Speed can keep play going at zero. |
+| Shared ending | 22, then 23–25 on repeat | Slows to 112 BPM at row 4. The results loop starts after row 85 and doubles the row length. |
 
-The music keeps its beat during cascades and replays. The pause and debug dialogs suspend playback. **M** mutes the music along with the effects. To hear both timelines without playing, run `cargo test --locked save_speed_music -- --ignored`. It writes `Blitz.wav` and `AlchemyBlitz.wav` under `target/sounds/`.
+The music keeps its beat during cascades and replays. The pause and debug dialogs suspend playback. **M** mutes the music along with the effects.
+
+Run `cargo test --locked save_classic_music -- --ignored` to render a full pass, the loop transition and a simulated no-moves ending to `target/sounds/Classic.wav`. Run `cargo test --locked save_speed_music -- --ignored` for `Blitz.wav` and `AlchemyBlitz.wav` in the same folder.

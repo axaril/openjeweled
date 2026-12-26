@@ -1,23 +1,23 @@
-//! The Speed score shared by both timed games. One streaming source keeps all twenty
-//! channels on the same sample clock. The game supplies only the remaining time and
-//! the request to play the ending. Cascades can stop the clock without stopping a bar.
+//! Classic and Speed. One streaming source keeps all twenty channels on the same
+//! sample clock. Both scores lead into the same ending and results loop.
 
+mod classic;
 mod instruments;
-mod score;
+mod speed;
 #[cfg(test)]
 mod tests;
 
 use super::{Muted, synth, toggle_mute};
 use crate::{
     Frame,
-    game::{Game, Transition},
+    game::{Action, Game, Perform, Transition},
     sim::{Sim, seconds},
 };
 use bevy::{
     audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source, Volume},
     prelude::*,
 };
-use instruments::{Bank, Voice};
+use instruments::{Bank, Instrument, Voice};
 use std::{
     sync::{
         Arc,
@@ -27,16 +27,25 @@ use std::{
 };
 use synth::RATE;
 
+/// Starting row, instrument, MIDI pitch, length in rows and volume out of 64.
+type Note = (u8, Instrument, u8, u16, u8);
+/// One tracker channel and its notes in row order.
+type Part = (u8, &'static [Note]);
+
 const INTRO: u8 = 12;
 const LOOP: u8 = 14;
 const ENDING: u8 = 22;
 const RESULTS: u8 = 23;
+const CLASSIC: u8 = 45;
+const CLASSIC_LOOP: u8 = 46;
 /// Leave room for matches and announcements even with all four panic channels.
 const GAIN: f32 = 0.6;
 const PANIC_FROM: f32 = 17.;
 const PANIC_FULL: f32 = 5.;
-/// Separate from zero ticks, when Blazing Speed can still be running.
-const TIME_UP: u32 = u32::MAX;
+/// The two non-clock states shared with the audio thread. Zero ticks still
+/// means playing while Blazing Speed runs out.
+const UNTIMED: u32 = u32::MAX - 1;
+const FINISHED: u32 = u32::MAX;
 
 pub(super) fn plugin(app: &mut App) {
     app.add_audio_source::<Music>()
@@ -50,11 +59,15 @@ struct Music {
 }
 
 fn clock(sim: &Sim) -> Option<u32> {
-    let ticks = sim.time_left()?;
     if sim.is_starting() {
         return None;
     }
-    Some(if sim.accepts_moves() { ticks } else { TIME_UP })
+    // Classic also blocks swaps between levels, but only a stuck board ends it.
+    if sim.accepts_moves() || sim.is_level_done() {
+        Some(sim.time_left().unwrap_or(UNTIMED))
+    } else {
+        Some(FINISHED)
+    }
 }
 
 fn play(
@@ -62,6 +75,7 @@ fn play(
     game: Res<Game>,
     transition: Res<Transition>,
     muted: Res<Muted>,
+    mut performed: MessageReader<Perform>,
     bank: Local<Arc<Bank>>,
     mut sources: ResMut<Assets<Music>>,
     mut players: Query<(Entity, &AudioPlayer<Music>, Option<&mut AudioSink>)>,
@@ -70,7 +84,13 @@ fn play(
     if game.is_replaying() {
         return;
     }
-    let clock = clock(game.visible_sim());
+    // A new Classic game can replace another without ever visiting the title.
+    let restart = performed.read().any(|p| p.0 == Action::NewGame);
+    let clock = if game.is_at_title() || restart {
+        None
+    } else {
+        clock(game.visible_sim())
+    };
     for (entity, player, sink) in &mut players {
         let Some(ticks) = clock else {
             commands.entity(entity).despawn();
@@ -80,7 +100,7 @@ fn play(
             music.remaining.store(ticks, Ordering::Relaxed);
         }
         if let Some(mut sink) = sink {
-            if transition.is_closing() {
+            if transition.is_leaving_game() {
                 sink.set_volume(Volume::Linear(1. - transition.amount()));
             }
             if game.is_stopped() != sink.is_paused() {
@@ -91,6 +111,7 @@ fn play(
     if let Some(ticks) = clock
         && players.is_empty()
         && !transition.is_closing()
+        && !transition.is_covering()
     {
         let handle = sources.add(Music {
             bank: bank.clone(),
@@ -124,8 +145,10 @@ impl Position {
     fn start(ticks: u32) -> Self {
         // Skip the 30.72-second intro on a short save so the panic tracks are
         // available for the whole crescendo.
-        let order = if ticks == TIME_UP {
+        let order = if ticks == FINISHED {
             ENDING
+        } else if ticks == UNTIMED {
+            CLASSIC
         } else if seconds(ticks) < 30.72 + PANIC_FROM {
             LOOP
         } else {
@@ -134,14 +157,41 @@ impl Position {
         Self { order, row: 0 }
     }
 
-    /// Speed's Break cue uses rows 1 and 5 instead of 0 and 4.
+    /// Classic breaks every fourth row. Speed substitutes rows 1 and 5 for
+    /// 0 and 4. The ending and results never break back to the ending.
     fn can_break(self) -> bool {
-        matches!(self.row, 1 | 5) || (self.row >= 8 && self.row.is_multiple_of(4))
+        if self.order >= CLASSIC {
+            self.row.is_multiple_of(4)
+        } else {
+            self.order < ENDING
+                && (matches!(self.row, 1 | 5) || (self.row >= 8 && self.row.is_multiple_of(4)))
+        }
+    }
+
+    fn parts(self) -> &'static [Part] {
+        if self.order >= CLASSIC {
+            classic::ORDERS[(self.order - CLASSIC) as usize]
+        } else {
+            speed::ORDERS[(self.order - INTRO) as usize]
+        }
+    }
+
+    fn rows(self) -> u16 {
+        match self.order {
+            CLASSIC.. => classic::timing(self.order).0,
+            ENDING => 86,
+            _ => 128,
+        }
     }
 
     /// Six tracker ticks per row at 125 BPM. The ending slows down at row 4
     /// and the results loop doubles the ticks per row. Keep the fractional sample.
     fn quarter_samples(self) -> u32 {
+        if self.order >= CLASSIC {
+            let (_, tempo, ticks) = classic::timing(self.order);
+            // The module player rounds each 2.5/BPM second tick down to a whole sample.
+            return (RATE * 5 / (2 * tempo)) * ticks * 4;
+        }
         let tempo = if self.order < ENDING || (self.order == ENDING && self.row < 4) {
             125
         } else {
@@ -152,14 +202,16 @@ impl Position {
     }
 
     fn advance(&mut self) {
-        self.row += 1;
-        if self.row == 128 || (self.order == ENDING && self.row == 86) {
+        if u16::from(self.row) + 1 == self.rows() {
             self.row = 0;
             self.order = match self.order {
                 20 => LOOP,
                 25 => RESULTS,
+                82 => CLASSIC_LOOP,
                 _ => self.order + 1,
             };
+        } else {
+            self.row += 1;
         }
     }
 }
@@ -201,23 +253,27 @@ impl Decodable for Music {
 impl Player {
     fn begin_row(&mut self) {
         let ticks = self.remaining.load(Ordering::Relaxed);
-        if ticks == TIME_UP && self.next.order < ENDING && self.next.can_break() {
+        if ticks == FINISHED && self.next.can_break() {
             self.voices.iter_mut().for_each(Voice::release);
-            self.next = Position::start(TIME_UP);
+            self.next = Position::start(FINISHED);
         }
-        if ticks != TIME_UP {
+        if ticks != FINISHED {
             self.target = panic_gain(ticks);
         }
         let Position { order, row } = self.next;
         let length = self.next.quarter_samples();
-        for &(channel, notes) in score::ORDERS[(order - INTRO) as usize] {
+        for &(channel, notes) in self.next.parts() {
             let index = notes.partition_point(|note| note.0 < row);
             if let Some(&(at, instrument, pitch, rows, level)) = notes.get(index)
                 && at == row
             {
                 let frames = length * u32::from(rows) / 4;
-                self.voices
-                    .push(self.bank.play(channel, instrument, pitch, frames, level));
+                // Classic uses these same four channels at normal volume.
+                let panic = order < ENDING && channel >= 17;
+                self.voices.push(
+                    self.bank
+                        .play(channel, instrument, pitch, frames, level, panic),
+                );
             }
         }
         self.quarter_samples_left += length;

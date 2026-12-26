@@ -1,12 +1,7 @@
-//! Speed and Speed_lose, arranged from the supplied tracker score by Peter Hajba and
-//! Alexander Brandon. Each order lists its channels. Each note gives the starting row,
-//! instrument, MIDI pitch, length in rows and volume out of 64. Pitches account for
-//! the tuning of the original instruments. Repeated parts share the same notes.
+//! Speed and the ending shared with Classic, arranged from the supplied tracker
+//! score by Peter Hajba and Alexander Brandon. Repeated parts share their notes.
 
-use super::instruments::Instrument::{self, *};
-
-pub(super) type Note = (u8, Instrument, u8, u8, u8);
-type Part = (u8, &'static [Note]);
+use super::{Note, Part, instruments::Instrument::*};
 
 /// Indexed by order minus 12. Order 21 separates the two cues.
 #[rustfmt::skip]

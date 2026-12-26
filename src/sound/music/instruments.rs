@@ -2,7 +2,7 @@
 //! Percussion uses short, synthesized hits from the same Track as the game's effects.
 
 use super::{
-    score::ORDERS,
+    classic, speed,
     synth::{RATE, Track, fall},
 };
 use std::{collections::HashMap, f32::consts::TAU, sync::Arc};
@@ -16,11 +16,15 @@ pub(super) enum Instrument {
     Pad,
     Swell,
     Keys,
+    Piano,
     Lead,
     Reed,
     Bells,
     Chime,
     Pluck,
+    Harp,
+    Flute,
+    HandDrum,
     Kick,
     Tom,
     Snare,
@@ -34,7 +38,12 @@ pub(super) struct Bank(HashMap<Instrument, Patch>);
 impl Default for Bank {
     fn default() -> Self {
         let mut patches = HashMap::new();
-        for &(_, notes) in ORDERS.iter().copied().flatten() {
+        for &(_, notes) in speed::ORDERS
+            .iter()
+            .chain(&classic::ORDERS)
+            .copied()
+            .flatten()
+        {
             for &(_, instrument, ..) in notes {
                 patches
                     .entry(instrument)
@@ -79,11 +88,20 @@ impl Instrument {
             Pad => (&[1., 0.62, 0.2, 0.1], 0.021, 0.13, 3.5, 5.5),
             Swell => (&[1., 0.8, 0.32, 0.18], 0.024, 0.48, 4., 4.0),
             Keys => (&[1., 0.58, 0.17, 0.09, 0.05], 0.036, 0.005, 0.64, 1.5),
+            Piano => (&[1., 0.54, 0.19, 0.1, 0.14, 0.04], 0.034, 0.008, 1.85, 1.8),
             Lead => (&[1., 0.41, 0.13, 0.09, 0.04], 0.053, 0.006, 0.42, 2.1),
             Reed => (&[1., 0.14, 0.39, 0.07, 0.13], 0.029, 0.013, 0.58, 3.0),
             Bells => (&[0.66, 1., 0.05, 0.11, 0., 0.16], 0.041, 0.003, 0.34, 2.5),
             Chime => (&[1., 0.14, 0.25, 0.02], 0.016, 0.004, 0.31, 2.8),
             Pluck => (&[1., 0.53, 0.18, 0.13], 0.028, 0.004, 0.32, 2.5),
+            Harp => (
+                &[1., 0.69, 0.23, 0.28, 0.1, 0.07, 0.05],
+                0.038,
+                0.003,
+                0.38,
+                1.1,
+            ),
+            Flute => (&[1., 0.19, 0.065, 0.04], 0.044, 0.032, 1.45, 1.4),
             _ => return self.drum(),
         };
         let samples = (0..CYCLE)
@@ -122,6 +140,13 @@ impl Instrument {
                 t.glide(0., 0.34, (117., 62.), 1., fall);
                 t.pure(0., 205., 0.038, 0.28);
                 0.054
+            }
+            HandDrum => {
+                t.glide(0., 0.28, (184., 133.), 0.85, fall);
+                t.pure(0., 239., 0.055, 0.52);
+                t.pure(0., 386., 0.033, 0.26);
+                t.rush(0., 0.105, (2400., 750.), 0.8, 0.44, fall);
+                0.048
             }
             Snare => {
                 t.glide(0., 0.15, (218., 147.), 0.75, fall);
@@ -177,6 +202,7 @@ impl Bank {
         pitch: u8,
         frames: u32,
         level: u8,
+        panic: bool,
     ) -> Voice {
         let p = &self.0[&instrument];
         let drum = p.attack == 0.;
@@ -204,7 +230,7 @@ impl Bank {
             } else {
                 frames
             },
-            panic: channel >= 17,
+            panic,
         }
     }
 }
