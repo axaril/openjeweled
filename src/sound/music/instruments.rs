@@ -2,7 +2,7 @@
 //! Percussion uses short, synthesized hits from the same Track as the game's effects.
 
 use super::{
-    classic, speed,
+    classic, menu, speed,
     synth::{RATE, Track, fall},
 };
 use std::{collections::HashMap, f32::consts::TAU, sync::Arc};
@@ -17,6 +17,7 @@ pub(super) enum Instrument {
     Swell,
     Keys,
     Piano,
+    Grand,
     Lead,
     Reed,
     Bells,
@@ -41,6 +42,7 @@ impl Default for Bank {
         for &(_, notes) in speed::ORDERS
             .iter()
             .chain(&classic::ORDERS)
+            .chain(&menu::ORDERS)
             .copied()
             .flatten()
         {
@@ -89,6 +91,14 @@ impl Instrument {
             Swell => (&[1., 0.8, 0.32, 0.18], 0.024, 0.48, 4., 4.0),
             Keys => (&[1., 0.58, 0.17, 0.09, 0.05], 0.036, 0.005, 0.64, 1.5),
             Piano => (&[1., 0.54, 0.19, 0.1, 0.14, 0.04], 0.034, 0.008, 1.85, 1.8),
+            // The menu piano has a strong second harmonic even in the lowest octave.
+            Grand => (
+                &[0.86, 1., 0.52, 0.34, 0.19, 0.14, 0.08, 0.05],
+                0.034,
+                0.019,
+                0.62,
+                2.4,
+            ),
             Lead => (&[1., 0.41, 0.13, 0.09, 0.04], 0.053, 0.006, 0.42, 2.1),
             Reed => (&[1., 0.14, 0.39, 0.07, 0.13], 0.029, 0.013, 0.58, 3.0),
             Bells => (&[0.66, 1., 0.05, 0.11, 0., 0.16], 0.041, 0.003, 0.34, 2.5),

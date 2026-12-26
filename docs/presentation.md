@@ -48,12 +48,15 @@ For a missing cue, check the event mapping, the `LOUDNESS` table and the recipe.
 
 ## Music
 
-The [music player](../src/sound/music/mod.rs) streams the [Classic](../src/sound/music/classic.rs) and [Speed](../src/sound/music/speed.rs) arrangements through one stereo source. The scores are Rust data, and the [instruments](../src/sound/music/instruments.rs) use synthesized waveforms and percussion. The original tracker file is only a reference for the arrangements.
+The [music player](../src/sound/music/mod.rs) streams the [main menu](../src/sound/music/menu.rs), [Classic](../src/sound/music/classic.rs) and [Speed](../src/sound/music/speed.rs) arrangements through one stereo source. The scores are Rust data, and the [instruments](../src/sound/music/instruments.rs) use synthesized waveforms and percussion. The original tracker file is only a reference for the arrangements.
+
+The menu theme starts on the title screen, fades as the screen closes and starts from the beginning on return. The in-game pause menu suspends the current game music.
 
 Classic starts as the board appears. Its opening lasts about 26 seconds. The complete first pass lasts 9 minutes 36 seconds, moving through 112, 104 and 122 BPM before returning to 112. Level changes keep the current musical position. Starting a new game restarts the intro. Blitz and Alchemy Blitz both start Speed at GO.
 
 | Cue | Tracker orders | Timing |
 | --- | --- | --- |
+| Main menu | 4, then 5–10 on repeat | 120 BPM with four ticks per row. The opening lasts 10.66 seconds and the loop lasts 85.26 seconds. |
 | Classic | 45, then 46–82 on repeat | Patterns range from 1 to 256 rows. All 20 channels play at their written volumes. |
 | Classic break | No moves left | Switches to the ending on the next row divisible by four. |
 | Speed | 12–13, then 14–20 on repeat | 125 BPM, 120 ms per row. Short saves skip the intro if it would overlap the urgency cue. |
@@ -63,4 +66,4 @@ Classic starts as the board appears. Its opening lasts about 26 seconds. The com
 
 The music keeps its beat during cascades and replays. The pause and debug dialogs suspend playback. **M** mutes the music along with the effects.
 
-Run `cargo test --locked save_classic_music -- --ignored` to render a full pass, the loop transition and a simulated no-moves ending to `target/sounds/Classic.wav`. Run `cargo test --locked save_speed_music -- --ignored` for `Blitz.wav` and `AlchemyBlitz.wav` in the same folder.
+Run `cargo test --locked save_menu_music -- --ignored` to render the full menu theme and the return to the loop in `target/sounds/Menu.wav`. In the same folder, `cargo test --locked save_classic_music -- --ignored` renders `Classic.wav` including a simulated no-moves ending, and `cargo test --locked save_speed_music -- --ignored` renders `Blitz.wav` and `AlchemyBlitz.wav`.

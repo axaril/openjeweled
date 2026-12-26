@@ -1,8 +1,9 @@
-//! Classic and Speed. One streaming source keeps all twenty channels on the same
-//! sample clock. Both scores lead into the same ending and results loop.
+//! One streaming source keeps all twenty channels on the same sample clock.
+//! The menu loops on its own. Classic and Speed share an ending and results loop.
 
 mod classic;
 mod instruments;
+mod menu;
 mod speed;
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,8 @@ type Note = (u8, Instrument, u8, u16, u8);
 /// One tracker channel and its notes in row order.
 type Part = (u8, &'static [Note]);
 
+const MENU: u8 = 4;
+const MENU_LOOP: u8 = 5;
 const INTRO: u8 = 12;
 const LOOP: u8 = 14;
 const ENDING: u8 = 22;
@@ -55,6 +58,7 @@ pub(super) fn plugin(app: &mut App) {
 #[derive(Asset, TypePath)]
 struct Music {
     bank: Arc<Bank>,
+    menu: bool,
     remaining: Arc<AtomicU32>,
 }
 
@@ -86,21 +90,25 @@ fn play(
     }
     // A new Classic game can replace another without ever visiting the title.
     let restart = performed.read().any(|p| p.0 == Action::NewGame);
-    let clock = if game.is_at_title() || restart {
+    let menu = game.is_at_title();
+    let clock = if menu {
+        Some(UNTIMED)
+    } else if restart {
         None
     } else {
         clock(game.visible_sim())
     };
+    let mut playing = false;
     for (entity, player, sink) in &mut players {
-        let Some(ticks) = clock else {
+        let current = sources.get(&player.0).filter(|music| music.menu == menu);
+        let (Some(ticks), Some(music)) = (clock, current) else {
             commands.entity(entity).despawn();
             continue;
         };
-        if let Some(music) = sources.get(&player.0) {
-            music.remaining.store(ticks, Ordering::Relaxed);
-        }
+        playing = true;
+        music.remaining.store(ticks, Ordering::Relaxed);
         if let Some(mut sink) = sink {
-            if transition.is_leaving_game() {
+            if transition.is_leaving_game() || (menu && transition.is_closing()) {
                 sink.set_volume(Volume::Linear(1. - transition.amount()));
             }
             if game.is_stopped() != sink.is_paused() {
@@ -109,12 +117,13 @@ fn play(
         }
     }
     if let Some(ticks) = clock
-        && players.is_empty()
+        && !playing
         && !transition.is_closing()
         && !transition.is_covering()
     {
         let handle = sources.add(Music {
             bank: bank.clone(),
+            menu,
             remaining: Arc::new(AtomicU32::new(ticks)),
         });
         commands.spawn((
@@ -163,16 +172,16 @@ impl Position {
         if self.order >= CLASSIC {
             self.row.is_multiple_of(4)
         } else {
-            self.order < ENDING
+            (INTRO..ENDING).contains(&self.order)
                 && (matches!(self.row, 1 | 5) || (self.row >= 8 && self.row.is_multiple_of(4)))
         }
     }
 
     fn parts(self) -> &'static [Part] {
-        if self.order >= CLASSIC {
-            classic::ORDERS[(self.order - CLASSIC) as usize]
-        } else {
-            speed::ORDERS[(self.order - INTRO) as usize]
+        match self.order {
+            CLASSIC.. => classic::ORDERS[(self.order - CLASSIC) as usize],
+            INTRO.. => speed::ORDERS[(self.order - INTRO) as usize],
+            _ => menu::ORDERS[(self.order - MENU) as usize],
         }
     }
 
@@ -180,31 +189,33 @@ impl Position {
         match self.order {
             CLASSIC.. => classic::timing(self.order).0,
             ENDING => 86,
-            _ => 128,
+            INTRO.. => 128,
+            _ => menu::rows(self.order),
         }
     }
 
-    /// Six tracker ticks per row at 125 BPM. The ending slows down at row 4
-    /// and the results loop doubles the ticks per row. Keep the fractional sample.
+    /// The menu uses four ticks per row at 120 BPM. Speed uses six at 125 BPM,
+    /// slowing down at row 4 of the ending. The results loop doubles the tick count.
     fn quarter_samples(self) -> u32 {
-        if self.order >= CLASSIC {
-            let (_, tempo, ticks) = classic::timing(self.order);
-            // The module player rounds each 2.5/BPM second tick down to a whole sample.
-            return (RATE * 5 / (2 * tempo)) * ticks * 4;
+        // The module player rounds each menu and Classic tick down to a whole sample.
+        let tracker_row = |tempo, ticks| (RATE * 5 / (2 * tempo)) * ticks * 4;
+        match self.order {
+            CLASSIC.. => {
+                let (_, tempo, ticks) = classic::timing(self.order);
+                tracker_row(tempo, ticks)
+            }
+            RESULTS.. => RATE * 10 * 12 / 112,
+            ENDING if self.row >= 4 => RATE * 10 * 6 / 112,
+            INTRO.. => RATE * 10 * 6 / 125,
+            _ => tracker_row(120, 4),
         }
-        let tempo = if self.order < ENDING || (self.order == ENDING && self.row < 4) {
-            125
-        } else {
-            112
-        };
-        let ticks = if self.order >= RESULTS { 12 } else { 6 };
-        RATE * 10 * ticks / tempo
     }
 
     fn advance(&mut self) {
         if u16::from(self.row) + 1 == self.rows() {
             self.row = 0;
             self.order = match self.order {
+                10 => MENU_LOOP,
                 20 => LOOP,
                 25 => RESULTS,
                 82 => CLASSIC_LOOP,
@@ -235,15 +246,27 @@ impl Decodable for Music {
 
     fn decoder(&self) -> Player {
         let ticks = self.remaining.load(Ordering::Relaxed);
+        let echo_frames = if self.menu {
+            RATE * 3 / 8
+        } else {
+            RATE * 36 / 100
+        };
         Player {
             bank: self.bank.clone(),
             remaining: self.remaining.clone(),
-            next: Position::start(ticks),
+            next: if self.menu {
+                Position {
+                    order: MENU,
+                    row: 0,
+                }
+            } else {
+                Position::start(ticks)
+            },
             quarter_samples_left: 0,
             voices: Vec::with_capacity(48),
             panic: panic_gain(ticks),
             target: panic_gain(ticks),
-            echo: vec![[0.; 2]; (RATE * 36 / 100) as usize],
+            echo: vec![[0.; 2]; echo_frames as usize],
             cursor: 0,
             right: None,
         }
@@ -268,8 +291,8 @@ impl Player {
                 && at == row
             {
                 let frames = length * u32::from(rows) / 4;
-                // Classic uses these same four channels at normal volume.
-                let panic = order < ENDING && channel >= 17;
+                // The menu and Classic use these same four channels at normal volume.
+                let panic = (INTRO..ENDING).contains(&order) && channel >= 17;
                 self.voices.push(
                     self.bank
                         .play(channel, instrument, pitch, frames, level, panic),

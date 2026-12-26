@@ -6,11 +6,15 @@ fn player(seconds: u32) -> Player {
 }
 
 fn with_clock(ticks: u32) -> Player {
+    music(false, ticks).decoder()
+}
+
+fn music(menu: bool, ticks: u32) -> Music {
     Music {
         bank: Arc::new(Bank::default()),
+        menu,
         remaining: Arc::new(AtomicU32::new(ticks)),
     }
-    .decoder()
 }
 
 #[test]
@@ -110,7 +114,11 @@ fn zero_is_not_the_break_and_extra_time_relaxes_the_mix() {
 #[test]
 fn channels_are_ordered_and_every_section_is_audible() {
     let mut p = player(0);
-    for order in (INTRO..=20).chain(ENDING..=25).chain(CLASSIC..82) {
+    for order in (MENU..=10)
+        .chain(INTRO..=20)
+        .chain(ENDING..=25)
+        .chain(CLASSIC..82)
+    {
         let position = Position { order, row: 0 };
         let parts = position.parts();
         for &(channel, notes) in parts {
@@ -169,7 +177,7 @@ fn save_speed_music() {
 }
 
 #[test]
-fn classic_has_one_stream_per_game_and_none_at_the_title() {
+fn the_title_and_each_game_get_their_own_stream() {
     let mut app = App::new();
     app.init_resource::<Assets<Music>>()
         .init_resource::<Muted>()
@@ -181,11 +189,14 @@ fn classic_has_one_stream_per_game_and_none_at_the_title() {
         .world_mut()
         .query_filtered::<Entity, With<AudioPlayer<Music>>>();
     app.update();
-    assert_eq!(streams.iter(app.world()).count(), 0);
+    let title = streams.single(app.world()).unwrap();
+    app.update();
+    assert_eq!(streams.single(app.world()).unwrap(), title);
 
     app.insert_resource(Game::new(1, Variant::Classic));
     app.update();
     let first = streams.single(app.world()).unwrap();
+    assert_ne!(first, title);
     app.world_mut().write_message(Perform(Action::NextLevel));
     app.update();
     assert_eq!(streams.single(app.world()).unwrap(), first);
@@ -193,10 +204,60 @@ fn classic_has_one_stream_per_game_and_none_at_the_title() {
     app.world_mut().write_message(Perform(Action::NewGame));
     app.update();
     app.update();
-    assert_ne!(streams.single(app.world()).unwrap(), first);
+    let second = streams.single(app.world()).unwrap();
+    assert_ne!(second, first);
     app.insert_resource(Game::at_title(1));
     app.update();
+    let returned = streams.single(app.world()).unwrap();
+    assert_ne!(returned, second);
+    let player = app.world().get::<AudioPlayer<Music>>(returned).unwrap();
+    let sources = app.world().resource::<Assets<Music>>();
+    assert_eq!(sources.get(&player.0).unwrap().decoder().next.order, MENU);
+
+    // The title music stops before the timed game's countdown.
+    app.insert_resource(Game::new(1, Variant::Blitz));
+    app.update();
     assert_eq!(streams.iter(app.world()).count(), 0);
+}
+
+#[test]
+fn menu_plays_the_opening_once_then_loops_at_order_five() {
+    let mut pos = music(true, UNTIMED).decoder().next;
+    assert_eq!(pos.order, MENU);
+    for (rows, frames) in [(128, 470_016), (1024, 3_760_128), (1024, 3_760_128)] {
+        let mut duration = 0;
+        for _ in 0..rows {
+            assert!(!pos.can_break());
+            duration += pos.quarter_samples() / 4;
+            pos.advance();
+        }
+        assert_eq!(duration, frames);
+        assert_eq!(
+            pos,
+            Position {
+                order: MENU_LOOP,
+                row: 0
+            }
+        );
+    }
+}
+
+/// The complete menu score and the first few seconds after the loop point.
+#[test]
+#[ignore]
+fn save_menu_music() {
+    std::fs::create_dir_all("target/sounds").unwrap();
+    let mut p = music(true, UNTIMED).decoder();
+    let mut channels = [Vec::new(), Vec::new()];
+    let frames = 102 * RATE;
+    for i in 0..frames {
+        let fade = ((frames - i) as f32 / RATE as f32).min(1.);
+        for (channel, sample) in channels.iter_mut().zip(p.frame()) {
+            assert!(sample.is_finite() && sample.abs() < 0.6, "at {i}: {sample}");
+            channel.push(sample * fade);
+        }
+    }
+    std::fs::write("target/sounds/Menu.wav", synth::wav(&channels)).unwrap();
 }
 
 #[test]
