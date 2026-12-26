@@ -12,13 +12,13 @@ use std::collections::VecDeque;
 
 const HINT: Spot = |places| places.buttons.middle(0);
 const MENU: Spot = |places| places.buttons.middle(1);
-const REPLAY: Spot = |places| places.replay;
+const REPLAY: Spot = |places| places.replay.middle(0);
 const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
-const CLASSIC: Spot = |places| places.title_menu().buttons.middle(0);
-const BLITZ: Spot = |places| places.title_menu().buttons.middle(1);
-const ALCHEMY: Spot = |places| places.title_menu().buttons.middle(2);
+const CLASSIC: Spot = |places| places.title_menu().middle(0);
+const BLITZ: Spot = |places| places.title_menu().middle(1);
+const ALCHEMY: Spot = |places| places.title_menu().middle(2);
 const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.

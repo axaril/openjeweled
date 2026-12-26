@@ -1,38 +1,26 @@
 //! The score, the level or the clock, and the buttons that are always there.
 
 use super::{
-    NUMBER_BELOW, Places, When,
+    NUMBER_BELOW, Places, When, panel,
     widgets::{
-        ACCENT, ALERT, INK, LINE, NUMBER, RULE, fitting_size, number, set_text, spawn_heading,
-        spawn_rows, text,
+        ACCENT, ALERT, Filling, INK, LINE, NUMBER, filling, fitting_size, number, set_text,
+        spawn_label, spawn_strips, text,
     },
 };
 use crate::{
     Frame,
     game::{Action, Game},
     graphics::effects::{FIERY, GOLDEN},
-    window::layout::{Orientation, at, visible_if, z},
+    window::layout::{Orientation, at, z},
 };
 use bevy::{prelude::*, sprite::Anchor};
 
 /// The clock changes colour for the last seconds.
 pub const HURRY: u32 = 10;
 
-/// The room at the end of a heading for a bonus of five digits, and for a multiplier of two, before scaling.
-const BONUS_ROOM: f32 = 112.0;
-const MULTIPLIER_ROOM: f32 = 70.0;
-
 /// The line that shows how far the hint has recharged.
 #[derive(Component)]
-struct HintCharge {
-    /// When full.
-    width: f32,
-    on: Orientation,
-}
-
-/// The end of the line beside SCORE, which makes way for the bonus.
-#[derive(Component)]
-struct BonusRule;
+struct HintCharge;
 
 #[derive(Component)]
 pub struct ScoreText {
@@ -98,13 +86,7 @@ impl Field {
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (
-            show_hint_charge,
-            update_score,
-            update_labels,
-            update_bonus_rule,
-        )
-            .in_set(Frame::Draw),
+        (show_hint_charge, update_score, update_labels).in_set(Frame::Draw),
     );
 }
 
@@ -113,20 +95,19 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::InGame.on(on);
     let scale = places.scale;
     let (leveled, timed) = (When::Leveled.on(on), When::Timed.on(on));
-    let (multiplied, unmultiplied) = (When::Multiplied.on(on), When::Unmultiplied.on(on));
+    for area in [places.score, places.level] {
+        commands.spawn((shown, panel::strip(area)));
+    }
     // Scores and times get too long to have anything beside them. So the bonus and the multiplier are
-    // at the end of the headings, whose lines are shorter for it.
-    let (score_width, level_width) = (places.score_width, places.level_width);
-    let short_score = score_width - BONUS_ROOM * scale;
-    let short_time = level_width - MULTIPLIER_ROOM * scale;
-    for (shown, title, left, width) in [
-        (leveled, "SCORE", places.score, score_width),
-        (timed, "SCORE", places.score, short_score),
-        (leveled, "LEVEL", places.level, level_width),
-        (unmultiplied, "TIME", places.level, level_width),
-        (multiplied, "TIME", places.level, short_time),
+    // beside the titles.
+    let (score, score_width) = places.inside(places.score);
+    let (level, level_width) = places.inside(places.level);
+    for (shown, title, left) in [
+        (shown, "SCORE", score),
+        (leveled, "LEVEL", level),
+        (timed, "TIME", level),
     ] {
-        spawn_heading(commands, shown, title, left, width, scale, z::HUD);
+        spawn_label(commands, shown, title, left, scale, z::HUD);
     }
     let below = Vec2::Y * NUMBER_BELOW * scale;
     let size = NUMBER * scale;
@@ -135,21 +116,17 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     commands.spawn((
         shown,
         ScoreText::new(places.score_size, score_width),
-        number(
-            "0",
-            places.score_size,
-            at(places.score + below_score, z::HUD),
-        ),
+        number("0", places.score_size, at(score + below_score, z::HUD)),
     ));
     commands.spawn((
         leveled,
         StatusLabel::new(Field::Level),
-        number("1", size, at(places.level + below, z::HUD)),
+        number("1", size, at(level + below, z::HUD)),
     ));
     commands.spawn((
         timed,
         StatusLabel::new(Field::Clock),
-        number("", size, at(places.level + below, z::HUD)),
+        number("", size, at(level + below, z::HUD)),
     ));
 
     commands.spawn((
@@ -157,22 +134,14 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         StatusLabel::new(Field::Bonus),
         text("", 26.0 * scale, 0.02, FIERY),
         Anchor::CENTER_RIGHT,
-        at(places.score + Vec2::X * score_width, z::HUD),
+        at(score + Vec2::X * score_width, z::HUD),
     ));
     commands.spawn((
-        timed,
-        BonusRule,
-        Sprite::from_color(RULE, Vec2::new(BONUS_ROOM * scale, LINE)),
-        Anchor::CENTER_RIGHT,
-        at(places.score + Vec2::X * score_width, z::HUD),
-    ));
-
-    commands.spawn((
-        multiplied,
+        When::Multiplied.on(on),
         StatusLabel::new(Field::Multiplier),
         text("", 30.0 * scale, 0.02, GOLDEN),
         Anchor::CENTER_RIGHT,
-        at(places.level + Vec2::X * level_width, z::HUD),
+        at(level + Vec2::X * level_width, z::HUD),
     ));
 
     let rows = [
@@ -182,45 +151,21 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     // Not for players: it is left out of release builds.
     if cfg!(debug_assertions) {
         let row = [("DEBUG", "G", Action::ToggleDebug)];
-        spawn_rows(commands, shown, &row, &places.debug, z::HUD);
+        spawn_strips(commands, shown, &row, &places.debug);
     }
-    let buttons = &places.buttons;
-    spawn_rows(commands, shown, &rows, buttons, z::HUD);
-    let bottom_left = buttons.middle(0) + Vec2::new(-buttons.size.x, buttons.size.y) / 2.0;
-    commands.spawn((
-        HintCharge {
-            width: buttons.size.x,
-            on,
-        },
-        Sprite::from_color(ACCENT, Vec2::new(0.0, LINE)),
-        Anchor::CENTER_LEFT,
-        at(bottom_left, z::HUD + 0.5),
-        Visibility::Hidden,
-    ));
+    spawn_strips(commands, shown, &rows, &places.buttons);
+    // Along the bottom of its strip.
+    let mut line = places.buttons.area(0);
+    line.min.y = line.max.y - 2.0 * LINE;
+    commands.spawn((shown, HintCharge, filling(line, z::HUD + 0.5)));
 }
 
-fn update_bonus_rule(game: Res<Game>, mut rules: Query<&mut Sprite, With<BonusRule>>) {
-    let has_bonus = game.visible_sim().speed_bonus() > 0;
-    let color = if has_bonus { Color::NONE } else { RULE };
-    for mut sprite in &mut rules {
-        if sprite.color != color {
-            sprite.color = color;
-        }
-    }
-}
-
-fn show_hint_charge(
-    game: Res<Game>,
-    orientation: Res<Orientation>,
-    mut lines: Query<(&HintCharge, &mut Sprite, &mut Visibility)>,
-) {
+fn show_hint_charge(game: Res<Game>, mut lines: Query<(&Filling, &mut Sprite), With<HintCharge>>) {
     let charge = game.hint_charge();
-    for (line, mut sprite, mut visibility) in &mut lines {
-        let is_shown = charge < 1.0 && line.on == *orientation;
-        visibility.set_if_neq(visible_if(is_shown));
-        if is_shown {
-            sprite.custom_size = Some(Vec2::new(line.width * charge, 2.0 * LINE));
-        }
+    // Gone once it is full.
+    let part = if charge < 1.0 { charge } else { 0.0 };
+    for (line, mut sprite) in &mut lines {
+        line.fill(&mut sprite, part, ACCENT);
     }
 }
 

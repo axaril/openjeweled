@@ -1,16 +1,22 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
-use super::{MENU, RESULT, widgets::NUMBER};
+use super::{
+    MENU, RESULT,
+    widgets::{INSET, NUMBER},
+};
 use crate::window::layout::{
     BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
 use bevy::prelude::*;
 
-/// Between the edge of a panel and its text.
+/// Between the edge of a dialog and its text.
 const PADDING: f32 = 44.0;
 
 /// Between columns.
 pub(super) const GAP: f32 = 48.0;
+
+/// Between the strips around the board. More than their shadows reach.
+pub(super) const STRIP_GAP: f32 = 20.0;
 
 /// The height of a button in a dialog, before scaling.
 const DIALOG_ROW: f32 = 72.0;
@@ -25,6 +31,8 @@ pub struct Grid {
     /// The size of each.
     pub(super) size: Vec2,
     pub(super) per_column: usize,
+    /// Between them.
+    pub(super) gap: Vec2,
     /// How much larger the text is than in landscape.
     pub(super) scale: f32,
 }
@@ -33,7 +41,22 @@ impl Grid {
     /// The middle of a button.
     pub fn middle(&self, i: usize) -> Vec2 {
         let place = Vec2::new((i / self.per_column) as f32, (i % self.per_column) as f32);
-        self.first + place * (self.size + Vec2::X * GAP)
+        self.first + place * (self.size + self.gap)
+    }
+
+    pub(super) fn area(&self, i: usize) -> Rect {
+        Rect::from_center_size(self.middle(i), self.size)
+    }
+
+    /// For a single button.
+    const fn single(middle: Vec2, size: Vec2, scale: f32) -> Self {
+        Self {
+            first: middle,
+            size,
+            per_column: 1,
+            gap: Vec2::ZERO,
+            scale,
+        }
     }
 }
 
@@ -50,21 +73,16 @@ pub struct Places {
     /// How much larger things are than in landscape. In portrait the view is narrower, and mostly
     /// that of a phone, where they must be large enough for a finger.
     pub(super) scale: f32,
-    /// The panel at the top, with the score and the level or the clock.
-    pub(super) status: Rect,
-    /// The panel at the bottom, with the buttons.
-    pub(super) controls: Rect,
-    pub(super) score: Vec2,
-    pub(super) score_width: f32,
+    /// The strip with the score.
+    pub(super) score: Rect,
     /// The size of its digits, as long as they fit.
     pub(super) score_size: f32,
-    /// The level, or the clock if there is a time limit.
-    pub(super) level: Vec2,
-    pub(super) level_width: f32,
+    /// The strip with the level, or the clock if there is a time limit.
+    pub(super) level: Rect,
     /// Hint and menu.
     pub buttons: Grid,
     /// The replay button. Below the board, so that it covers no gems.
-    pub replay: Vec2,
+    pub replay: Grid,
     /// The middle of the menu.
     pub(super) middle: Vec2,
     /// The button that opens the dialog of debug mode, which is described in `ui/debug.rs`.
@@ -81,86 +99,95 @@ impl Places {
 
     const fn landscape() -> Self {
         const RIGHT: f32 = BOARD.x - PANEL_GAP;
-        const LEFT: f32 = RIGHT - SIDEBAR + PADDING;
-        const WIDTH: f32 = SIDEBAR - 2.0 * PADDING;
+        const LEFT: f32 = RIGHT - SIDEBAR;
         const MIDDLE: f32 = RIGHT - SIDEBAR / 2.0;
-        /// The top of the buttons. Release builds have no DEBUG.
-        const BUTTONS: f32 = if cfg!(debug_assertions) { 784.0 } else { 884.0 };
+        const SCORE_END: f32 = BOARD.y + 154.0;
+        const LEVEL: f32 = SCORE_END + STRIP_GAP;
+        /// The buttons end where the board does.
+        const BUTTON: f32 = 64.0;
+        const PITCH: f32 = BUTTON + STRIP_GAP;
+        const LAST: f32 = BOARD.y + BOARD_SIZE - BUTTON / 2.0;
         Self {
             scale: 1.0,
-            status: Rect {
-                min: Vec2::new(RIGHT - SIDEBAR, BOARD.y),
-                max: Vec2::new(RIGHT, 384.0),
+            score: Rect {
+                min: Vec2::new(LEFT, BOARD.y),
+                max: Vec2::new(RIGHT, SCORE_END),
             },
-            controls: Rect {
-                min: Vec2::new(RIGHT - SIDEBAR, BUTTONS - 42.0),
-                max: Vec2::new(RIGHT, BOARD.y + BOARD_SIZE),
-            },
-            score: Vec2::new(LEFT, 104.0),
-            score_width: WIDTH,
             score_size: 80.0,
-            level: Vec2::new(LEFT, 260.0),
-            level_width: WIDTH,
+            level: Rect {
+                min: Vec2::new(LEFT, LEVEL),
+                max: Vec2::new(RIGHT, LEVEL + 140.0),
+            },
             buttons: Grid {
-                first: Vec2::new(MIDDLE, 920.0),
-                size: Vec2::new(WIDTH, 72.0),
+                first: Vec2::new(MIDDLE, LAST - PITCH),
+                size: Vec2::new(SIDEBAR, BUTTON),
                 per_column: 2,
+                gap: Vec2::new(0.0, STRIP_GAP),
                 scale: 1.0,
             },
-            replay: Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1134.0),
+            replay: Grid::single(
+                Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1134.0),
+                Vec2::new(320.0, 44.0),
+                0.9,
+            ),
             middle: VIEW_CENTER,
-            debug: Grid {
-                first: Vec2::new(MIDDLE, 820.0),
-                size: Vec2::new(WIDTH, 72.0),
-                per_column: 1,
-                scale: 1.0,
-            },
+            debug: Grid::single(
+                Vec2::new(MIDDLE, LAST - 2.0 * PITCH),
+                Vec2::new(SIDEBAR, BUTTON),
+                1.0,
+            ),
         }
     }
 
     const fn portrait() -> Self {
         const SCALE: f32 = 1.5;
-        const LEFT: f32 = BOARD.x + PADDING;
-        const WIDTH: f32 = BOARD_SIZE - 2.0 * PADDING;
+        const LEFT: f32 = BOARD.x;
+        const RIGHT: f32 = BOARD.x + BOARD_SIZE;
         const TOP: f32 = BOARD.y - PANEL_GAP - HEADER;
         const BOTTOM: f32 = BOARD.y + BOARD_SIZE + PANEL_GAP + FOOTER;
         const MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
         /// Has room for millions.
-        const SCORE: f32 = 592.0;
-        const HALF: f32 = (WIDTH - GAP) / 2.0;
-        const LEVEL: f32 = WIDTH - SCORE - GAP;
-        const DEBUG: f32 = 224.0;
+        const SCORE_END: f32 = LEFT + 680.0;
+        const HALF: f32 = (BOARD_SIZE - STRIP_GAP) / 2.0;
+        const DEBUG: f32 = 252.0;
         Self {
             scale: SCALE,
-            status: Rect {
-                min: Vec2::new(BOARD.x, TOP),
-                max: Vec2::new(BOARD.x + BOARD_SIZE, TOP + HEADER),
+            score: Rect {
+                min: Vec2::new(LEFT, TOP),
+                max: Vec2::new(SCORE_END, TOP + HEADER),
             },
-            controls: Rect {
-                min: Vec2::new(BOARD.x, BOTTOM - FOOTER),
-                max: Vec2::new(BOARD.x + BOARD_SIZE, BOTTOM),
-            },
-            score: Vec2::new(LEFT, TOP + 62.0),
-            score_width: SCORE,
             score_size: NUMBER * SCALE,
-            level: Vec2::new(LEFT + SCORE + GAP, TOP + 62.0),
-            level_width: LEVEL,
+            level: Rect {
+                min: Vec2::new(SCORE_END + STRIP_GAP, TOP),
+                max: Vec2::new(RIGHT, TOP + HEADER),
+            },
             buttons: Grid {
                 first: Vec2::new(LEFT + HALF / 2.0, BOTTOM - FOOTER / 2.0),
-                size: Vec2::new(HALF, 72.0 * SCALE),
+                size: Vec2::new(HALF, FOOTER),
                 per_column: 1,
+                gap: Vec2::new(STRIP_GAP, 0.0),
                 scale: SCALE,
             },
-            replay: Vec2::new(MIDDLE, BOTTOM + 64.0),
+            replay: Grid::single(
+                Vec2::new(MIDDLE, BOTTOM + 64.0),
+                Vec2::new(480.0, 72.0),
+                1.35,
+            ),
             middle: Vec2::new(MIDDLE, BOARD.y + BOARD_SIZE / 2.0),
-            debug: Grid {
-                // Beside the replay button, up to the edge of the panels.
-                first: Vec2::new(BOARD.x + BOARD_SIZE - DEBUG / 2.0, BOTTOM + 64.0),
-                size: Vec2::new(DEBUG, 76.0),
-                per_column: 1,
-                scale: 1.3,
-            },
+            // Beside the replay button.
+            debug: Grid::single(
+                Vec2::new(RIGHT - DEBUG / 2.0, BOTTOM + 64.0),
+                Vec2::new(DEBUG, 72.0),
+                1.1,
+            ),
         }
+    }
+
+    /// The left end of the heading in the strip `area`, and the width of what is in it.
+    pub(super) fn inside(&self, area: Rect) -> (Vec2, f32) {
+        let inset = INSET * self.scale;
+        let heading = area.min + Vec2::new(inset, 34.0 * self.scale);
+        (heading, area.width() - 2.0 * inset)
     }
 
     /// The menu, which pauses the game.
@@ -179,14 +206,9 @@ impl Places {
         dialog
     }
 
-    /// The size of a dialog with room for so many buttons.
-    pub(super) fn dialog_size(&self, rows: usize) -> Vec2 {
-        Vec2::new(460.0, 174.0 + DIALOG_ROW * rows as f32) * self.scale
-    }
-
-    /// Such a dialog, around `middle`.
-    pub(super) fn dialog(&self, middle: Vec2, rows: usize) -> Dialog {
-        let size = self.dialog_size(rows);
+    /// A dialog with room for so many buttons, around `middle`.
+    fn dialog(&self, middle: Vec2, rows: usize) -> Dialog {
+        let size = Vec2::new(460.0, 174.0 + DIALOG_ROW * rows as f32) * self.scale;
         let area = Rect::from_center_size(middle, size);
         let below_top = |x: f32, y: f32| Vec2::new(x, area.min.y + y * self.scale);
         Dialog {
@@ -196,6 +218,7 @@ impl Places {
                 first: below_top(middle.x, 157.0),
                 size: Vec2::new(size.x - 2.0 * PADDING * self.scale, DIALOG_ROW * self.scale),
                 per_column: rows,
+                gap: Vec2::ZERO,
                 scale: self.scale,
             },
         }

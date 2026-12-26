@@ -1,12 +1,12 @@
 //! What the interface is made of: text, rules, headings, and rows and buttons that can be pressed.
 
-use super::{Shown, intro, places::Grid};
+use super::{Shown, intro, panel, places::Grid};
 use crate::{
     Frame,
     game::{Action, Game, is_not_closing},
     window::{
         input::{Pointer, is_shift_held},
-        layout::{Orientation, at, to_design},
+        layout::{Orientation, at, to_design, z},
     },
 };
 use bevy::{
@@ -22,12 +22,16 @@ const INVERSE: Color = Color::BLACK;
 /// Less important text.
 pub const MUTED: Color = Color::srgb(0.659, 0.635, 0.620);
 /// The lines between rows.
-pub const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
+const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
 pub const ACCENT: Color = Color::srgb(0.0, 0.66, 0.71);
 /// For what is urgent.
 pub const ALERT: Color = Color::srgb(1.0, 0.42, 0.32);
 
 pub const LINE: f32 = 2.0;
+/// Between the ends of a strip and what is on it, before scaling.
+pub const INSET: f32 = 24.0;
+/// The size of the square before a title.
+const SQUARE: f32 = 11.0;
 /// How far the light of an inverted row sticks out on both sides of its text.
 const BLEED: f32 = 14.0;
 
@@ -62,7 +66,7 @@ impl Button {
 #[derive(Component)]
 pub struct Note;
 
-/// The colour of a text on a button while the pointer is elsewhere.
+/// The colour of a text or a square on a button while the pointer is elsewhere.
 #[derive(Component)]
 pub struct Ink(pub Color);
 
@@ -130,8 +134,63 @@ fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
     )
 }
 
-/// A small square, a title and a line that fills the rest of the width. `scale` makes all but the
-/// width larger.
+/// The small square before a title or a label, which begins twice its width further on.
+fn square(scale: f32, left: Transform) -> impl Bundle {
+    (
+        Ink(MUTED),
+        Sprite::from_color(MUTED, Vec2::splat(SQUARE * scale)),
+        Anchor::CENTER_LEFT,
+        left,
+    )
+}
+
+/// What fills `area` from the left, see [`Filling::fill`].
+#[derive(Component)]
+pub struct Filling(Vec2);
+
+pub fn filling(area: Rect, z: f32) -> impl Bundle {
+    (
+        Filling(area.size()),
+        Sprite::from_color(ACCENT, Vec2::new(0.0, area.height())),
+        Anchor::CENTER_LEFT,
+        at(Vec2::new(area.min.x, area.center().y), z),
+    )
+}
+
+impl Filling {
+    /// `part` of the area, from 0 to 1.
+    pub fn fill(&self, sprite: &mut Mut<Sprite>, part: f32, color: Color) {
+        let size = Some(self.0 * Vec2::new(part, 1.0));
+        if sprite.custom_size != size || sprite.color != color {
+            sprite.custom_size = size;
+            sprite.color = color;
+        }
+    }
+}
+
+/// A small square and a title. Returns how wide they are. `scale` makes them larger.
+pub fn spawn_label(
+    commands: &mut Commands,
+    shown: Shown,
+    title: &str,
+    left: Vec2,
+    scale: f32,
+    z: f32,
+) -> f32 {
+    let size = 20.0 * scale;
+    const SPACING: f32 = 0.2;
+    commands.spawn((shown, square(scale, at(left, z))));
+    let start = 2.0 * SQUARE * scale;
+    commands.spawn((
+        shown,
+        text(title, size, SPACING, MUTED),
+        Anchor::CENTER_LEFT,
+        at(left + Vec2::X * start, z),
+    ));
+    start + title.len() as f32 * size * (LETTER + SPACING)
+}
+
+/// The same with a line that fills the rest of the width.
 pub fn spawn_heading(
     commands: &mut Commands,
     shown: Shown,
@@ -141,22 +200,7 @@ pub fn spawn_heading(
     scale: f32,
     z: f32,
 ) {
-    let square = 11.0 * scale;
-    let size = 20.0 * scale;
-    const SPACING: f32 = 0.2;
-    commands.spawn((
-        shown,
-        Sprite::from_color(MUTED, Vec2::splat(square)),
-        at(left + Vec2::X * square / 2.0, z),
-    ));
-    let start = 2.0 * square;
-    commands.spawn((
-        shown,
-        text(title, size, SPACING, MUTED),
-        Anchor::CENTER_LEFT,
-        at(left + Vec2::X * start, z),
-    ));
-    let end = start + title.len() as f32 * size * (LETTER + SPACING) + square;
+    let end = spawn_label(commands, shown, title, left, scale, z) + SQUARE * scale;
     let middle = Vec2::new(left.x + (end + width) / 2.0, left.y);
     commands.spawn((shown, rule(middle, width - end, z)));
 }
@@ -184,21 +228,62 @@ pub fn spawn_rows(
         commands
             .spawn((shown, button(action, place, area)))
             .with_children(|row| {
-                row.spawn((
-                    Ink(INK),
-                    text(label, 28.0 * scale, 0.08, INK),
-                    Anchor::CENTER_LEFT,
-                    Transform::from_xyz(-half, 0.0, 1.0),
-                ));
-                row.spawn((
-                    Note,
-                    Ink(MUTED),
-                    text(note, 22.0 * scale, 0.02, MUTED),
-                    Anchor::CENTER_RIGHT,
-                    Transform::from_xyz(half, 0.0, 1.0),
-                ));
+                spawn_label_and_note(row, label, note, -half, half, scale);
             });
     }
+}
+
+/// Buttons that are each a strip, with a square before the label.
+pub fn spawn_strips(
+    commands: &mut Commands,
+    shown: Shown,
+    rows: &[(&str, &str, Action)],
+    grid: &Grid,
+) {
+    for (i, &(label, note, action)) in rows.iter().enumerate() {
+        commands.spawn((shown, panel::strip(grid.area(i))));
+        commands
+            .spawn((shown, button(action, at(grid.middle(i), z::HUD), grid.size)))
+            .with_children(|strip| fill_strip(strip, label, note, grid));
+    }
+}
+
+/// What looks like the first of those, but cannot be pressed.
+pub fn spawn_caption(commands: &mut Commands, shown: Shown, label: &str, grid: &Grid, z: f32) {
+    commands
+        .spawn((shown, panel::strip_at(grid.area(0), z)))
+        .with_children(|strip| fill_strip(strip, label, "", grid));
+}
+
+fn fill_strip(strip: &mut ChildSpawnerCommands, label: &str, note: &str, grid: &Grid) {
+    let end = grid.size.x / 2.0 - INSET * grid.scale;
+    strip.spawn(square(grid.scale, Transform::from_xyz(-end, 0.0, 1.0)));
+    let left = 2.0 * SQUARE * grid.scale - end;
+    spawn_label_and_note(strip, label, note, left, end, grid.scale);
+}
+
+/// What is on a button, from `left` to `right` of its middle.
+fn spawn_label_and_note(
+    row: &mut ChildSpawnerCommands,
+    label: &str,
+    note: &str,
+    left: f32,
+    right: f32,
+    scale: f32,
+) {
+    row.spawn((
+        Ink(INK),
+        text(label, 28.0 * scale, 0.08, INK),
+        Anchor::CENTER_LEFT,
+        Transform::from_xyz(left, 0.0, 1.0),
+    ));
+    row.spawn((
+        Note,
+        Ink(MUTED),
+        text(note, 22.0 * scale, 0.02, MUTED),
+        Anchor::CENTER_RIGHT,
+        Transform::from_xyz(right, 0.0, 1.0),
+    ));
 }
 
 /// A button that is invisible until the pointer is over it.
@@ -242,7 +327,7 @@ fn press_buttons(
 fn light_buttons(
     game: Res<Game>,
     mut buttons: Query<(&Button, &mut Sprite, &Children)>,
-    mut texts: Query<(&Ink, &mut TextColor)>,
+    mut inks: Query<(&Ink, Option<&mut TextColor>, Option<&mut Sprite>), Without<Button>>,
 ) {
     for (button, mut sprite, children) in &mut buttons {
         let ground = if button.over { INK } else { Color::NONE };
@@ -251,14 +336,23 @@ fn light_buttons(
         }
         let is_charging = button.action == Action::Hint && game.hint_charge() < 1.0;
         for &child in children {
-            if let Ok((ink, mut color)) = texts.get_mut(child) {
-                color.set_if_neq(TextColor(if button.over {
-                    INVERSE
-                } else if is_charging {
-                    MUTED
-                } else {
-                    ink.0
-                }));
+            let Ok((ink, text, square)) = inks.get_mut(child) else {
+                continue;
+            };
+            let color = if button.over {
+                INVERSE
+            } else if is_charging {
+                MUTED
+            } else {
+                ink.0
+            };
+            if let Some(mut text) = text {
+                text.set_if_neq(TextColor(color));
+            }
+            if let Some(mut square) = square
+                && square.color != color
+            {
+                square.color = color;
             }
         }
     }

@@ -2,7 +2,7 @@
 //! or a group to a column: the dialog grows to fit.
 
 use super::{
-    Places, Shown, When,
+    Places, Shown, When, panel,
     places::{GAP, Grid},
     widgets::{MUTED, set_text, spawn_heading, spawn_rows, text},
 };
@@ -94,7 +94,7 @@ fn column_height(groups: &[Group]) -> f32 {
 }
 
 /// The size of the dialog.
-pub fn size() -> Vec2 {
+fn size() -> Vec2 {
     let tallest = COLUMNS
         .into_iter()
         .map(column_height)
@@ -105,11 +105,16 @@ pub fn size() -> Vec2 {
     )
 }
 
+pub(super) fn area(places: &Places) -> Rect {
+    Rect::from_center_size(places.middle, size())
+}
+
 fn rows_at(top_left: Vec2, per_column: usize) -> Grid {
     Grid {
         first: top_left + ROW / 2.0,
         size: ROW,
         per_column,
+        gap: Vec2::new(GAP, 0.0),
         scale: SCALE,
     }
 }
@@ -161,6 +166,7 @@ fn setup(mut commands: Commands) {
 }
 
 fn spawn(commands: &mut Commands, shown: Shown, places: &Places) {
+    commands.spawn((shown, panel::dialog(area(places))));
     let z = z::DIALOG + 2.0;
     for (group, grid) in groups(places.middle) {
         let left = grid.first - ROW / 2.0 - Vec2::Y * HEADING;

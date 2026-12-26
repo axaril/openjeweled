@@ -2,8 +2,8 @@
 //! and `title` the main menu, which `intro` opens. The replay controls, the menu and the result are here, and `dialog` moves them in and out. [`Places`] says
 //! where they all are.
 //!
-//! The style is that of a plain web page: panels with thin borders, monospaced text, and lists of
-//! rows between rules, where the row under the pointer is inverted.
+//! The style is that of a plain web page: monospaced text, dark strips with thin borders and hard
+//! shadows, and dialogs with rows between rules. What is under the pointer is inverted.
 
 mod debug;
 mod dialog;
@@ -28,7 +28,7 @@ use bevy::prelude::*;
 use dialog::Dialogs;
 use places::Dialog;
 use status::{ScoreText, spawn_status};
-use widgets::{INK, Ink, LINE, MUTED, NUMBER, button, number, spawn_heading, spawn_rows, text};
+use widgets::{NUMBER, number, spawn_caption, spawn_heading, spawn_rows, spawn_strips};
 
 /// How far a number is below its heading, before scaling.
 const NUMBER_BELOW: f32 = 58.0;
@@ -43,9 +43,10 @@ enum When {
     /// The same, but only in games with levels, or with a time limit.
     Leveled,
     Timed,
-    /// With a time limit, and with a multiplier or without one.
+    /// With a multiplier.
     Multiplied,
-    Unmultiplied,
+    /// With the ignition meter.
+    Igniting,
     ReplayOffered,
     Replaying,
     Menu,
@@ -66,8 +67,8 @@ impl When {
             When::InGame => !game.is_at_title(),
             When::Leveled => !game.is_at_title() && game.level().is_some(),
             When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
-            When::Multiplied => When::Timed.holds(game) && game.multiplier().is_some(),
-            When::Unmultiplied => When::Timed.holds(game) && game.multiplier().is_none(),
+            When::Multiplied => !game.is_at_title() && game.multiplier().is_some(),
+            When::Igniting => !game.is_at_title() && game.visible_sim().ignition().is_some(),
             When::ReplayOffered => game.replay_offered(),
             When::Replaying => game.is_replaying(),
             When::Menu => game.is_paused(),
@@ -123,42 +124,17 @@ fn setup(mut commands: Commands) {
     }
 }
 
+/// The depth of what says how to skip a replay: over the picture of the tape.
+const SKIP: f32 = z::POPUPS + 1.5;
+
 /// The button that offers a replay, and what is shown during one.
 fn spawn_replay_controls(commands: &mut Commands, on: Orientation, places: &Places) {
-    let size = Vec2::new(320.0, 48.0) * places.scale;
-    for (when, label, z) in [
-        (When::ReplayOffered, "INSTANT REPLAY", z::HUD),
-        (When::Replaying, "CLICK TO SKIP", z::POPUPS + 1.5),
-    ] {
-        let shown = when.on(on);
-        // A border, and the ground inside it.
-        commands.spawn((
-            shown,
-            Sprite::from_color(MUTED, size + 2.0 * LINE),
-            at(places.replay, z),
-        ));
-        commands.spawn((
-            shown,
-            Sprite::from_color(Color::BLACK, size),
-            at(places.replay, z + 0.1),
-        ));
-        let label = (
-            Ink(INK),
-            text(label, 24.0 * places.scale, 0.08, INK),
-            Transform::from_xyz(0.0, 0.0, 0.1),
-        );
-        let place = at(places.replay, z + 0.2);
-        if when == When::ReplayOffered {
-            commands
-                .spawn((shown, button(Action::Replay, place, size)))
-                .with_child(label);
-        } else {
-            // A click anywhere skips, so this is not a button.
-            commands
-                .spawn((shown, place, Visibility::Hidden))
-                .with_child(label);
-        }
-    }
+    let row = [("INSTANT REPLAY", "", Action::Replay)];
+    let offered = When::ReplayOffered.on(on);
+    spawn_strips(commands, offered, &row, &places.replay);
+    // A click anywhere skips, so this is not a button.
+    let playing = When::Replaying.on(on);
+    spawn_caption(commands, playing, "CLICK TO SKIP", &places.replay, SKIP);
 }
 
 /// The buttons of the menu.
@@ -168,7 +144,7 @@ const MENU: [(&str, &str, Action); 3] = [
     ("MAIN MENU", "", Action::MainMenu),
 ];
 
-/// What is on the panel of the menu.
+/// The menu.
 fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::Menu.on(on);
     let z = z::DIALOG + 2.0;
@@ -181,7 +157,7 @@ const RESULT: [(&str, &str, Action); 2] = [
     ("MAIN MENU", "Esc", Action::MainMenu),
 ];
 
-/// What is on the panel with the result of a game.
+/// The result of a game.
 fn spawn_result(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::Over.on(on);
     let z = z::DIALOG + 2.0;
@@ -199,7 +175,7 @@ fn spawn_result(commands: &mut Commands, on: Orientation, places: &Places) {
     ));
 }
 
-/// What is on the panel of a dialog.
+/// The panel of a dialog, and what is on it.
 fn spawn_dialog(
     commands: &mut Commands,
     shown: Shown,
@@ -208,6 +184,7 @@ fn spawn_dialog(
     dialog: &Dialog,
     z: f32,
 ) {
+    commands.spawn((shown, panel::dialog(dialog.area)));
     let grid = &dialog.buttons;
     let (width, scale) = (grid.size.x, grid.scale);
     spawn_heading(commands, shown, title, dialog.heading, width, scale, z);

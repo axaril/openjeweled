@@ -1,10 +1,10 @@
 //! The main menu: the name of the game, a row of turning gems, and what there is to play.
 
 use super::{
-    Dialog, Places, When,
+    Places, When,
     intro::{Flying, Intro, Name},
-    spawn_dialog,
-    widgets::{Button, INK, Note, set_text, text},
+    places::{Grid, STRIP_GAP},
+    widgets::{Button, INK, Note, set_text, spawn_strips, text},
 };
 use crate::{
     Frame,
@@ -35,19 +35,27 @@ const SPACING: f32 = 136.0;
 /// How long a gem takes to turn once, in seconds.
 const TURN: f32 = 9.0;
 
-/// How far things are above the middle of the view. For the panel, its top: it grows downwards.
+/// The size of a button, before scaling.
+const BUTTON: Vec2 = Vec2::new(460.0, 64.0);
+
+/// How far things are above the middle of the view. For the menu, its top: it grows downwards.
 const NAME_ABOVE: f32 = 340.0;
 const GEMS_ABOVE: f32 = 170.0;
-const PANEL_ABOVE: f32 = 40.0;
+const MENU_ABOVE: f32 = 40.0;
 /// How much nearer each gem is than the one before, so that they pass in the same order.
 const GEM_DEPTH: f32 = 0.01;
 
 impl Places {
-    /// The panel of the main menu.
-    pub fn title_menu(&self) -> Dialog {
-        let mut middle = self.middle - Vec2::Y * PANEL_ABOVE;
-        middle.y += self.dialog_size(ROWS.len()).y / 2.0;
-        self.dialog(middle, ROWS.len())
+    /// The buttons of the main menu.
+    pub fn title_menu(&self) -> Grid {
+        let size = BUTTON * self.scale;
+        Grid {
+            first: self.middle + Vec2::Y * (size.y / 2.0 - MENU_ABOVE),
+            size,
+            per_column: ROWS.len(),
+            gap: Vec2::new(0.0, STRIP_GAP),
+            scale: self.scale,
+        }
     }
 
     /// The middle of the row of gems in the main menu.
@@ -106,7 +114,7 @@ fn setup(
             ));
         }
         let menu = places.title_menu();
-        spawn_dialog(&mut commands, shown, "PLAY", ROWS, &menu, z::HUD);
+        spawn_strips(&mut commands, shown, ROWS, &menu);
     }
 }
 

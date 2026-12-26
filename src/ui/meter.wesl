@@ -1,7 +1,7 @@
-// A bar that grows in a dark setting. The ignition meter is of cut amber: when it ignites, for blazing
-// speed, it burns with the fire of a flame gem. The progress is plain teal, and turns red.
+// The filling of the ignition meter: a bar of cut amber. When it ignites, for blazing speed, it burns with
+// the fire of a flame gem. What it fills is a panel, see panel.wesl.
 //
-// Space: 1 unit is half a cell, as for the gems, with y up, from the middle of the bar.
+// Space: 1 unit is half a cell, as for the gems, with y up, from the middle of the bar when full.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
 import openjeweled::graphics::material::common::{cover, flicker, hash, over, to_output};
@@ -10,20 +10,12 @@ import openjeweled::graphics::material::fire::{embers, fire, turbulence};
 /// Half a cell in design pixels.
 const UNIT: f32 = 64.0;
 
-/// In sRGB, as are the others. The setting:
-const SETTING: vec3<f32> = vec3<f32>(0.03, 0.02, 0.02);
-const RIM: vec3<f32> = vec3<f32>(0.45, 0.40, 0.38);
+/// In sRGB, as are the others.
 /// The amber, from its darkest facets to its lightest.
 const DARK: vec3<f32> = vec3<f32>(0.66, 0.17, 0.0);
 const AMBER: vec3<f32> = vec3<f32>(1.0, 0.48, 0.04);
 const LIGHT: vec3<f32> = vec3<f32>(1.0, 0.86, 0.42);
-/// The progress, and what it turns to.
-const TEAL: vec3<f32> = vec3<f32>(0.0, 0.66, 0.71);
-const RED: vec3<f32> = vec3<f32>(1.0, 0.42, 0.32);
 
-/// Of the setting, and the room between it and the amber.
-const BORDER: f32 = 0.025;
-const GAP: f32 = 0.03;
 /// How long the facets are.
 const FACET: f32 = 0.28;
 
@@ -47,16 +39,13 @@ const GLOW_REACH: f32 = 0.70;
 struct Look {
     /// The middle in the world.
     middle: vec2<f32>,
-    /// Half the size of the bar, in design pixels.
+    /// Half the size of the bar when full, in design pixels.
     half_size: vec2<f32>,
     /// How much of the bar is full, from 0 to 1.
     level: f32,
     /// How much it burns, from 0 to 1.
     heat: f32,
-    /// 1 if it is plain teal, 0 if it is of cut amber.
-    teal: f32,
-    /// How far the teal has turned red, from 0 to 1.
-    red: f32,
+    padding: vec2<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -101,31 +90,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let time = globals.time;
     let half = look.half_size / UNIT;
 
-    let setting = from_bar(p, half).z;
-    // The filling grows in the setting from the left.
-    let room = half - BORDER - GAP;
-    let grown = vec2<f32>(room.x * look.level, room.y);
-    let middle = grown.x - room.x;
+    // It grows from the left.
+    let grown = vec2<f32>(half.x * look.level, half.y);
+    let middle = grown.x - half.x;
     let away = from_bar(p - vec2<f32>(middle, 0.0), grown);
     let distance = away.z;
     // Before anything slow.
-    if setting > pixel && distance >= GLOW_REACH {
+    if distance >= GLOW_REACH {
         discard;
     }
     let there = smoothstep(0.0, 0.01, look.level);
 
     var color = vec4<f32>(0.0);
-    color = over(color, RIM, cover(setting, pixel));
-    color = over(color, SETTING, cover(setting + BORDER, pixel));
     let covered = cover(distance, pixel) * there;
     if covered > 0.0 {
         // While it burns, the end that moves is the hottest.
         let end = look.heat * smoothstep(0.7, 0.0, middle + grown.x - p.x);
-        var filling = mix(TEAL, RED, look.red);
-        if look.teal == 0.0 {
-            filling = mix(amber(p, room.y, pixel), LIGHT, 0.4 * end);
-        }
-        color = over(color, filling, covered);
+        color = over(color, mix(amber(p, half.y, pixel), LIGHT, 0.4 * end), covered);
     }
 
     let burning = smoothstep(0.0, 0.4, look.heat) * there;

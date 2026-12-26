@@ -17,16 +17,16 @@ const VIEW: Vec2 = Vec2::new(1920.0, 1224.0);
 pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
 pub const CELL: f32 = 128.0;
 pub const BOARD_SIZE: f32 = CELL * SIZE as f32;
-/// In landscape, the width of the panels to the left of the board.
+/// In landscape, the width of the interface to the left of the board.
 pub const SIDEBAR: f32 = 440.0;
 /// Between the panel of the board and those around it.
 pub const PANEL_GAP: f32 = 40.0;
 /// Top left corner of the board. With the panels beside it, it is in the middle of the view.
 pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR + PANEL_GAP) / 2.0, 46.0);
 
-/// In portrait, the heights of the panels above and below the board.
-pub const HEADER: f32 = 214.0;
-pub const FOOTER: f32 = 160.0;
+/// In portrait, the heights of what is above and below the board.
+pub const HEADER: f32 = 200.0;
+pub const FOOTER: f32 = 108.0;
 /// In portrait, the room around the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;

@@ -40,7 +40,7 @@ const NAME_AFTER: f32 = 0.1;
 const NAME_TAKES: f32 = 0.6;
 const MENU_AFTER: f32 = 0.35;
 const MENU_TAKES: f32 = 0.7;
-/// How much later the lowest part of the menu comes than the panel.
+/// How much later the bottom of the menu comes than its top.
 const MENU_SPREAD: f32 = 0.35;
 /// How far the menu rises, which is from below any window.
 const RISE: f32 = 1300.0;
@@ -245,17 +245,18 @@ fn setup(mut commands: Commands) {
 /// Note where the parts of the menu belong: all of the main menu but the gems and the name.
 fn find_menu(
     mut commands: Commands,
-    parts: Query<(Entity, &Shown, &Transform, Has<Mesh2d>), (Without<Flying>, Without<Name>)>,
+    parts: Query<(Entity, &Shown, &Transform), (Without<Flying>, Without<Name>)>,
 ) {
-    for (entity, shown, transform, is_panel) in &parts {
+    for (entity, shown, transform) in &parts {
         if shown.when != When::Title {
             continue;
         }
         let to = transform.translation.y;
-        let area = Places::of(shown.on).title_menu().area;
-        let below = (at(area.min, 0.0).translation.y - to) / area.height();
-        // The rows come after the panel, one by one.
-        let after = if is_panel { 0.0 } else { MENU_SPREAD * below };
+        let menu = Places::of(shown.on).title_menu();
+        let (top, bottom) = (menu.middle(0), menu.middle(menu.per_column - 1));
+        let below = (at(top, 0.0).translation.y - to) / (bottom.y - top.y);
+        // The buttons come one by one.
+        let after = MENU_SPREAD * below;
         commands.entity(entity).insert(Rising { to, after });
     }
 }

@@ -1,15 +1,19 @@
-//! The bars along the board, drawn by `meter.wesl`.
+//! The bars along the board. Each is in a strip like the others.
 //!
-//! Above it is the ignition meter of blitz, of cut amber. During blazing speed it burns as a flame gem does,
-//! and shows how much of that is left. Below it is the progress, in plain teal: it grows towards the next level,
-//! or shrinks during the last minute and turns red for the last seconds.
+//! Above it is the ignition meter of blitz, filled with cut amber by `meter.wesl`. During blazing speed it
+//! burns as a flame gem does, and shows how much of that is left. Below it is the progress: it grows towards
+//! the next level, or shrinks during the last minute and turns red for the last seconds.
 
-use super::status::HURRY;
+use super::{
+    When, panel,
+    status::HURRY,
+    widgets::{ACCENT, ALERT, Filling, filling},
+};
 use crate::{
     Frame,
     game::Game,
     graphics::{material::premultiplied_material, rehearsal},
-    window::layout::{BOARD, BOARD_SIZE, CELL, PANEL_GAP, at, visible_if, z},
+    window::layout::{BOARD, BOARD_SIZE, CELL, Orientation, PANEL_GAP, at, z},
 };
 use bevy::{
     asset::embedded_asset,
@@ -18,9 +22,11 @@ use bevy::{
     sprite_render::Material2dPlugin,
 };
 
-/// Half the size of a bar. It fits between the board and the panels above and below it in portrait.
-const HALF_SIZE: Vec2 = Vec2::new(BOARD_SIZE / 2.0, 10.0);
-/// Room around the bar for its fire. Must be at least `GLOW_REACH` in `meter.wesl`.
+/// It fits between the board and the strips above and below it in portrait.
+const HEIGHT: f32 = 16.0;
+/// Between the frame and the filling.
+const GAP: f32 = 2.0;
+/// Room around the amber for its fire. Must be at least `GLOW_REACH` in `meter.wesl`.
 const MARGIN: f32 = CELL / 2.0;
 /// How quickly what is shown follows the game, as a part of the way per second.
 const HASTE: f32 = 9.0;
@@ -29,7 +35,7 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "meter.wesl");
     app.add_plugins(Material2dPlugin::<MeterMaterial>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, show.in_set(Frame::Draw));
+        .add_systems(Update, (fill_ignition, fill_progress).in_set(Frame::Draw));
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -45,107 +51,145 @@ struct Look {
     half_size: Vec2,
     level: f32,
     heat: f32,
-    // WebGL wants the size to be a multiple of 16 bytes, which it is with these two.
-    teal: f32,
-    red: f32,
+    // WebGL wants the size to be a multiple of 16 bytes.
+    padding: Vec2,
 }
 
 premultiplied_material!(MeterMaterial, fragment "ui/meter.wesl");
 
-#[derive(Component, Clone, Copy, PartialEq)]
-enum Meter {
+#[derive(Clone, Copy)]
+enum Bar {
     Ignition,
     Progress,
 }
 
-impl Meter {
-    /// How full it is, if it is there.
-    fn level(self, game: &Game) -> Option<f32> {
-        if game.is_at_title() {
-            return None;
-        }
+impl Bar {
+    const ALL: [Self; 2] = [Self::Ignition, Self::Progress];
+
+    fn when(self) -> When {
         match self {
-            Self::Ignition => game.visible_sim().ignition(),
-            Self::Progress => game.level_progress().or(game.last_minute()),
+            Self::Ignition => When::Igniting,
+            Self::Progress => When::InGame,
         }
     }
 
-    /// The middle, in design space.
-    fn middle(self) -> Vec2 {
+    /// Inside its frame.
+    fn area(self) -> Rect {
         let y = match self {
             Self::Ignition => -PANEL_GAP / 2.0,
             Self::Progress => BOARD_SIZE + PANEL_GAP / 2.0,
         };
-        BOARD + Vec2::new(BOARD_SIZE / 2.0, y)
+        let middle = BOARD + Vec2::new(BOARD_SIZE / 2.0, y);
+        Rect::from_center_size(middle, Vec2::new(BOARD_SIZE, HEIGHT))
+    }
+
+    /// What is filled when it is full.
+    fn room(self) -> Rect {
+        self.area().inflate(-GAP)
     }
 }
+
+/// The amber, which is the same in both orientations.
+#[derive(Resource)]
+struct Amber(Handle<MeterMaterial>);
+
+/// The filling of the progress.
+#[derive(Component)]
+struct Progress;
 
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<MeterMaterial>>,
 ) {
-    let mesh = meshes.add(Rectangle::from_size(2.0 * (HALF_SIZE + MARGIN)));
-    for meter in [Meter::Ignition, Meter::Progress] {
-        // Over the gems and the panels, but behind the text on those.
-        let place = at(meter.middle(), z::HUD - 1.0);
-        let look = Look {
-            middle: place.translation.xy(),
-            half_size: HALF_SIZE,
-            level: 0.0,
-            heat: 0.0,
-            teal: if meter == Meter::Progress { 1.0 } else { 0.0 },
-            red: 0.0,
-        };
-        let material = materials.add(MeterMaterial { look });
-        // Both have the same shader.
-        if meter == Meter::Ignition {
-            commands.spawn(rehearsal(&mesh, &material, 1.0));
+    // Over the gems and the panels, but behind the text on those.
+    let z = z::HUD - 1.0;
+    let room = Bar::Ignition.room();
+    let place = at(room.center(), z);
+    let look = Look {
+        middle: place.translation.xy(),
+        half_size: room.half_size(),
+        level: 0.0,
+        heat: 0.0,
+        padding: Vec2::ZERO,
+    };
+    let mesh = meshes.add(Rectangle::from_size(room.size() + 2.0 * MARGIN));
+    let material = materials.add(MeterMaterial { look });
+    commands.spawn(rehearsal(&mesh, &material, 1.0));
+    for on in Orientation::ALL {
+        for bar in Bar::ALL {
+            commands.spawn((bar.when().on(on), panel::strip(bar.area())));
         }
         commands.spawn((
-            meter,
+            Bar::Ignition.when().on(on),
             Mesh2d(mesh.clone()),
-            MeshMaterial2d(material),
+            MeshMaterial2d(material.clone()),
             place,
-            Visibility::Hidden,
         ));
+        commands.spawn((
+            Bar::Progress.when().on(on),
+            Progress,
+            filling(Bar::Progress.room(), z),
+        ));
+    }
+    commands.insert_resource(Amber(material));
+}
+
+/// The next value on the way from one to another.
+fn approach(from: f32, to: f32, time: &Time) -> f32 {
+    // There at last.
+    if (to - from).abs() < 0.001 {
+        to
+    } else {
+        from + (to - from) * (1.0 - (-HASTE * time.delta_secs()).exp())
     }
 }
 
-fn show(
+fn fill_ignition(
     game: Res<Game>,
     time: Res<Time>,
+    amber: Res<Amber>,
     mut materials: ResMut<Assets<MeterMaterial>>,
-    mut meters: Query<(&Meter, &MeshMaterial2d<MeterMaterial>, &mut Visibility)>,
 ) {
-    let way = 1.0 - (-HASTE * time.delta_secs()).exp();
-    for (&meter, material, mut visibility) in &mut meters {
-        let shown = meter.level(&game);
-        visibility.set_if_neq(visible_if(shown.is_some()));
-        let level = shown.unwrap_or(0.0);
-        let is_ignition = meter == Meter::Ignition;
-        let is_hot = is_ignition && game.visible_sim().is_blazing();
-        let is_urgent = !is_ignition && game.seconds_left().is_some_and(|left| left <= HURRY);
-        let heat = if is_hot { 1.0 } else { 0.0 };
-        let red = if is_urgent { 1.0 } else { 0.0 };
-        let Some(look) = materials.get(&material.0).map(|material| material.look) else {
-            continue;
-        };
-        if look.level == level && look.heat == heat && look.red == red {
-            continue;
+    let sim = game.visible_sim();
+    let level = sim.ignition().unwrap_or(0.0);
+    let heat = if sim.is_blazing() { 1.0 } else { 0.0 };
+    let Some(look) = materials.get(&amber.0).map(|material| material.look) else {
+        return;
+    };
+    if look.level == level && look.heat == heat {
+        return;
+    }
+    // At once if nobody sees it.
+    let is_shown = When::Igniting.holds(&game);
+    let next = |from, to| {
+        if is_shown {
+            approach(from, to, &time)
+        } else {
+            to
         }
-        let approach = |from: f32, to: f32| {
-            // There at last, and at once if nobody sees it.
-            if (to - from).abs() < 0.001 || shown.is_none() {
-                to
-            } else {
-                from + (to - from) * way
-            }
-        };
-        if let Some(mut material) = materials.get_mut(&material.0) {
-            material.look.level = approach(look.level, level);
-            material.look.heat = approach(look.heat, heat);
-            material.look.red = approach(look.red, red);
-        }
+    };
+    if let Some(mut material) = materials.get_mut(&amber.0) {
+        material.look.level = next(look.level, level);
+        material.look.heat = next(look.heat, heat);
+    }
+}
+
+fn fill_progress(
+    game: Res<Game>,
+    time: Res<Time>,
+    mut level: Local<f32>,
+    mut fillings: Query<(&Filling, &mut Sprite), With<Progress>>,
+) {
+    let target = game.level_progress().or(game.last_minute()).unwrap_or(0.0);
+    *level = if game.is_at_title() {
+        target
+    } else {
+        approach(*level, target, &time)
+    };
+    let is_urgent = game.seconds_left().is_some_and(|left| left <= HURRY);
+    let color = if is_urgent { ALERT } else { ACCENT };
+    for (filling, mut sprite) in &mut fillings {
+        filling.fill(&mut sprite, *level, color);
     }
 }

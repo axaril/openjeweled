@@ -1,7 +1,7 @@
 //! How the dialogs over the game come and go: they rise from below and sink back the same way, while the game behind them darkens and clears up again.
 
 use super::{
-    Places, Shown, When, debug,
+    Places, Shown, When,
     intro::{LONGEST_FRAME, ease_out},
     show_and_hide,
 };
@@ -20,23 +20,12 @@ const RISE: f32 = 1700.0;
 /// How dark the game is behind it.
 const DARKNESS: f32 = 0.55;
 
-/// The dialogs, and the panel of each. That of debug mode is left out of release builds.
-pub(super) fn dialogs(places: &Places) -> impl Iterator<Item = (When, Rect)> {
-    [
-        (When::Menu, places.menu().area),
-        (When::Over, places.result().area),
-        (
-            When::Debug,
-            Rect::from_center_size(places.middle, debug::size()),
-        ),
-    ]
-    .into_iter()
-    .filter(|(when, _)| cfg!(debug_assertions) || *when != When::Debug)
-}
+/// All of them. Release builds never open that of debug mode.
+const DIALOGS: [When; 3] = [When::Menu, When::Over, When::Debug];
 
-/// How far each dialog is on screen, from 0 to 1. See [`index`] for the order.
+/// How far each dialog is on screen, from 0 to 1, in the order of [`DIALOGS`].
 #[derive(Resource, Default)]
-pub(super) struct Dialogs([f32; 3]);
+pub(super) struct Dialogs([f32; DIALOGS.len()]);
 
 impl Dialogs {
     /// How far this is on screen. None if it is not a dialog.
@@ -47,12 +36,7 @@ impl Dialogs {
 
 /// The place of a dialog in [`Dialogs`].
 fn index(when: When) -> Option<usize> {
-    match when {
-        When::Menu => Some(0),
-        When::Over => Some(1),
-        When::Debug => Some(2),
-        _ => None,
-    }
+    DIALOGS.iter().position(|&dialog| dialog == when)
 }
 
 /// How far a dialog is after `dt` more seconds.
@@ -93,7 +77,7 @@ pub(super) fn plugin(app: &mut App) {
 fn spawn_dimmers(mut commands: Commands) {
     for on in Orientation::ALL {
         let places = Places::of(on);
-        for (when, _) in dialogs(&places) {
+        for when in DIALOGS {
             commands.spawn((
                 when.on(on),
                 Dimmer,
@@ -122,7 +106,7 @@ fn come_and_go(
     mut dialogs: ResMut<Dialogs>,
 ) {
     let dt = time.delta_secs().min(LONGEST_FRAME);
-    for when in [When::Menu, When::Over, When::Debug] {
+    for when in DIALOGS {
         let Some(now) = dialogs.progress(when) else {
             continue;
         };
@@ -186,8 +170,10 @@ mod tests {
     fn a_dialog_starts_below_the_window() {
         for on in Orientation::ALL {
             let places = Places::of(on);
-            for (when, area) in dialogs(&places) {
-                assert!(index(when).is_some());
+            let debug = crate::ui::debug::area(&places);
+            let areas = [places.menu().area, places.result().area, debug];
+            assert_eq!(areas.len(), DIALOGS.len());
+            for area in areas {
                 assert!(area.min.y + RISE > places.middle.y + 1170.0);
             }
         }
