@@ -45,3 +45,16 @@ For layering, consult `layout::z`. Tiles sit behind gems, markers above them, th
 [`sound/mod.rs`](../src/sound/mod.rs) builds clips at startup from [recipes](../src/sound/recipes.rs) and [synthesis code](../src/sound/synth.rs). Playback combines simulation events, actions, opening cues and changes such as selecting a gem. A voice limit and a minimum gap between repeats control overlapping sounds.
 
 For a missing cue, check the event mapping, the `LOUDNESS` table and the recipe. **M** toggles mute. The browser page also tries to resume audio contexts on the first user interaction. During replays, game sounds slow with playback while button clicks retain their usual speed.
+
+## Blitz music
+
+Blitz and Alchemy Blitz share the [Speed player](../src/sound/music/mod.rs). It starts at GO and streams the [arranged score](../src/sound/music/score.rs) through one stereo source. The [instruments](../src/sound/music/instruments.rs) use synthesized waveforms and percussion. The original tracker file is only a reference for the arrangement.
+
+| Cue | Tracker orders | Timing |
+| --- | --- | --- |
+| Speed | 12–13, then 14–20 on repeat | 125 BPM, 120 ms per row. Short saves skip the intro if it would overlap the urgency cue. |
+| Panic | Channels 17–20 of orders 14–20 | Fades in from 17 to 5 seconds remaining. Extra time from a gold board brings it back down. |
+| Break | Next eligible row after time runs out | Rows 1, 5, then every fourth row from 8 to 124. Blazing Speed can keep play going at zero. |
+| Speed_lose | 22, then 23–25 on repeat | Slows to 112 BPM at row 4. The results loop starts after row 85 and doubles the row length. |
+
+The music keeps its beat during cascades and replays. The pause and debug dialogs suspend playback. **M** mutes the music along with the effects. To hear both timelines without playing, run `cargo test --locked save_speed_music -- --ignored`. It writes `Blitz.wav` and `AlchemyBlitz.wav` under `target/sounds/`.

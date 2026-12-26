@@ -5,7 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 /// Samples per second.
-const RATE: u32 = 44_100;
+pub(super) const RATE: u32 = 44_100;
 
 /// Samples below this at the end of a sound are left out.
 const SILENCE: f32 = 0.0005;
