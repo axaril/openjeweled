@@ -4,7 +4,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy`, `saved`, `over` or `level` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy`, `saved`, `over`, `level` or `backdrops` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -18,6 +18,7 @@ mod script;
 use crate::{
     Frame,
     game::{Action, Game, SavedGame},
+    graphics::background::Backdrop,
     sim::{Event, Sim, Swap, Variant},
     sound::Muted,
     ui::{Intro, Places},
@@ -70,6 +71,8 @@ enum Step {
     CheckOrientation(Orientation),
     /// Have time pass so many times as fast, for the game and for the waits here.
     Speed(f32),
+    /// Show this behind the board.
+    Show(Backdrop),
     /// Show the main menu as when the program starts.
     Boot,
     /// Start a classic game, from this seed.
@@ -277,6 +280,7 @@ fn run(
     match step {
         Step::Wait(seconds) => demo.wait = seconds,
         Step::Speed(speed) => demo.speed = speed,
+        Step::Show(backdrop) => commands.insert_resource(backdrop),
         Step::Click(p) => demo.click(p),
         Step::Press(spot) => demo.click(spot(&places)),
         Step::PointAt(spot) => demo.rest = Some(spot(&places)),

@@ -15,9 +15,7 @@ mod status;
 mod title;
 mod widgets;
 
-pub use intro::Cue;
-#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
-pub use intro::Intro;
+pub use intro::{Cue, Intro};
 pub use places::Places;
 
 use crate::{

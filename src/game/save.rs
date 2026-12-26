@@ -23,6 +23,9 @@ const INTERVAL: Duration = Duration::from_secs(1);
 #[derive(Serialize, Deserialize)]
 struct Save<S> {
     version: u32,
+    /// See [`Game::scenery`]. Games from before there was one do without.
+    #[serde(default)]
+    scenery: u64,
     sim: S,
 }
 
@@ -40,6 +43,7 @@ pub struct SavedGame([Slot; Variant::ALL.len()]);
 #[derive(Default)]
 struct Slot {
     sim: Option<SavedSim>,
+    scenery: u64,
     /// Without one, the game is only remembered until the program ends.
     store: Option<Store>,
 }
@@ -63,6 +67,12 @@ impl SavedGame {
         self.0[variant as usize].sim.as_ref()
     }
 
+    /// The game to go on with, if there is one.
+    pub fn resume(&self, variant: Variant) -> Option<Game> {
+        let slot = &self.0[variant as usize];
+        Some(Game::resume(slot.sim.as_ref()?, slot.scenery))
+    }
+
     /// Save the game that is being played, in place of the last of its kind. Does nothing if there is
     /// none, or nothing has changed. A game that is over is forgotten.
     pub fn keep(&mut self, game: &Game) {
@@ -72,12 +82,17 @@ impl SavedGame {
 
 impl Slot {
     fn load(store: Option<Store>, variant: Variant) -> Self {
-        let sim = store.as_ref().and_then(Store::read).and_then(|text| {
+        let saved = store.as_ref().and_then(Store::read).and_then(|text| {
             parse(&text, variant)
                 .inspect_err(|error| warn!("the saved game cannot be used: {error}"))
                 .ok()
         });
-        Self { sim, store }
+        let (sim, scenery) = saved.unzip();
+        Self {
+            sim,
+            scenery: scenery.unwrap_or_default(),
+            store,
+        }
     }
 
     fn keep(&mut self, game: &Game) {
@@ -90,27 +105,39 @@ impl Slot {
             }
             return;
         }
-        let Some(sim) = game.save().filter(|sim| self.sim.as_ref() != Some(sim)) else {
+        let scenery = game.scenery();
+        let is_new = |sim: &SavedSim| self.sim.as_ref() != Some(sim) || self.scenery != scenery;
+        let Some(sim) = game.save().filter(is_new) else {
             return;
         };
         if let Some(store) = &self.store
-            && let Err(error) = write(&sim).and_then(|text| store.write(&text))
+            && let Err(error) = write(&sim, scenery).and_then(|text| store.write(&text))
         {
             warn!("the game could not be saved: {error}");
         }
         self.sim = Some(sim);
+        self.scenery = scenery;
     }
 }
 
-fn write(sim: &SavedSim) -> Result<String, String> {
+fn write(sim: &SavedSim, scenery: u64) -> Result<String, String> {
     let version = VERSION;
-    ron::to_string(&Save { version, sim }).map_err(|error| error.to_string())
+    ron::to_string(&Save {
+        version,
+        scenery,
+        sim,
+    })
+    .map_err(|error| error.to_string())
 }
 
-fn parse(text: &str, variant: Variant) -> Result<SavedSim, String> {
-    let sim = match read::<Version>(text)?.version {
-        VERSION => read::<Save<SavedSim>>(text)?.sim,
-        CLASSIC_ONLY => read::<Save<OldSavedSim>>(text)?.sim.into(),
+/// The game, and its scenery.
+fn parse(text: &str, variant: Variant) -> Result<(SavedSim, u64), String> {
+    let (sim, scenery) = match read::<Version>(text)?.version {
+        VERSION => {
+            let save = read::<Save<SavedSim>>(text)?;
+            (save.sim, save.scenery)
+        }
+        CLASSIC_ONLY => (read::<Save<OldSavedSim>>(text)?.sim.into(), 0),
         version => return Err(format!("it has version {version}")),
     };
     if sim.variant() != variant {
@@ -119,7 +146,7 @@ fn parse(text: &str, variant: Variant) -> Result<SavedSim, String> {
     if !sim.is_sound() {
         return Err("it has something that cannot be".into());
     }
-    Ok(sim)
+    Ok((sim, scenery))
 }
 
 fn read<T: DeserializeOwned>(text: &str) -> Result<T, String> {
@@ -227,8 +254,16 @@ mod tests {
     use crate::game::Mode;
     use crate::sim::{Event, Sim};
 
+    fn parse_as(text: &str, variant: Variant) -> Result<SavedSim, String> {
+        super::parse(text, variant).map(|(sim, _)| sim)
+    }
+
     fn parse(text: &str) -> Result<SavedSim, String> {
-        super::parse(text, Variant::Classic)
+        parse_as(text, Variant::Classic)
+    }
+
+    fn write(sim: &SavedSim) -> Result<String, String> {
+        super::write(sim, 5)
     }
 
     fn new_sim(seed: u64) -> SavedSim {
@@ -255,7 +290,7 @@ mod tests {
                     let saved = sim.save().unwrap();
                     assert!(saved.score >= sim.score);
                     assert_eq!(
-                        super::parse(&write(&saved).unwrap(), variant).as_ref(),
+                        parse_as(&write(&saved).unwrap(), variant).as_ref(),
                         Ok(&saved)
                     );
                     // Its gems are in place, and stay as they are.
@@ -303,11 +338,11 @@ mod tests {
         assert!(parse(&text.replacen("progress:0", "progress:2500", 1)).is_err());
 
         let blitz = write(&Sim::new(1, Variant::Blitz).save().unwrap()).unwrap();
-        assert!(super::parse(&blitz, Variant::Blitz).is_ok());
-        assert!(super::parse(&blitz, Variant::Classic).is_err(), "misplaced");
+        assert!(parse_as(&blitz, Variant::Blitz).is_ok());
+        assert!(parse_as(&blitz, Variant::Classic).is_err(), "misplaced");
         let refused = |from: &str, to: &str| {
             assert!(blitz.contains(from), "{from}");
-            super::parse(&blitz.replacen(from, to, 1), Variant::Blitz).is_err()
+            parse_as(&blitz.replacen(from, to, 1), Variant::Blitz).is_err()
         };
         assert!(refused("time_left:7200", "time_left:7201"));
         assert!(refused("charge:0.0", "charge:NaN"));
@@ -315,9 +350,22 @@ mod tests {
         assert!(refused("matched:(None", "matched:(Some(1)"));
         assert!(refused("blaze:0", "blaze:961"));
         let alchemy = write(&Sim::new(1, Variant::Alchemy).save().unwrap()).unwrap();
-        assert!(super::parse(&alchemy, Variant::Alchemy).is_ok());
+        assert!(parse_as(&alchemy, Variant::Alchemy).is_ok());
         let gold = alchemy.replace("Base", "Gold");
-        assert!(super::parse(&gold, Variant::Alchemy).is_err());
+        assert!(parse_as(&gold, Variant::Alchemy).is_err());
+    }
+
+    #[test]
+    fn a_game_without_scenery_can_still_be_used() {
+        let saved = new_sim(1);
+        let text = write(&saved).unwrap();
+        let old = text.replacen("scenery:5,", "", 1);
+        assert_ne!(old, text);
+        assert_eq!(
+            super::parse(&text, Variant::Classic),
+            Ok((saved.clone(), 5))
+        );
+        assert_eq!(super::parse(&old, Variant::Classic), Ok((saved, 0)));
     }
 
     /// From before other ways to play were saved.
@@ -368,6 +416,8 @@ mod tests {
             for seed in [1, 2] {
                 session().keep(&Game::new(seed, variant));
                 assert_eq!(session().sim(variant), Some(&new_sim(seed, variant)));
+                let resumed = session().resume(variant).unwrap();
+                assert_eq!(resumed.scenery(), seed, "it looks the same");
             }
         }
         // None has taken the place of another, and nor does the one behind the main menu.

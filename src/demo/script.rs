@@ -3,6 +3,7 @@
 use super::{Spot, Step};
 use crate::{
     game::{Action, Game},
+    graphics::background::Backdrop,
     sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
     ui::Places,
     window::layout::{Orientation, pos_center},
@@ -45,6 +46,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("saved", saved()),
         ("over", over()),
         ("level", level()),
+        ("backdrops", backdrops()),
     ]
     .into_iter()
     .filter(|(name, _)| part.is_none_or(|part| part == *name))
@@ -854,4 +856,30 @@ fn has_lightning(game: &Game) -> bool {
 
 fn has_flame(game: &Game) -> bool {
     game.visible_sim().gems().any(|(_, gem)| gem.is_flame())
+}
+
+/// That of the main menu, and those of the levels, in landscape and in portrait.
+fn backdrops() -> Vec<Step> {
+    use Step::*;
+    let names = [
+        ["30a-astrolabe", "30b-astrolabe-tall"],
+        ["31a-quadrature", "31b-quadrature-tall"],
+        ["32a-armillary", "32b-armillary-tall"],
+        ["33a-rose", "33b-rose-tall"],
+        ["34a-shaft", "34b-shaft-tall"],
+    ];
+    let mut steps = Vec::new();
+    for (tall, title) in ["35a-dial", "35b-dial-tall"].into_iter().enumerate() {
+        if tall == 1 {
+            steps.extend([Resize(450.0, 900.0), Wait(0.5)]);
+        }
+        steps.extend([Do(Action::MainMenu), Wait(1.8), Shot(title), Wait(0.1)]);
+        steps.extend([NewGame(7), Wait(2.5)]);
+        for (backdrop, names) in Backdrop::LEVELS.into_iter().zip(names) {
+            steps.extend([Show(backdrop), Wait(0.3), Shot(names[tall]), Wait(0.1)]);
+        }
+    }
+    // As it was, for the parts after this.
+    steps.extend([Resize(1280.0, 720.0), Wait(0.5)]);
+    steps
 }

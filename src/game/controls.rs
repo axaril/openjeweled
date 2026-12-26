@@ -174,10 +174,9 @@ pub(super) fn handle_actions(
             }
             Action::Resume => game.mode = Mode::Playing,
             Action::Play(variant) => {
-                *game = match saved.sim(*variant) {
-                    Some(sim) => Game::resume(sim),
-                    None => Game::new(clock_seed(), *variant),
-                };
+                *game = saved
+                    .resume(*variant)
+                    .unwrap_or_else(|| Game::new(clock_seed(), *variant));
             }
             Action::NewGame => {
                 *game = Game::new(clock_seed(), game.variant());

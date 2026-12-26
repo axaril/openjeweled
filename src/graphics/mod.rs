@@ -1,7 +1,7 @@
 //! What is drawn, apart from the interface: the `background`, the `board`, the `gem`s on it and the
 //! `effects`. `material` is what their shaders share, and those of the interface as well.
 
-mod background;
+pub mod background;
 mod board;
 pub mod effects;
 pub mod gem;

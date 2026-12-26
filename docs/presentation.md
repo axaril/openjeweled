@@ -40,6 +40,14 @@ For layering, consult `layout::z`. Tiles sit behind gems, markers above them, th
 
 [Shared materials](../src/graphics/material/mod.rs) provide shader paths, shared WESL libraries and premultiplied blending. A new embedded material needs its shader registered with `embedded_asset!` and its material plugin installed. The [opening](../src/ui/intro.rs) briefly draws otherwise hidden materials behind the curtain so the browser can compile their pipelines before gameplay. The [desktop demo](development.md) checks the render pipeline cache for failures.
 
+## Backdrops
+
+A line drawing is behind everything. The main menu has Dial, flat circles and squares. Every game gets Astrolabe, Quadrature, Armillary, Rose or Shaft at random, and each level of Classic another one than the level before. A saved game keeps its own, see [saves](sessions.md). The backdrop changes while a transition covers the picture. In a debug build, **B** shows the next one.
+
+[`figures.rs`](../src/graphics/background/figures.rs) describes them with rings, polygons, curves and marks in space. Each ends with a `View`, which has its tilt, focus, blur, brightness, two colors and place on screen. [`linework.rs`](../src/graphics/background/linework.rs) turns a drawing into one mesh when it is chosen. The [shader](../src/graphics/background/linework.wesl) turns the parts, adds perspective, and widens and softens each line by how far it is out of focus. There is no blur pass, and the pixels between the lines cost nothing. Large blurs are what costs the most, since wide lines overlap.
+
+To add one, add a variant to [`Backdrop`](../src/graphics/background/mod.rs) and its `LEVELS`, and a function in `figures.rs`. The demo part `backdrops` saves all of them in landscape and in portrait.
+
 ## Sound
 
 [`sound/mod.rs`](../src/sound/mod.rs) builds clips at startup from [recipes](../src/sound/recipes.rs) and [synthesis code](../src/sound/synth.rs). Playback combines simulation events, actions, opening cues and changes such as selecting a gem. A voice limit and a minimum gap between repeats control overlapping sounds.

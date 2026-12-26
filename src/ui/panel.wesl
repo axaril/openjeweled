@@ -17,7 +17,7 @@ const BRACKET: f32 = 4.0;
 const BRACKET_LENGTH: f32 = 26.0;
 
 const SHADOW_OFFSET: vec2<f32> = vec2<f32>(12.0, -12.0);
-/// Pale, as what is behind is black, and faint, so that the dots there still show.
+/// Pale, as what is behind is black, and faint, so that the lines there still show.
 const SHADOW: f32 = 0.02;
 
 /// As `Look` in panel.rs.

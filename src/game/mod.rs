@@ -71,6 +71,8 @@ struct Recording {
 #[derive(Resource)]
 pub struct Game {
     session: Session,
+    /// Decides what is behind the board, by level. Stays with the game when it is saved.
+    scenery: u64,
     pub mode: Mode,
     /// The gem that has been picked up.
     pub selected: Option<Pos>,
@@ -95,17 +97,18 @@ struct Drag {
 
 impl Game {
     pub fn new(seed: u64, variant: Variant) -> Self {
-        Self::with(Session::new(seed, variant))
+        Self::with(Session::new(seed, variant), seed)
     }
 
     /// Go on with a saved game.
-    pub fn resume(saved: &SavedSim) -> Self {
-        Self::with(Session::resume(Sim::restore(saved)))
+    pub fn resume(saved: &SavedSim, scenery: u64) -> Self {
+        Self::with(Session::resume(Sim::restore(saved)), scenery)
     }
 
-    fn with(session: Session) -> Self {
+    fn with(session: Session, scenery: u64) -> Self {
         Self {
             session,
+            scenery,
             mode: Mode::Playing,
             selected: None,
             drag: None,
@@ -191,6 +194,10 @@ impl Game {
 
     pub fn variant(&self) -> Variant {
         self.session.sim().variant()
+    }
+
+    pub fn scenery(&self) -> u64 {
+        self.scenery
     }
 
     /// Only classic has levels.

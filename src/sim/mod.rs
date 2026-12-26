@@ -39,7 +39,7 @@ use board::{
     matching::{Colors, has_move},
 };
 use modes::variant::Rules;
-use rng::Rng;
+pub use rng::Rng;
 use scoring::ActiveMove;
 use specials::explosions::Storm;
 
