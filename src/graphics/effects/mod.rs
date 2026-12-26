@@ -33,8 +33,6 @@ const COMPLIMENTS: [&str; COMPLIMENT_TIERS] = [
     "Unbelievable!",
 ];
 
-/// The colour of what has to do with speed.
-pub const FIERY: Color = Color::srgb(1.0, 0.62, 0.16);
 /// The colour of what has to do with gold.
 pub const GOLDEN: Color = Color::srgb(1.0, 0.84, 0.36);
 

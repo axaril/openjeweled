@@ -2,7 +2,7 @@
 
 use super::{MENU, RESULT, widgets::INSET};
 use crate::window::layout::{
-    BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
+    BAR_ROOM, BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
 use bevy::prelude::*;
 
@@ -14,6 +14,9 @@ pub(super) const GAP: f32 = 48.0;
 
 /// Between the strips around the board. More than their shadows reach.
 pub(super) const STRIP_GAP: f32 = 20.0;
+
+/// Between the board and the bars along it.
+const BAR_GAP: f32 = 16.0;
 
 /// The height of a button in a dialog, before scaling.
 const DIALOG_ROW: f32 = 72.0;
@@ -73,16 +76,26 @@ const fn strip(min: Vec2, width: f32, height: f32) -> Rect {
     }
 }
 
+/// The bars above and below the board, which are this high.
+const fn bars(height: f32) -> [Rect; 2] {
+    let above = Vec2::new(BOARD.x, BOARD.y - BAR_GAP - height);
+    let below = Vec2::new(BOARD.x, BOARD.y + BOARD_SIZE + BAR_GAP);
+    [
+        strip(above, BOARD_SIZE, height),
+        strip(below, BOARD_SIZE, height),
+    ]
+}
+
 /// Where everything is in one orientation. Positions of text are those of its left end.
 pub struct Places {
     /// How much larger things are than in landscape. In portrait the view is narrower, and mostly
     /// that of a phone, where they must be large enough for a finger.
     pub(super) scale: f32,
-    /// The strip with the score, and that with the time beside or below it.
+    /// The strip with the score.
     pub(super) score: Rect,
-    pub(super) clock: Rect,
-    /// The strip with the score where there is no clock.
-    pub(super) score_alone: Rect,
+    /// The bars above and below the board, and the size of the text in them.
+    pub(super) bars: [Rect; 2],
+    pub(super) bar_text: f32,
     /// Hint and menu.
     pub buttons: Grid,
     /// The replay button. Below the board, so that it covers no gems.
@@ -105,17 +118,15 @@ impl Places {
         const RIGHT: f32 = BOARD.x - PANEL_GAP;
         const LEFT: f32 = RIGHT - SIDEBAR;
         const MIDDLE: f32 = RIGHT - SIDEBAR / 2.0;
-        const STATUS: f32 = 138.0;
-        const SCORE: Rect = strip(Vec2::new(LEFT, BOARD.y), SIDEBAR, STATUS);
         /// The buttons end where the board does.
         const BUTTON: f32 = 64.0;
         const PITCH: f32 = BUTTON + STRIP_GAP;
         const LAST: f32 = BOARD.y + BOARD_SIZE - BUTTON / 2.0;
         Self {
             scale: 1.0,
-            score: SCORE,
-            clock: strip(Vec2::new(LEFT, SCORE.max.y + STRIP_GAP), SIDEBAR, STATUS),
-            score_alone: SCORE,
+            score: strip(Vec2::new(LEFT, BOARD.y), SIDEBAR, 138.0),
+            bars: bars(32.0),
+            bar_text: 24.0,
             buttons: Grid {
                 first: Vec2::new(MIDDLE, LAST - PITCH),
                 size: Vec2::new(SIDEBAR, BUTTON),
@@ -124,7 +135,7 @@ impl Places {
                 scale: 1.0,
             },
             replay: Grid::single(
-                Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1134.0),
+                Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1156.0),
                 Vec2::new(320.0, 44.0),
                 0.9,
             ),
@@ -141,18 +152,16 @@ impl Places {
         const SCALE: f32 = 1.5;
         const LEFT: f32 = BOARD.x;
         const RIGHT: f32 = BOARD.x + BOARD_SIZE;
-        const TOP: f32 = BOARD.y - PANEL_GAP - HEADER;
-        const BOTTOM: f32 = BOARD.y + BOARD_SIZE + PANEL_GAP + FOOTER;
+        const TOP: f32 = BOARD.y - BAR_ROOM - HEADER;
+        const BOTTOM: f32 = BOARD.y + BOARD_SIZE + BAR_ROOM + FOOTER;
         const MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
-        const CLOCK: f32 = 324.0;
-        const START: Vec2 = Vec2::new(LEFT, TOP);
         const HALF: f32 = (BOARD_SIZE - STRIP_GAP) / 2.0;
         const DEBUG: f32 = 252.0;
         Self {
             scale: SCALE,
-            score: strip(START, BOARD_SIZE - STRIP_GAP - CLOCK, HEADER),
-            clock: strip(Vec2::new(RIGHT - CLOCK, TOP), CLOCK, HEADER),
-            score_alone: strip(START, BOARD_SIZE, HEADER),
+            score: strip(Vec2::new(LEFT, TOP), BOARD_SIZE, HEADER),
+            bars: bars(BAR_ROOM - 2.0 * BAR_GAP),
+            bar_text: 38.0,
             buttons: Grid {
                 first: Vec2::new(LEFT + HALF / 2.0, BOTTOM - FOOTER / 2.0),
                 size: Vec2::new(HALF, FOOTER),

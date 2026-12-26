@@ -16,6 +16,9 @@ const DARK: vec3<f32> = vec3<f32>(0.66, 0.17, 0.0);
 const AMBER: vec3<f32> = vec3<f32>(1.0, 0.48, 0.04);
 const LIGHT: vec3<f32> = vec3<f32>(1.0, 0.86, 0.42);
 
+/// How much light is left behind the text, and how far from it that ends.
+const SHADE: f32 = 0.36;
+const FADE: f32 = 0.8;
 /// How long the facets are.
 const FACET: f32 = 0.28;
 
@@ -45,7 +48,9 @@ struct Look {
     level: f32,
     /// How much it burns, from 0 to 1.
     heat: f32,
-    padding: vec2<f32>,
+    /// Half the width of the text in the middle, in design pixels.
+    text: f32,
+    padding: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -83,6 +88,12 @@ fn amber(p: vec2<f32>, high: f32, pixel: f32) -> vec3<f32> {
     return mix(mix(DARK, AMBER, smoothstep(0.0, 0.55, light)), LIGHT, smoothstep(0.55, 1.1, light));
 }
 
+/// How much light is left at `p`. Less behind the text, to be able to read it.
+fn shade(p: vec2<f32>, half: vec2<f32>, pixel: f32) -> f32 {
+    let beside = smoothstep(0.0, FADE, abs(p.x) - look.text / UNIT);
+    return mix(SHADE, 1.0, max(beside, 1.0 - cover(from_bar(p, half).z, pixel)));
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = (in.world_position.xy - look.middle) / UNIT;
@@ -101,6 +112,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let there = smoothstep(0.0, 0.01, look.level);
 
+    let shade = shade(p, half, pixel);
     var color = vec4<f32>(0.0);
     let covered = cover(distance, pixel) * there;
     if covered > 0.0 {
@@ -111,7 +123,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let burning = smoothstep(0.0, 0.4, look.heat) * there;
     if burning <= 0.0 {
-        return to_output(color);
+        return to_output(vec4<f32>(color.rgb * shade, color.a));
     }
 
     // The fire, as in flame.wesl. It grows as it catches.
@@ -140,7 +152,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let light = vec3<f32>(1.0, 0.28, 0.03) * glow * (1.0 - flames.a) + vec3<f32>(1.0, 0.62, 0.16) * ember;
     let cover_up = 0.85 * flames.a;
     return to_output(vec4<f32>(
-        color.rgb * (1.0 - cover_up) + flames.rgb + light,
+        (color.rgb * (1.0 - cover_up) + flames.rgb + light) * shade,
         color.a * (1.0 - cover_up) + cover_up,
     ));
 }

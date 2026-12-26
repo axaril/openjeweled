@@ -24,8 +24,6 @@ pub const MUTED: Color = Color::srgb(0.659, 0.635, 0.620);
 /// The lines between rows.
 const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
 pub const ACCENT: Color = Color::srgb(0.0, 0.66, 0.71);
-/// For what is urgent.
-pub const ALERT: Color = Color::srgb(1.0, 0.42, 0.32);
 
 pub const LINE: f32 = 2.0;
 /// Between the ends of a strip and what is on it, before scaling.
@@ -37,9 +35,9 @@ const BLEED: f32 = 14.0;
 
 /// The size of a large number, before scaling.
 pub const NUMBER: f32 = 60.0;
-const NUMBER_SPACING: f32 = 0.02;
+pub const NUMBER_SPACING: f32 = 0.02;
 /// The width of a letter of the built-in font, relative to its size.
-const LETTER: f32 = 0.6;
+pub const LETTER: f32 = 0.6;
 
 /// An area around its place that can be clicked.
 #[derive(Component)]

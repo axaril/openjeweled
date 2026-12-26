@@ -45,8 +45,8 @@ enum When {
     Leveled,
     Multiplied,
     Timed,
-    /// With the ignition meter.
-    Igniting,
+    /// With a speed bonus, and so with the bar for it.
+    Speeding,
     ReplayOffered,
     Replaying,
     Menu,
@@ -70,7 +70,7 @@ impl When {
             When::Timed => {
                 !game.is_at_title() && game.seconds_left().is_some() && game.multiplier().is_none()
             }
-            When::Igniting => !game.is_at_title() && game.visible_sim().ignition().is_some(),
+            When::Speeding => !game.is_at_title() && game.visible_sim().speed_bonus() > 0,
             When::ReplayOffered => game.replay_offered(),
             When::Replaying => game.is_replaying(),
             When::Menu => game.is_paused(),

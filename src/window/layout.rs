@@ -12,7 +12,7 @@ use bevy::{camera::ScalingMode, prelude::*};
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
 /// The area that is always visible in landscape. Taller than the design space, for a margin,
 /// the bars along the board and the replay button.
-const VIEW: Vec2 = Vec2::new(1920.0, 1224.0);
+const VIEW: Vec2 = Vec2::new(1920.0, 1272.0);
 /// Middle of that, level with the middle of the board.
 pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
 pub const CELL: f32 = 128.0;
@@ -27,6 +27,8 @@ pub const BOARD: Vec2 = Vec2::new((DESIGN.x - BOARD_SIZE + SIDEBAR + PANEL_GAP) 
 /// In portrait, the heights of what is above and below the board.
 pub const HEADER: f32 = 200.0;
 pub const FOOTER: f32 = 108.0;
+/// In portrait, the room between those and the board, for the bars along it.
+pub const BAR_ROOM: f32 = 84.0;
 /// In portrait, the room around the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
@@ -59,8 +61,8 @@ impl Orientation {
         match self {
             Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
             Self::Portrait => Rect::from_corners(
-                BOARD - Vec2::new(MARGIN, PANEL_GAP + HEADER + MARGIN),
-                BOARD + BOARD_SIZE + Vec2::new(MARGIN, PANEL_GAP + FOOTER + BELOW),
+                BOARD - Vec2::new(MARGIN, BAR_ROOM + HEADER + MARGIN),
+                BOARD + BOARD_SIZE + Vec2::new(MARGIN, BAR_ROOM + FOOTER + BELOW),
             ),
         }
     }

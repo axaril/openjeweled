@@ -1,28 +1,32 @@
-//! The score, the level or the clock, and the buttons that are always there.
+//! The score, the level or the multiplier, and the buttons that are always there.
 
 use super::{
     NUMBER_BELOW, Places, Shown, When, panel,
     widgets::{
-        ACCENT, ALERT, Filling, INK, LINE, NUMBER, filling, fitting_size, number, set_text,
-        spawn_label, spawn_strips, text,
+        ACCENT, Filling, INK, LETTER, LINE, NUMBER, NUMBER_SPACING, filling, fitting_size, number,
+        set_text, spawn_label, spawn_strips, text,
     },
 };
 use crate::{
     Frame,
     game::{Action, Game},
-    graphics::effects::{FIERY, GOLDEN},
+    graphics::effects::GOLDEN,
     window::layout::{Orientation, at, z},
 };
-use bevy::{prelude::*, sprite::Anchor};
-
-/// The clock changes colour for the last seconds.
-pub const HURRY: u32 = 10;
+use bevy::prelude::*;
+use std::f32::consts::FRAC_PI_4;
 
 /// The square with the level or the multiplier: its colour, and before scaling, the room around it and the
-/// size of its number. Three characters fit.
+/// size of its number. Three characters fit, of which a cross is one.
 const BADGE: Color = Color::srgba(0.906, 0.898, 0.894, 0.04);
 const BADGE_MARGIN: f32 = 16.0;
 const BADGE_NUMBER: f32 = 52.0;
+/// The size of each bar of the cross, relative to that of the number.
+const CROSS: Vec2 = Vec2::new(0.5, 0.08);
+
+/// A bar of the cross before the multiplier, as the font has none. With the width of a digit.
+#[derive(Component)]
+struct Cross(f32);
 
 /// The line that shows how far the hint has recharged.
 #[derive(Component)]
@@ -48,7 +52,7 @@ impl ScoreText {
 }
 
 #[derive(Clone, Copy)]
-enum Field {
+pub enum Field {
     Level,
     Clock,
     Bonus,
@@ -57,13 +61,13 @@ enum Field {
 
 /// Each layout keeps its own last value so new labels always get initialized.
 #[derive(Component)]
-struct StatusLabel {
+pub struct StatusLabel {
     field: Field,
     shown: Option<u32>,
 }
 
 impl StatusLabel {
-    fn new(field: Field) -> Self {
+    pub fn new(field: Field) -> Self {
         Self { field, shown: None }
     }
 }
@@ -83,8 +87,8 @@ impl Field {
             Self::Level => value.to_string(),
             Self::Clock => format!("{}:{:02}", value / 60, value % 60),
             Self::Bonus if value == 0 => String::new(),
-            Self::Bonus => format!("+{value}"),
-            Self::Multiplier => format!("x{value}"),
+            Self::Bonus => format!("SPEED BONUS +{value}"),
+            Self::Multiplier => value.to_string(),
         }
     }
 }
@@ -92,24 +96,26 @@ impl Field {
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (show_hint_charge, update_score, update_labels).in_set(Frame::Draw),
+        (
+            show_hint_charge,
+            update_score,
+            (update_labels, place_crosses).chain(),
+        )
+            .in_set(Frame::Draw),
     );
 }
 
-/// The score, the level or the clock, and the buttons that are always there.
+/// The score, the level or the multiplier, and the buttons that are always there.
 pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::InGame.on(on);
     let level = Some((Field::Level, INK));
     let multiplier = Some((Field::Multiplier, GOLDEN));
-    for (when, area, badge) in [
-        (When::Leveled, places.score_alone, level),
-        (When::Multiplied, places.score, multiplier),
-        (When::Timed, places.score, None),
+    for (when, badge) in [
+        (When::Leveled, level),
+        (When::Multiplied, multiplier),
+        (When::Timed, None),
     ] {
-        spawn_score(commands, when.on(on), places, area, badge);
-    }
-    for when in [When::Multiplied, When::Timed] {
-        spawn_clock(commands, when.on(on), places);
+        spawn_score(commands, when.on(on), places, badge);
     }
 
     let rows = [
@@ -133,11 +139,11 @@ fn spawn_score(
     commands: &mut Commands,
     shown: Shown,
     places: &Places,
-    area: Rect,
     badge: Option<(Field, Color)>,
 ) {
-    let scale = places.scale;
+    let (area, scale) = (places.score, places.scale);
     let (left, mut width) = places.inside(area);
+    commands.spawn((shown, panel::strip(area)));
     if let Some((field, color)) = badge {
         let margin = BADGE_MARGIN * scale;
         let side = area.height() - 2.0 * margin;
@@ -147,54 +153,62 @@ fn spawn_score(
             Sprite::from_color(BADGE, Vec2::splat(side)),
             at(middle, z::HUD),
         ));
-        commands.spawn((
-            shown,
-            StatusLabel::new(field),
-            text("", BADGE_NUMBER * scale, 0.02, color),
-            at(middle, z::HUD + 0.5),
-        ));
+        spawn_badge_number(commands, shown, field, color, middle, BADGE_NUMBER * scale);
         width -= side + margin;
     }
     let size = NUMBER * scale;
-    spawn_titled(
-        commands,
-        shown,
-        places,
-        area,
-        "SCORE",
-        ScoreText::new(size, width),
-    );
-    // Scores get too long to have anything beside them, so this is beside the title.
+    spawn_label(commands, shown, "SCORE", left, scale, z::HUD);
+    let below = Vec2::Y * NUMBER_BELOW * scale;
     commands.spawn((
         shown,
-        StatusLabel::new(Field::Bonus),
-        text("", 26.0 * scale, 0.02, FIERY),
-        Anchor::CENTER_RIGHT,
-        at(left + Vec2::X * width, z::HUD),
+        ScoreText::new(size, width),
+        number("0", size, at(left + below, z::HUD)),
     ));
 }
 
-fn spawn_clock(commands: &mut Commands, shown: Shown, places: &Places) {
-    let label = StatusLabel::new(Field::Clock);
-    spawn_titled(commands, shown, places, places.clock, "TIME", label);
-}
-
-/// A strip with a title and a number, which `label` keeps up to date.
-fn spawn_titled(
+fn spawn_badge_number(
     commands: &mut Commands,
     shown: Shown,
-    places: &Places,
-    area: Rect,
-    title: &str,
-    label: impl Component,
+    field: Field,
+    color: Color,
+    mut middle: Vec2,
+    size: f32,
 ) {
-    let scale = places.scale;
-    let (left, _) = places.inside(area);
-    commands.spawn((shown, panel::strip(area)));
-    spawn_label(commands, shown, title, left, scale, z::HUD);
-    let below = Vec2::Y * NUMBER_BELOW * scale;
-    let place = at(left + below, z::HUD);
-    commands.spawn((shown, label, number("0", NUMBER * scale, place)));
+    let has_cross = matches!(field, Field::Multiplier);
+    let digit = size * (LETTER + NUMBER_SPACING);
+    if has_cross {
+        // The middle is that of the cross and the digits together.
+        middle.x += digit / 2.0;
+    }
+    let mut label = commands.spawn((
+        shown,
+        StatusLabel::new(field),
+        text("", size, NUMBER_SPACING, color),
+        at(middle, z::HUD + 0.5),
+    ));
+    if has_cross {
+        for turn in [FRAC_PI_4, -FRAC_PI_4] {
+            label.with_child((
+                Cross(digit),
+                Sprite::from_color(color, CROSS * size),
+                Transform::from_rotation(Quat::from_rotation_z(turn)),
+            ));
+        }
+    }
+}
+
+/// Each cross is right before the first digit, however many there are.
+fn place_crosses(
+    labels: Query<(&Text2d, &Children), (With<StatusLabel>, Changed<Text2d>)>,
+    mut crosses: Query<(&Cross, &mut Transform)>,
+) {
+    for (text, children) in &labels {
+        for &child in children {
+            if let Ok((Cross(digit), mut place)) = crosses.get_mut(child) {
+                place.translation.x = -digit * (text.len() + 1) as f32 / 2.0;
+            }
+        }
+    }
 }
 
 fn show_hint_charge(game: Res<Game>, mut lines: Query<(&Filling, &mut Sprite), With<HintCharge>>) {
@@ -232,11 +246,8 @@ fn update_score(
     }
 }
 
-fn update_labels(
-    game: Res<Game>,
-    mut labels: Query<(&mut StatusLabel, &mut Text2d, &mut TextColor)>,
-) {
-    for (mut label, mut text, mut color) in &mut labels {
+fn update_labels(game: Res<Game>, mut labels: Query<(&mut StatusLabel, &mut Text2d)>) {
+    for (mut label, mut text) in &mut labels {
         // Inactive fields are hidden by the layout.
         let Some(value) = label.field.value(&game) else {
             continue;
@@ -246,9 +257,6 @@ fn update_labels(
         }
         label.shown = Some(value);
         set_text(&mut text, label.field.format(value));
-        if matches!(label.field, Field::Clock) {
-            color.set_if_neq(TextColor(if value <= HURRY { ALERT } else { INK }));
-        }
     }
 }
 
@@ -273,8 +281,8 @@ mod tests {
         assert_eq!(Field::Clock.format(60), "1:00");
         assert_eq!(Field::Clock.format(9), "0:09");
         assert_eq!(Field::Bonus.format(0), "");
-        assert_eq!(Field::Bonus.format(100), "+100");
-        assert_eq!(Field::Multiplier.format(3), "x3");
+        assert_eq!(Field::Bonus.format(100), "SPEED BONUS +100");
+        assert_eq!(Field::Multiplier.format(3), "3");
         assert_eq!(Field::Level.format(12), "12");
     }
 
