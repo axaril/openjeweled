@@ -2002,8 +2002,23 @@ fn alchemy_lasts_two_and_a_half_minutes_and_multiplies_all_points() {
     while sim.multiplier() == Some(1) {
         sim.step();
     }
-    assert_eq!(sim.speed_bonus() % 2_000, 0);
-    assert!(sim.speed_bonus() > 0);
+    while !sim.is_settled() {
+        sim.step();
+    }
+    assert_eq!(sim.multiplier(), Some(2));
+    // What is shown stays the same, but twice as much is earned.
+    sim.unlock_meter();
+    assert_eq!(sim.speed_bonus(), 1_000);
+    let next = sim.suggest_move().unwrap();
+    assert!(sim.swap(next));
+    let earned = (0..400).find_map(|_| {
+        sim.step().iter().find_map(|e| match e {
+            Event::SpeedBonus { points, .. } => Some(*points),
+            _ => None,
+        })
+    });
+    assert_eq!(earned, Some(2_000));
+    assert_eq!(sim.speed_bonus(), 1_000);
 }
 
 /// Not a check: prints how a bot that makes a move whenever a time has passed does, for tuning.

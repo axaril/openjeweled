@@ -207,10 +207,9 @@ impl Sim {
         self.rules.blitz().map(|blitz| &blitz.speed)
     }
 
-    /// The bonus that the latest match has earned, or 0.
+    /// The bonus that the latest match has earned, or 0. Before the multiplier, which is shown separately.
     pub fn speed_bonus(&self) -> u32 {
-        let factor = self.multiplier().unwrap_or(1);
-        self.speed().map_or(0, |speed| bonus(speed.streak) * factor)
+        self.speed().map_or(0, |speed| bonus(speed.streak))
     }
 
     pub fn is_blazing(&self) -> bool {
