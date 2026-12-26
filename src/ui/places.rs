@@ -1,9 +1,6 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
-use super::{
-    MENU, RESULT,
-    widgets::{INSET, NUMBER},
-};
+use super::{MENU, RESULT, widgets::INSET};
 use crate::window::layout::{
     BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
@@ -68,17 +65,24 @@ pub struct Dialog {
     pub buttons: Grid,
 }
 
+/// The area of a strip with its top left corner at `min`.
+const fn strip(min: Vec2, width: f32, height: f32) -> Rect {
+    Rect {
+        min,
+        max: Vec2::new(min.x + width, min.y + height),
+    }
+}
+
 /// Where everything is in one orientation. Positions of text are those of its left end.
 pub struct Places {
     /// How much larger things are than in landscape. In portrait the view is narrower, and mostly
     /// that of a phone, where they must be large enough for a finger.
     pub(super) scale: f32,
-    /// The strip with the score.
+    /// The strip with the score, and that with the time beside or below it.
     pub(super) score: Rect,
-    /// The size of its digits, as long as they fit.
-    pub(super) score_size: f32,
-    /// The strip with the level, or the clock if there is a time limit.
-    pub(super) level: Rect,
+    pub(super) clock: Rect,
+    /// The strip with the score where there is no clock.
+    pub(super) score_alone: Rect,
     /// Hint and menu.
     pub buttons: Grid,
     /// The replay button. Below the board, so that it covers no gems.
@@ -101,23 +105,17 @@ impl Places {
         const RIGHT: f32 = BOARD.x - PANEL_GAP;
         const LEFT: f32 = RIGHT - SIDEBAR;
         const MIDDLE: f32 = RIGHT - SIDEBAR / 2.0;
-        const SCORE_END: f32 = BOARD.y + 154.0;
-        const LEVEL: f32 = SCORE_END + STRIP_GAP;
+        const STATUS: f32 = 138.0;
+        const SCORE: Rect = strip(Vec2::new(LEFT, BOARD.y), SIDEBAR, STATUS);
         /// The buttons end where the board does.
         const BUTTON: f32 = 64.0;
         const PITCH: f32 = BUTTON + STRIP_GAP;
         const LAST: f32 = BOARD.y + BOARD_SIZE - BUTTON / 2.0;
         Self {
             scale: 1.0,
-            score: Rect {
-                min: Vec2::new(LEFT, BOARD.y),
-                max: Vec2::new(RIGHT, SCORE_END),
-            },
-            score_size: 80.0,
-            level: Rect {
-                min: Vec2::new(LEFT, LEVEL),
-                max: Vec2::new(RIGHT, LEVEL + 140.0),
-            },
+            score: SCORE,
+            clock: strip(Vec2::new(LEFT, SCORE.max.y + STRIP_GAP), SIDEBAR, STATUS),
+            score_alone: SCORE,
             buttons: Grid {
                 first: Vec2::new(MIDDLE, LAST - PITCH),
                 size: Vec2::new(SIDEBAR, BUTTON),
@@ -146,21 +144,15 @@ impl Places {
         const TOP: f32 = BOARD.y - PANEL_GAP - HEADER;
         const BOTTOM: f32 = BOARD.y + BOARD_SIZE + PANEL_GAP + FOOTER;
         const MIDDLE: f32 = BOARD.x + BOARD_SIZE / 2.0;
-        /// Has room for millions.
-        const SCORE_END: f32 = LEFT + 680.0;
+        const CLOCK: f32 = 324.0;
+        const START: Vec2 = Vec2::new(LEFT, TOP);
         const HALF: f32 = (BOARD_SIZE - STRIP_GAP) / 2.0;
         const DEBUG: f32 = 252.0;
         Self {
             scale: SCALE,
-            score: Rect {
-                min: Vec2::new(LEFT, TOP),
-                max: Vec2::new(SCORE_END, TOP + HEADER),
-            },
-            score_size: NUMBER * SCALE,
-            level: Rect {
-                min: Vec2::new(SCORE_END + STRIP_GAP, TOP),
-                max: Vec2::new(RIGHT, TOP + HEADER),
-            },
+            score: strip(START, BOARD_SIZE - STRIP_GAP - CLOCK, HEADER),
+            clock: strip(Vec2::new(RIGHT - CLOCK, TOP), CLOCK, HEADER),
+            score_alone: strip(START, BOARD_SIZE, HEADER),
             buttons: Grid {
                 first: Vec2::new(LEFT + HALF / 2.0, BOTTOM - FOOTER / 2.0),
                 size: Vec2::new(HALF, FOOTER),

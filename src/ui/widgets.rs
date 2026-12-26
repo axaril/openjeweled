@@ -134,6 +134,13 @@ fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
     )
 }
 
+const TITLE: f32 = 20.0;
+const TITLE_SPACING: f32 = 0.2;
+
+fn title_text(title: &str, scale: f32) -> impl Bundle {
+    text(title, TITLE * scale, TITLE_SPACING, MUTED)
+}
+
 /// The small square before a title or a label, which begins twice its width further on.
 fn square(scale: f32, left: Transform) -> impl Bundle {
     (
@@ -177,17 +184,15 @@ pub fn spawn_label(
     scale: f32,
     z: f32,
 ) -> f32 {
-    let size = 20.0 * scale;
-    const SPACING: f32 = 0.2;
     commands.spawn((shown, square(scale, at(left, z))));
     let start = 2.0 * SQUARE * scale;
     commands.spawn((
         shown,
-        text(title, size, SPACING, MUTED),
+        title_text(title, scale),
         Anchor::CENTER_LEFT,
         at(left + Vec2::X * start, z),
     ));
-    start + title.len() as f32 * size * (LETTER + SPACING)
+    start + title.len() as f32 * TITLE * scale * (LETTER + TITLE_SPACING)
 }
 
 /// The same with a line that fills the rest of the width.

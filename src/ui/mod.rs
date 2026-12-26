@@ -40,11 +40,11 @@ enum When {
     Title,
     /// Visible outside the main menu, but only usable while playing.
     InGame,
-    /// The same, but only in games with levels, or with a time limit.
+    /// The same, but only in games with levels, with a time limit and a multiplier, or with just a time
+    /// limit.
     Leveled,
-    Timed,
-    /// With a multiplier.
     Multiplied,
+    Timed,
     /// With the ignition meter.
     Igniting,
     ReplayOffered,
@@ -66,8 +66,10 @@ impl When {
             When::Title => game.is_at_title(),
             When::InGame => !game.is_at_title(),
             When::Leveled => !game.is_at_title() && game.level().is_some(),
-            When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
             When::Multiplied => !game.is_at_title() && game.multiplier().is_some(),
+            When::Timed => {
+                !game.is_at_title() && game.seconds_left().is_some() && game.multiplier().is_none()
+            }
             When::Igniting => !game.is_at_title() && game.visible_sim().ignition().is_some(),
             When::ReplayOffered => game.replay_offered(),
             When::Replaying => game.is_replaying(),

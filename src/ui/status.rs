@@ -1,7 +1,7 @@
 //! The score, the level or the clock, and the buttons that are always there.
 
 use super::{
-    NUMBER_BELOW, Places, When, panel,
+    NUMBER_BELOW, Places, Shown, When, panel,
     widgets::{
         ACCENT, ALERT, Filling, INK, LINE, NUMBER, filling, fitting_size, number, set_text,
         spawn_label, spawn_strips, text,
@@ -17,6 +17,12 @@ use bevy::{prelude::*, sprite::Anchor};
 
 /// The clock changes colour for the last seconds.
 pub const HURRY: u32 = 10;
+
+/// The square with the level or the multiplier: its colour, and before scaling, the room around it and the
+/// size of its number. Three characters fit.
+const BADGE: Color = Color::srgba(0.906, 0.898, 0.894, 0.04);
+const BADGE_MARGIN: f32 = 16.0;
+const BADGE_NUMBER: f32 = 52.0;
 
 /// The line that shows how far the hint has recharged.
 #[derive(Component)]
@@ -93,56 +99,18 @@ pub fn plugin(app: &mut App) {
 /// The score, the level or the clock, and the buttons that are always there.
 pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let shown = When::InGame.on(on);
-    let scale = places.scale;
-    let (leveled, timed) = (When::Leveled.on(on), When::Timed.on(on));
-    for area in [places.score, places.level] {
-        commands.spawn((shown, panel::strip(area)));
-    }
-    // Scores and times get too long to have anything beside them. So the bonus and the multiplier are
-    // beside the titles.
-    let (score, score_width) = places.inside(places.score);
-    let (level, level_width) = places.inside(places.level);
-    for (shown, title, left) in [
-        (shown, "SCORE", score),
-        (leveled, "LEVEL", level),
-        (timed, "TIME", level),
+    let level = Some((Field::Level, INK));
+    let multiplier = Some((Field::Multiplier, GOLDEN));
+    for (when, area, badge) in [
+        (When::Leveled, places.score_alone, level),
+        (When::Multiplied, places.score, multiplier),
+        (When::Timed, places.score, None),
     ] {
-        spawn_label(commands, shown, title, left, scale, z::HUD);
+        spawn_score(commands, when.on(on), places, area, badge);
     }
-    let below = Vec2::Y * NUMBER_BELOW * scale;
-    let size = NUMBER * scale;
-    // Larger digits need more room above their middle.
-    let below_score = below + Vec2::Y * 0.35 * (places.score_size - size);
-    commands.spawn((
-        shown,
-        ScoreText::new(places.score_size, score_width),
-        number("0", places.score_size, at(score + below_score, z::HUD)),
-    ));
-    commands.spawn((
-        leveled,
-        StatusLabel::new(Field::Level),
-        number("1", size, at(level + below, z::HUD)),
-    ));
-    commands.spawn((
-        timed,
-        StatusLabel::new(Field::Clock),
-        number("", size, at(level + below, z::HUD)),
-    ));
-
-    commands.spawn((
-        timed,
-        StatusLabel::new(Field::Bonus),
-        text("", 26.0 * scale, 0.02, FIERY),
-        Anchor::CENTER_RIGHT,
-        at(score + Vec2::X * score_width, z::HUD),
-    ));
-    commands.spawn((
-        When::Multiplied.on(on),
-        StatusLabel::new(Field::Multiplier),
-        text("", 30.0 * scale, 0.02, GOLDEN),
-        Anchor::CENTER_RIGHT,
-        at(level + Vec2::X * level_width, z::HUD),
-    ));
+    for when in [When::Multiplied, When::Timed] {
+        spawn_clock(commands, when.on(on), places);
+    }
 
     let rows = [
         ("HINT", "Ctrl", Action::Hint),
@@ -158,6 +126,75 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let mut line = places.buttons.area(0);
     line.min.y = line.max.y - 2.0 * LINE;
     commands.spawn((shown, HintCharge, filling(line, z::HUD + 0.5)));
+}
+
+/// The score, with the level or the multiplier in a lighter square at the end of its strip.
+fn spawn_score(
+    commands: &mut Commands,
+    shown: Shown,
+    places: &Places,
+    area: Rect,
+    badge: Option<(Field, Color)>,
+) {
+    let scale = places.scale;
+    let (left, mut width) = places.inside(area);
+    if let Some((field, color)) = badge {
+        let margin = BADGE_MARGIN * scale;
+        let side = area.height() - 2.0 * margin;
+        let middle = Vec2::new(area.max.x - margin - side / 2.0, area.center().y);
+        commands.spawn((
+            shown,
+            Sprite::from_color(BADGE, Vec2::splat(side)),
+            at(middle, z::HUD),
+        ));
+        commands.spawn((
+            shown,
+            StatusLabel::new(field),
+            text("", BADGE_NUMBER * scale, 0.02, color),
+            at(middle, z::HUD + 0.5),
+        ));
+        width -= side + margin;
+    }
+    let size = NUMBER * scale;
+    spawn_titled(
+        commands,
+        shown,
+        places,
+        area,
+        "SCORE",
+        ScoreText::new(size, width),
+    );
+    // Scores get too long to have anything beside them, so this is beside the title.
+    commands.spawn((
+        shown,
+        StatusLabel::new(Field::Bonus),
+        text("", 26.0 * scale, 0.02, FIERY),
+        Anchor::CENTER_RIGHT,
+        at(left + Vec2::X * width, z::HUD),
+    ));
+}
+
+fn spawn_clock(commands: &mut Commands, shown: Shown, places: &Places) {
+    let label = StatusLabel::new(Field::Clock);
+    spawn_titled(commands, shown, places, places.clock, "TIME", label);
+}
+
+/// A strip with a title and a number, which `label` keeps up to date.
+fn spawn_titled(
+    commands: &mut Commands,
+    shown: Shown,
+    places: &Places,
+    area: Rect,
+    title: &str,
+    label: impl Component,
+) {
+    let scale = places.scale;
+    let (left, _) = places.inside(area);
+    commands.spawn((shown, panel::strip(area)));
+    spawn_label(commands, shown, title, left, scale, z::HUD);
+    let below = Vec2::Y * NUMBER_BELOW * scale;
+    let place = at(left + below, z::HUD);
+    commands.spawn((shown, label, number("0", NUMBER * scale, place)));
 }
 
 fn show_hint_charge(game: Res<Game>, mut lines: Query<(&Filling, &mut Sprite), With<HintCharge>>) {
