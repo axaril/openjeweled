@@ -2,7 +2,10 @@
 
 use super::{
     NUMBER_BELOW, Places, When,
-    widgets::{ACCENT, ALERT, INK, LINE, number, set_text, spawn_heading, spawn_rows, text},
+    widgets::{
+        ACCENT, ALERT, INK, LINE, NUMBER, RULE, fitting_size, number, set_text, spawn_heading,
+        spawn_rows, text,
+    },
 };
 use crate::{
     Frame,
@@ -13,7 +16,7 @@ use crate::{
 use bevy::{prelude::*, sprite::Anchor};
 
 /// The clock changes colour for the last seconds.
-const HURRY: u32 = 10;
+pub const HURRY: u32 = 10;
 
 /// The room at the end of a heading for a bonus of five digits, and for a multiplier of two, before scaling.
 const BONUS_ROOM: f32 = 112.0;
@@ -27,10 +30,27 @@ struct HintCharge {
     on: Orientation,
 }
 
-#[derive(Component, Default)]
+/// The end of the line beside SCORE, which makes way for the bonus.
+#[derive(Component)]
+struct BonusRule;
+
+#[derive(Component)]
 pub struct ScoreText {
     /// Counts up to the score.
     shown: f32,
+    /// The size of the digits, which get smaller if they would be wider than `width`.
+    size: f32,
+    width: f32,
+}
+
+impl ScoreText {
+    pub fn new(size: f32, width: f32) -> Self {
+        Self {
+            shown: 0.0,
+            size,
+            width,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -78,7 +98,13 @@ impl Field {
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        (show_hint_charge, update_score, update_labels).in_set(Frame::Draw),
+        (
+            show_hint_charge,
+            update_score,
+            update_labels,
+            update_bonus_rule,
+        )
+            .in_set(Frame::Draw),
     );
 }
 
@@ -88,15 +114,14 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     let scale = places.scale;
     let (leveled, timed) = (When::Leveled.on(on), When::Timed.on(on));
     let (multiplied, unmultiplied) = (When::Multiplied.on(on), When::Unmultiplied.on(on));
-    // With a multiplier, scores and times get too long to have anything beside them. So the bonus and
-    // the multiplier are at the end of the headings, whose lines are shorter for it.
+    // Scores and times get too long to have anything beside them. So the bonus and the multiplier are
+    // at the end of the headings, whose lines are shorter for it.
     let (score_width, level_width) = (places.score_width, places.level_width);
     let short_score = score_width - BONUS_ROOM * scale;
     let short_time = level_width - MULTIPLIER_ROOM * scale;
     for (shown, title, left, width) in [
         (leveled, "SCORE", places.score, score_width),
-        (unmultiplied, "SCORE", places.score, score_width),
-        (multiplied, "SCORE", places.score, short_score),
+        (timed, "SCORE", places.score, short_score),
         (leveled, "LEVEL", places.level, level_width),
         (unmultiplied, "TIME", places.level, level_width),
         (multiplied, "TIME", places.level, short_time),
@@ -104,32 +129,43 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
         spawn_heading(commands, shown, title, left, width, scale, z::HUD);
     }
     let below = Vec2::Y * NUMBER_BELOW * scale;
+    let size = NUMBER * scale;
+    // Larger digits need more room above their middle.
+    let below_score = below + Vec2::Y * 0.35 * (places.score_size - size);
     commands.spawn((
         shown,
-        ScoreText::default(),
-        number("0", scale, at(places.score + below, z::HUD)),
+        ScoreText::new(places.score_size, score_width),
+        number(
+            "0",
+            places.score_size,
+            at(places.score + below_score, z::HUD),
+        ),
     ));
     commands.spawn((
         leveled,
         StatusLabel::new(Field::Level),
-        number("1", scale, at(places.level + below, z::HUD)),
+        number("1", size, at(places.level + below, z::HUD)),
     ));
     commands.spawn((
         timed,
         StatusLabel::new(Field::Clock),
-        number("", scale, at(places.level + below, z::HUD)),
+        number("", size, at(places.level + below, z::HUD)),
     ));
 
-    let score_end = places.score + Vec2::X * score_width;
-    for (shown, place) in [(unmultiplied, score_end + below), (multiplied, score_end)] {
-        commands.spawn((
-            shown,
-            StatusLabel::new(Field::Bonus),
-            text("", 26.0 * scale, 0.02, FIERY),
-            Anchor::CENTER_RIGHT,
-            at(place, z::HUD),
-        ));
-    }
+    commands.spawn((
+        timed,
+        StatusLabel::new(Field::Bonus),
+        text("", 26.0 * scale, 0.02, FIERY),
+        Anchor::CENTER_RIGHT,
+        at(places.score + Vec2::X * score_width, z::HUD),
+    ));
+    commands.spawn((
+        timed,
+        BonusRule,
+        Sprite::from_color(RULE, Vec2::new(BONUS_ROOM * scale, LINE)),
+        Anchor::CENTER_RIGHT,
+        at(places.score + Vec2::X * score_width, z::HUD),
+    ));
 
     commands.spawn((
         multiplied,
@@ -163,6 +199,16 @@ pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
     ));
 }
 
+fn update_bonus_rule(game: Res<Game>, mut rules: Query<&mut Sprite, With<BonusRule>>) {
+    let has_bonus = game.visible_sim().speed_bonus() > 0;
+    let color = if has_bonus { Color::NONE } else { RULE };
+    for mut sprite in &mut rules {
+        if sprite.color != color {
+            sprite.color = color;
+        }
+    }
+}
+
 fn show_hint_charge(
     game: Res<Game>,
     orientation: Res<Orientation>,
@@ -181,10 +227,10 @@ fn show_hint_charge(
 fn update_score(
     game: Res<Game>,
     time: Res<Time>,
-    mut scores: Query<(&mut Text2d, &mut ScoreText)>,
+    mut scores: Query<(&mut Text2d, &mut TextFont, &mut ScoreText)>,
 ) {
     let target = game.score() as f32;
-    for (mut text, mut score) in &mut scores {
+    for (mut text, mut font, mut score) in &mut scores {
         if score.shown == target {
             continue;
         }
@@ -195,7 +241,12 @@ fn update_score(
         } else {
             score.shown + step.max(0.5)
         };
-        set_text(&mut text, with_commas(score.shown as u32));
+        let content = with_commas(score.shown as u32);
+        let size = FontSize::Px(fitting_size(content.len(), score.size, score.width));
+        if font.font_size != size {
+            font.font_size = size;
+        }
+        set_text(&mut text, content);
     }
 }
 

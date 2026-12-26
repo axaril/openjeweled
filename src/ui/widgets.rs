@@ -22,7 +22,7 @@ const INVERSE: Color = Color::BLACK;
 /// Less important text.
 pub const MUTED: Color = Color::srgb(0.659, 0.635, 0.620);
 /// The lines between rows.
-const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
+pub const RULE: Color = Color::srgba(0.906, 0.898, 0.894, 0.18);
 pub const ACCENT: Color = Color::srgb(0.0, 0.66, 0.71);
 /// For what is urgent.
 pub const ALERT: Color = Color::srgb(1.0, 0.42, 0.32);
@@ -30,6 +30,12 @@ pub const ALERT: Color = Color::srgb(1.0, 0.42, 0.32);
 pub const LINE: f32 = 2.0;
 /// How far the light of an inverted row sticks out on both sides of its text.
 const BLEED: f32 = 14.0;
+
+/// The size of a large number, before scaling.
+pub const NUMBER: f32 = 60.0;
+const NUMBER_SPACING: f32 = 0.02;
+/// The width of a letter of the built-in font, relative to its size.
+const LETTER: f32 = 0.6;
 
 /// An area around its place that can be clicked.
 #[derive(Component)]
@@ -96,12 +102,17 @@ pub fn text(content: &str, size: f32, spacing: f32, color: Color) -> impl Bundle
 }
 
 /// A large number, whose left end is at `place`.
-pub fn number(content: &str, scale: f32, place: Transform) -> impl Bundle {
+pub fn number(content: &str, size: f32, place: Transform) -> impl Bundle {
     (
-        text(content, 60.0 * scale, 0.02, INK),
+        text(content, size, NUMBER_SPACING, INK),
         Anchor::CENTER_LEFT,
         place,
     )
+}
+
+/// The size of a number of so many characters: `size`, or less if it would be wider than `width`.
+pub fn fitting_size(characters: usize, size: f32, width: f32) -> f32 {
+    size.min(width / (characters as f32 * (LETTER + NUMBER_SPACING)))
 }
 
 /// Avoids laying out text that has not changed.
@@ -133,8 +144,6 @@ pub fn spawn_heading(
     let square = 11.0 * scale;
     let size = 20.0 * scale;
     const SPACING: f32 = 0.2;
-    /// The width of a letter of the built-in font, relative to its size.
-    const LETTER: f32 = 0.6;
     commands.spawn((
         shown,
         Sprite::from_color(MUTED, Vec2::splat(square)),

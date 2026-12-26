@@ -1,6 +1,6 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
-use super::{MENU, RESULT};
+use super::{MENU, RESULT, widgets::NUMBER};
 use crate::window::layout::{
     BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
@@ -56,6 +56,8 @@ pub struct Places {
     pub(super) controls: Rect,
     pub(super) score: Vec2,
     pub(super) score_width: f32,
+    /// The size of its digits, as long as they fit.
+    pub(super) score_size: f32,
     /// The level, or the clock if there is a time limit.
     pub(super) level: Vec2,
     pub(super) level_width: f32,
@@ -88,15 +90,16 @@ impl Places {
             scale: 1.0,
             status: Rect {
                 min: Vec2::new(RIGHT - SIDEBAR, BOARD.y),
-                max: Vec2::new(RIGHT, 404.0),
+                max: Vec2::new(RIGHT, 384.0),
             },
             controls: Rect {
                 min: Vec2::new(RIGHT - SIDEBAR, BUTTONS - 42.0),
                 max: Vec2::new(RIGHT, BOARD.y + BOARD_SIZE),
             },
-            score: Vec2::new(LEFT, 122.0),
+            score: Vec2::new(LEFT, 104.0),
             score_width: WIDTH,
-            level: Vec2::new(LEFT, 272.0),
+            score_size: 80.0,
+            level: Vec2::new(LEFT, 260.0),
             level_width: WIDTH,
             buttons: Grid {
                 first: Vec2::new(MIDDLE, 920.0),
@@ -104,7 +107,7 @@ impl Places {
                 per_column: 2,
                 scale: 1.0,
             },
-            replay: Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1118.0),
+            replay: Vec2::new(BOARD.x + BOARD_SIZE / 2.0, 1134.0),
             middle: VIEW_CENTER,
             debug: Grid {
                 first: Vec2::new(MIDDLE, 820.0),
@@ -139,6 +142,7 @@ impl Places {
             },
             score: Vec2::new(LEFT, TOP + 62.0),
             score_width: SCORE,
+            score_size: NUMBER * SCALE,
             level: Vec2::new(LEFT + SCORE + GAP, TOP + 62.0),
             level_width: LEVEL,
             buttons: Grid {

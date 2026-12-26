@@ -86,6 +86,17 @@ impl Sim {
         matches!(&self.rules, Rules::Classic(classic) if classic.is_done())
     }
 
+    /// How much of the progress for this level is made, from 0 to 1. Only classic has levels.
+    pub fn level_progress(&self) -> Option<f32> {
+        match &self.rules {
+            Rules::Classic(classic) => {
+                let needed = progress_needed(classic.level);
+                Some((classic.progress as f32 / needed as f32).min(1.0))
+            }
+            Rules::Timed { .. } => None,
+        }
+    }
+
     /// Whether the level is over, and has been shown for long enough.
     pub fn is_level_over(&self) -> bool {
         matches!(&self.rules, Rules::Classic(classic) if classic.done == LEVEL_OUTRO)

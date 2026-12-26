@@ -10,9 +10,9 @@ use crate::sim::{Pos, SIZE};
 use bevy::{camera::ScalingMode, prelude::*};
 
 pub const DESIGN: Vec2 = Vec2::new(1920.0, 1080.0);
-/// The area that is always visible in landscape. Taller than the design space, for a margin and
-/// the replay button.
-const VIEW: Vec2 = Vec2::new(1920.0, 1200.0);
+/// The area that is always visible in landscape. Taller than the design space, for a margin,
+/// the bars along the board and the replay button.
+const VIEW: Vec2 = Vec2::new(1920.0, 1224.0);
 /// Middle of that, level with the middle of the board.
 pub const VIEW_CENTER: Vec2 = Vec2::new(960.0, 558.0);
 pub const CELL: f32 = 128.0;

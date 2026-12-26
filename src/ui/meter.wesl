@@ -1,5 +1,5 @@
-// The ignition meter: a bar of cut amber that grows in a dark setting. When it ignites, for blazing speed,
-// it burns with the fire of a flame gem.
+// A bar that grows in a dark setting. The ignition meter is of cut amber: when it ignites, for blazing
+// speed, it burns with the fire of a flame gem. The progress is plain teal, and turns red.
 //
 // Space: 1 unit is half a cell, as for the gems, with y up, from the middle of the bar.
 
@@ -17,6 +17,9 @@ const RIM: vec3<f32> = vec3<f32>(0.45, 0.40, 0.38);
 const DARK: vec3<f32> = vec3<f32>(0.66, 0.17, 0.0);
 const AMBER: vec3<f32> = vec3<f32>(1.0, 0.48, 0.04);
 const LIGHT: vec3<f32> = vec3<f32>(1.0, 0.86, 0.42);
+/// The progress, and what it turns to.
+const TEAL: vec3<f32> = vec3<f32>(0.0, 0.66, 0.71);
+const RED: vec3<f32> = vec3<f32>(1.0, 0.42, 0.32);
 
 /// Of the setting, and the room between it and the amber.
 const BORDER: f32 = 0.025;
@@ -50,7 +53,10 @@ struct Look {
     level: f32,
     /// How much it burns, from 0 to 1.
     heat: f32,
-    padding: vec2<f32>,
+    /// 1 if it is plain teal, 0 if it is of cut amber.
+    teal: f32,
+    /// How far the teal has turned red, from 0 to 1.
+    red: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -96,7 +102,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let half = look.half_size / UNIT;
 
     let setting = from_bar(p, half).z;
-    // The amber fills the setting from the left.
+    // The filling grows in the setting from the left.
     let room = half - BORDER - GAP;
     let grown = vec2<f32>(room.x * look.level, room.y);
     let middle = grown.x - room.x;
@@ -115,7 +121,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if covered > 0.0 {
         // While it burns, the end that moves is the hottest.
         let end = look.heat * smoothstep(0.7, 0.0, middle + grown.x - p.x);
-        color = over(color, mix(amber(p, room.y, pixel), LIGHT, 0.4 * end), covered);
+        var filling = mix(TEAL, RED, look.red);
+        if look.teal == 0.0 {
+            filling = mix(amber(p, room.y, pixel), LIGHT, 0.4 * end);
+        }
+        color = over(color, filling, covered);
     }
 
     let burning = smoothstep(0.0, 0.4, look.heat) * there;

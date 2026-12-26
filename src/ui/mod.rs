@@ -28,7 +28,7 @@ use bevy::prelude::*;
 use dialog::Dialogs;
 use places::Dialog;
 use status::{ScoreText, spawn_status};
-use widgets::{INK, Ink, LINE, MUTED, button, number, spawn_heading, spawn_rows, text};
+use widgets::{INK, Ink, LINE, MUTED, NUMBER, button, number, spawn_heading, spawn_rows, text};
 
 /// How far a number is below its heading, before scaling.
 const NUMBER_BELOW: f32 = 58.0;
@@ -187,12 +187,13 @@ fn spawn_result(commands: &mut Commands, on: Orientation, places: &Places) {
     let z = z::DIALOG + 2.0;
     let dialog = places.result();
     spawn_dialog(commands, shown, "FINAL SCORE", &RESULT, &dialog, z);
+    let size = NUMBER * places.scale;
     commands.spawn((
         shown,
-        ScoreText::default(),
+        ScoreText::new(size, dialog.buttons.size.x),
         number(
             "0",
-            places.scale,
+            size,
             at(dialog.heading + Vec2::Y * NUMBER_BELOW * places.scale, z),
         ),
     ));

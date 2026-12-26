@@ -203,6 +203,11 @@ impl Game {
         self.session.sim().level()
     }
 
+    /// From 0 to 1, if there are levels.
+    pub fn level_progress(&self) -> Option<f32> {
+        self.session.sim().level_progress()
+    }
+
     /// Whether the picture should change to the next level now. Not while a replay or a dialog is up.
     fn awaits_next_level(&self) -> bool {
         self.is_playing() && self.session.sim().is_level_over()
@@ -223,6 +228,12 @@ impl Game {
     pub fn seconds_left(&self) -> Option<u32> {
         let ticks = self.session.sim().time_left()?;
         Some(ticks.div_ceil(TICK_HZ as u32))
+    }
+
+    /// How much is left of the last minute, from 0 to 1, if there is a time limit. 1 before that.
+    pub fn last_minute(&self) -> Option<f32> {
+        let ticks = self.session.sim().time_left()?;
+        Some((ticks as f32 / (60.0 * TICK_HZ as f32)).min(1.0))
     }
 
     /// Whether the player can do anything on the board. Not while a lightning gem or a hypercube goes off.
