@@ -182,12 +182,17 @@ fn the_title_and_each_game_get_their_own_stream() {
     app.init_resource::<Assets<Music>>()
         .init_resource::<Muted>()
         .init_resource::<Transition>()
+        .init_resource::<Intro>()
         .add_message::<Perform>()
         .insert_resource(Game::at_title(1))
         .add_systems(Update, play);
     let mut streams = app
         .world_mut()
         .query_filtered::<Entity, With<AudioPlayer<Music>>>();
+    app.update();
+    // Nothing plays during the opening.
+    assert_eq!(streams.iter(app.world()).count(), 0);
+    app.insert_resource(Intro::over());
     app.update();
     let title = streams.single(app.world()).unwrap();
     app.update();

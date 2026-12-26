@@ -13,6 +13,7 @@ use crate::{
     Frame,
     game::{Action, Game, Perform, Transition},
     sim::{Sim, seconds},
+    ui::Intro,
 };
 use bevy::{
     audio::{AddAudioSource, ChannelCount, Decodable, SampleRate, Source, Volume},
@@ -77,6 +78,7 @@ fn clock(sim: &Sim) -> Option<u32> {
 fn play(
     mut commands: Commands,
     game: Res<Game>,
+    intro: Res<Intro>,
     transition: Res<Transition>,
     muted: Res<Muted>,
     mut performed: MessageReader<Perform>,
@@ -92,7 +94,8 @@ fn play(
     let restart = performed.read().any(|p| p.0 == Action::NewGame);
     let menu = game.is_at_title();
     let clock = if menu {
-        Some(UNTIMED)
+        // The opening has its own sounds. The theme waits until it ends or is skipped.
+        intro.is_over().then_some(UNTIMED)
     } else if restart {
         None
     } else {

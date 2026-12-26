@@ -50,7 +50,7 @@ For a missing cue, check the event mapping, the `LOUDNESS` table and the recipe.
 
 The [music player](../src/sound/music/mod.rs) streams the [main menu](../src/sound/music/menu.rs), [Classic](../src/sound/music/classic.rs) and [Speed](../src/sound/music/speed.rs) arrangements through one stereo source. The scores are Rust data, and the [instruments](../src/sound/music/instruments.rs) use synthesized waveforms and percussion. The original tracker file is only a reference for the arrangements.
 
-The menu theme starts on the title screen, fades as the screen closes and starts from the beginning on return. The in-game pause menu suspends the current game music.
+The menu theme starts on the title screen once the opening ends or is skipped, fades as the screen closes and starts from the beginning on return. The in-game pause menu suspends the current game music.
 
 Classic starts as the board appears. Its opening lasts about 26 seconds. The complete first pass lasts 9 minutes 36 seconds, moving through 112, 104 and 122 BPM before returning to 112. Level changes keep the current musical position. Starting a new game restarts the intro. Blitz and Alchemy Blitz both start Speed at GO.
 
