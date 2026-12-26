@@ -32,6 +32,8 @@ const BLAZE_FADE: f32 = 0.4;
 
 /// How many match sounds there are. Each is higher than the one before.
 const MATCHES: u32 = 6;
+/// The same for when the multiplier goes up.
+const MULTIPLIERS: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Sound {
@@ -67,8 +69,9 @@ enum Sound {
     Blaze,
     /// Tiles turn in alchemy blitz: to lead, or some of them to gold.
     Flip(bool),
-    /// The whole board is gold.
-    Gild,
+    /// The whole board is gold and the multiplier goes up, by how often it did before. Each is higher and
+    /// quicker than the last.
+    MultiplierUp(u32),
     /// The way from one scene to another.
     Warp,
     /// The opening of the main menu, from when the gems gather.
@@ -76,7 +79,7 @@ enum Sound {
 }
 
 /// Each sound and how loud it is at its loudest.
-const LOUDNESS: [(Sound, f32); 44] = [
+const LOUDNESS: [(Sound, f32); 47] = [
     (Sound::Select, 0.032),
     (Sound::Swap, 0.036),
     (Sound::Reject, 0.067),
@@ -118,7 +121,11 @@ const LOUDNESS: [(Sound, f32); 44] = [
     (Sound::Blaze, 0.06),
     (Sound::Flip(false), 0.045),
     (Sound::Flip(true), 0.055),
-    (Sound::Gild, 0.16),
+    // Much of the first is a rumble, so it has to be louder for the rest to be heard as well.
+    (Sound::MultiplierUp(0), 0.22),
+    (Sound::MultiplierUp(1), 0.16),
+    (Sound::MultiplierUp(2), 0.16),
+    (Sound::MultiplierUp(3), 0.16),
     (Sound::Warp, 0.1),
     (Sound::Opening, 0.12),
 ];
@@ -384,7 +391,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),
-            Event::BoardGilded { .. } => sounds.push(Sound::Gild),
+            Event::BoardGilded { multiplier, .. } => sounds.push(multiplier_sound(*multiplier)),
             Event::LevelDone | Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }
@@ -403,6 +410,11 @@ fn match_sound(depth: u32) -> Sound {
 /// Higher and quicker for each match in a streak, as long as the bonus grows.
 fn speed_sound(streak: u32) -> Sound {
     Sound::Speed(streak.clamp(1, TOP_STREAK) - 1)
+}
+
+/// Higher and quicker each time the multiplier goes up, up to the last. The first makes it two.
+fn multiplier_sound(multiplier: u32) -> Sound {
+    Sound::MultiplierUp(multiplier.clamp(2, MULTIPLIERS + 1) - 2)
 }
 
 /// Whether to vary the pitch. Not for anything with a tune.
@@ -490,6 +502,14 @@ mod tests {
         assert!(sounds.windows(2).all(|pair| pair[0] != pair[1]));
         assert!(sounds.into_iter().all(is_made));
         assert_eq!(speed_sound(100), speed_sound(TOP_STREAK));
+    }
+
+    #[test]
+    fn multipliers_climb_and_then_stay() {
+        let sounds: Vec<Sound> = (2..2 + MULTIPLIERS).map(multiplier_sound).collect();
+        assert!(sounds.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(sounds.into_iter().all(is_made));
+        assert_eq!(multiplier_sound(100), multiplier_sound(MULTIPLIERS + 1));
     }
 
     /// A step where the loop starts over would click.

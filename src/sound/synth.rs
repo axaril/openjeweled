@@ -285,6 +285,30 @@ impl Track {
         });
     }
 
+    /// Play everything so far as a tape that starts `faster` times as fast and speeds up by so many octaves
+    /// a second. That makes it higher and shorter at once.
+    pub fn bend(&mut self, faster: f32, octaves: f32) {
+        let rise = f64::from(octaves) * std::f64::consts::LN_2;
+        let faster = f64::from(faster);
+        let tape = std::mem::take(&mut self.samples);
+        let at = |i: usize| tape.get(i).copied().unwrap_or(0.0);
+        self.samples = (0..)
+            .map(|i| {
+                let time = f64::from(i) / f64::from(RATE);
+                (time * rise).exp_m1() / rise * faster * f64::from(RATE)
+            })
+            .take_while(|place| *place < tape.len() as f64)
+            .map(|place| {
+                let i = place as usize;
+                let x = place.fract() as f32;
+                // A curve through the four samples around it, as straight lines would dull it.
+                let (a, b, c, d) = (at(i.saturating_sub(1)), at(i), at(i + 1), at(i + 2));
+                let bow = 2.0 * a - 5.0 * b + 4.0 * c - d + (3.0 * (b - c) + d - a) * x;
+                b + 0.5 * x * (c - a + x * bow)
+            })
+            .collect();
+    }
+
     /// Let some of another sound be heard in this one, as each side of a stereo sound is in the other.
     pub fn bleed(&mut self, other: &Track, gain: f32) {
         for (sample, other) in self.samples.iter_mut().zip(&other.samples) {

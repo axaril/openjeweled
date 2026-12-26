@@ -35,7 +35,7 @@ pub fn channels(sound: Sound, loudness: f32) -> Vec<Vec<f32>> {
         Sound::Ignite => return ignite(loudness),
         Sound::Blaze => return blaze(loudness),
         Sound::Flip(is_gold) => return flip(is_gold, loudness),
-        Sound::Gild => return gild(loudness),
+        Sound::MultiplierUp(step) => return multiplier_up(step, loudness),
         Sound::Warp => return warp(loudness),
         Sound::Opening => return opening(loudness),
         Sound::Land => return vec![land(loudness)],
@@ -462,21 +462,31 @@ fn flip(is_gold: bool, loudness: f32) -> Vec<Vec<f32>> {
     play_parts(&[jingle], loudness)
 }
 
-/// The whole board is gold: a gong, a run of bells that climbs as the light spreads, and voices.
-fn gild(loudness: f32) -> Vec<Vec<f32>> {
-    wide(0.3, |t| {
-        t.rush(0.0, 0.7, (900.0, 6500.0), 1.0, 0.35, swell);
-        t.rush(0.5, 1.2, (7000.0, 3000.0), 0.8, 0.2, fall);
+/// The multiplier goes up: a chord that winds up as it echoes. It is the same each time, but two semitones higher
+/// and one quicker for each step.
+fn multiplier_up(step: u32, loudness: f32) -> Vec<Vec<f32>> {
+    /// How fast the pitch rises in the first, in octaves a second.
+    const RISE: f32 = 1.39;
+    /// How much louder the rumble is in the first, in decibels.
+    const DEEPER: f32 = 8.5;
+    let quicker = 2.0_f32.powf(step as f32 / 12.0);
+    let higher = quicker * quicker;
+    let chord = Part {
+        // The bend makes it quicker by as much as it makes it higher, which is too much.
+        quicker: quicker / higher,
+        ..Part::plain(&scores::MULTIPLIER_UP)
+    };
+    wide(0.0, |t| {
+        chord.add_noise(t);
+        if step == 0 {
+            let (pitch, sharpness, levels) = chord.score.bands[0];
+            let levels: Vec<f32> = levels.iter().map(|level| level + DEEPER).collect();
+            hiss(t, chord.score.times, [(pitch, sharpness, &levels[..])]);
+        }
     })
     .map(|mut t| {
-        t.glide(0.0, 0.8, (98.0, 73.4), 0.8, fall);
-        t.ring(0.0, note(0), 0.45, 0.5);
-        for i in 0..12 {
-            t.ring(0.08 * i as f32, note(8 + i), 0.3, 0.22);
-        }
-        for step in [0, 2, 3, 5] {
-            t.choir(0.5, note(5 + step), 1.4, 0.4, AH);
-        }
+        chord.add_tones(&mut t);
+        t.bend(higher, RISE * quicker);
         t.finish(loudness)
     })
     .into()
