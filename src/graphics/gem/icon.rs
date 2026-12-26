@@ -13,7 +13,7 @@ use bevy::{
 use std::{fs, io::Cursor};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const BLUE: usize = 6;
+const BLUE: usize = 4;
 /// Must match the constant in `gem.wesl`.
 const SOFTNESS: f32 = 0.03;
 /// As in `BACKING` in `mesh.rs`.

@@ -45,7 +45,8 @@ use specials::explosions::Storm;
 
 /// Rows and columns of the board.
 pub const SIZE: usize = 8;
-/// How many colours of gem there are. A colour is an index below this.
+/// How many colours of gem there are. A colour is an index below this: red, orange,
+/// yellow, green, blue, violet, white. Saved games hold these numbers.
 pub const COLORS: usize = 7;
 /// Stands in for a colour where a hypercube destroys them all, and as that of its own pieces.
 pub const EVERY_COLOR: usize = COLORS;

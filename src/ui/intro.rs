@@ -121,7 +121,7 @@ impl Intro {
     }
 
     /// Where a gem is, compared with the middle of its row, and how large. `home` is where it belongs.
-    fn gem(&self, color: usize, home: Vec2) -> (Vec2, f32) {
+    fn gem(&self, index: usize, home: Vec2) -> (Vec2, f32) {
         if self.age.is_none() {
             return (home, 1.0);
         }
@@ -133,7 +133,7 @@ impl Intro {
         // Circles for a while, then falls into the middle.
         let near = START + (CIRCLE - START) * ease_out((x / 0.75).min(1.0));
         let fallen = ((x - 0.68) / 0.32).max(0.0).powi(3);
-        let angle = color as f32 / COLORS as f32 * TAU + ROUNDS * TAU * x.powf(1.4);
+        let angle = index as f32 / COLORS as f32 * TAU + ROUNDS * TAU * x.powf(1.4);
         let size = (0.3 + 1.4 * x).min(1.0) * (1.0 - 0.65 * fallen);
         (Vec2::from_angle(angle) * near * (1.0 - fallen), size)
     }
@@ -151,11 +151,11 @@ fn overshoot(x: f32) -> f32 {
     1.0 + (MORE + 1.0) * left.powi(3) + MORE * left.powi(2)
 }
 
-/// A gem of the main menu. The numbers are its colour, the middle of its row, and where it belongs
-/// from there, in design space.
+/// A gem of the main menu. The numbers are its place in the row, counted from the left, the middle
+/// of the row, and where it belongs from there, in design space.
 #[derive(Component)]
 pub(super) struct Flying {
-    pub color: usize,
+    pub index: usize,
     pub middle: Vec2,
     pub home: Vec2,
 }
@@ -325,7 +325,7 @@ fn arrange(
     visibility.set_if_neq(visible_if(darkness > 0.0));
 
     for (gem, mut transform) in &mut gems {
-        let (from_middle, size) = intro.gem(gem.color, gem.home);
+        let (from_middle, size) = intro.gem(gem.index, gem.home);
         let place = at(gem.middle + from_middle, transform.translation.z);
         let size = size * CELL / 2.0;
         *transform = place.with_scale(Vec3::new(size, size, 1.0));

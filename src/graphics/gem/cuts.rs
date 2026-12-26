@@ -6,18 +6,18 @@ use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// The smallest turn after which each cut looks the same again.
-pub const NEUTRAL_TURNS: [f32; COLORS] = [PI, PI, TAU / 6.0, PI, PI, PI, TAU / 8.0];
+pub const NEUTRAL_TURNS: [f32; COLORS] = [PI, PI, PI, TAU / 6.0, TAU / 8.0, PI, PI];
 
 /// The cut of each colour. Index with [`crate::sim::Gem::color`].
 pub fn solids() -> [Vec<Facet>; COLORS] {
     [
         emerald_cut(),
-        football(),
-        barrel(),
-        cushion(),
-        triangle(),
         icosahedron(),
+        cushion(),
+        barrel(),
         brilliant_cut(),
+        triangle(),
+        football(),
     ]
 }
 

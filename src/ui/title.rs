@@ -93,17 +93,17 @@ fn setup(
             text("OPENJEWELED", NAME, 0.12, INK),
             at(places.middle - Vec2::Y * NAME_ABOVE, z::HUD),
         ));
-        for (color, (mesh, material)) in looks.iter().enumerate() {
-            let from_middle = color as f32 - (COLORS - 1) as f32 / 2.0;
+        for (index, (mesh, material)) in looks.iter().enumerate() {
+            let from_middle = index as f32 - (COLORS - 1) as f32 / 2.0;
             let middle = places.title_gems();
             let home = Vec2::X * from_middle * SPACING;
-            let depth = z::GEMS + GEM_DEPTH * color as f32;
-            let angle = color as f32 / COLORS as f32 * TAU;
+            let depth = z::GEMS + GEM_DEPTH * index as f32;
+            let angle = index as f32 / COLORS as f32 * TAU;
             commands.spawn((
                 shown,
                 Ornament(angle),
                 Flying {
-                    color,
+                    index,
                     middle,
                     home,
                 },
