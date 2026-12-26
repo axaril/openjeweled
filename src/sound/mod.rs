@@ -156,7 +156,12 @@ impl Seen {
             next_move: game.visible_sim().next_move_id(),
             selected: game.selected,
             hint: game.hint.is_some(),
-            level: game.level(),
+            // The title's placeholder board must not count as level one when loading a save.
+            level: if game.is_at_title() {
+                None
+            } else {
+                game.level()
+            },
             seconds_left: game.seconds_left(),
         }
     }
@@ -374,9 +379,8 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::SwapRejected => sounds.push(Sound::Reject),
             Event::Praised { tier, .. } => sounds.push(Sound::Praise(*tier)),
             Event::Shuffled | Event::NoMoves => sounds.push(Sound::Shuffle),
-            Event::Started => sounds.push(Sound::LevelUp),
-            // The score has its own ending on the next musical beat.
-            Event::TimeUp => {}
+            // The music marks GO and time up in both timed modes.
+            Event::Started | Event::TimeUp => {}
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),
@@ -501,6 +505,27 @@ mod tests {
     #[test]
     fn every_compliment_has_a_choir() {
         assert!((0..COMPLIMENT_TIERS).map(Sound::Praise).all(is_made));
+    }
+
+    #[test]
+    fn timed_games_do_not_play_the_level_up_sound_at_go() {
+        assert!(!event_sounds([Event::Started].iter()).contains(&Sound::LevelUp));
+    }
+
+    #[test]
+    fn loading_classic_does_not_sound_like_a_level_up() {
+        let title = Seen::new(&Game::at_title(1));
+        let loaded = Seen {
+            level: Some(4),
+            ..title
+        };
+        assert!(changes(title, loaded).is_empty());
+
+        let next = Seen {
+            level: Some(5),
+            ..loaded
+        };
+        assert_eq!(changes(loaded, next), [Sound::LevelUp]);
     }
 
     #[test]
