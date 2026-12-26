@@ -6,6 +6,8 @@ use crate::sim::{Event, Sim, TICK_HZ};
 
 /// How long a game of blitz lasts, in ticks.
 pub const BLITZ_TIME: u32 = 60 * TICK_HZ as u32;
+/// How long the board is at rest after the opening drop before the game starts, in ticks.
+pub(in crate::sim) const GO_AFTER: u32 = (0.5 * TICK_HZ) as u32;
 /// How long after the time is up the final hurrah begins, in ticks. Later if the board is not at rest.
 const HURRAH_AFTER: u32 = (1.25 * TICK_HZ) as u32;
 /// How long the board is shown at rest before the game is over, in ticks.
@@ -14,8 +16,10 @@ const OUTRO: u32 = (1.5 * TICK_HZ) as u32;
 /// What a game against the clock keeps track of besides the board.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::sim) struct Blitz {
-    /// The clock waits for the opening drop, or for the first move if that is sooner.
+    /// Until then the clock stands still, and no moves can be made.
     has_started: bool,
+    /// Ticks until the start, once the opening drop has come to rest.
+    until_go: u32,
     left: u32,
     /// Ticks until the final hurrah may begin, once the time is up.
     until_hurrah: u32,
@@ -29,11 +33,16 @@ impl Blitz {
     pub(in crate::sim) fn new(time: u32) -> Self {
         Self {
             has_started: false,
+            until_go: GO_AFTER,
             left: time,
             until_hurrah: HURRAH_AFTER,
             rested: 0,
             speed: Speed::default(),
         }
+    }
+
+    pub(in crate::sim) fn has_started(&self) -> bool {
+        self.has_started
     }
 
     pub(in crate::sim) fn time_left(&self) -> u32 {
@@ -47,6 +56,12 @@ impl Blitz {
     /// Whether the time is up. Blazing speed that is left at 0 is played out first.
     pub(in crate::sim) fn is_time_up(&self) -> bool {
         self.left == 0 && !self.speed.is_blazing()
+    }
+
+    /// Start on the next tick, if the board is at rest.
+    #[cfg(test)]
+    pub(in crate::sim) fn skip_wait(&mut self) {
+        self.until_go = 0;
     }
 
     #[cfg(test)]
@@ -65,7 +80,15 @@ impl Sim {
     /// `blitz` is put back in `self.rules` afterwards, so change that and not the original.
     pub(in crate::sim) fn step_blitz(&mut self, blitz: &mut Blitz, events: &mut Vec<Event>) {
         if !blitz.has_started {
-            blitz.has_started = self.next_move > 0 || self.is_settled();
+            if !self.is_settled() {
+                return;
+            }
+            if blitz.until_go > 0 {
+                blitz.until_go -= 1;
+            } else {
+                blitz.has_started = true;
+                events.push(Event::Started);
+            }
         } else if !blitz.is_time_up() {
             // Time and blazing speed stand still during matches, so that nothing is lost by watching.
             // But blazing speed is all explosions, so then the time runs on.

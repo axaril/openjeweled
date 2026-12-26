@@ -27,6 +27,13 @@ fn board(rows: [&str; SIZE]) -> Sim {
     sim
 }
 
+/// Make it a game against the clock that has just started. The board must be at rest.
+fn start(sim: &mut Sim, variant: Variant) {
+    sim.rules = variant::Rules::new(variant);
+    sim.rules.blitz_mut().unwrap().skip_wait();
+    assert_eq!(sim.step(), [Event::Started]);
+}
+
 /// No matches; swapping (7,2) with (6,2) makes 0 0 0 along the bottom.
 const PLAIN: [&str; SIZE] = [
     "12345612", "34561234", "56123456", "12345612", "34561234", "56123456", "12045612", "00561234",
@@ -1211,11 +1218,23 @@ fn play_blitz(sim: &mut Sim) -> Vec<Event> {
 #[test]
 fn blitz_lasts_a_minute_once_the_gems_have_dropped() {
     let mut sim = Sim::new(3, Variant::Blitz);
-    while !sim.is_settled() {
+    let mut settled = None;
+    let start = loop {
         assert_eq!(sim.time_left(), Some(blitz::BLITZ_TIME));
-        sim.step();
-    }
-    let start = sim.tick;
+        // Not even with gems that have landed already.
+        assert!(sim.is_starting() && !sim.accepts_moves());
+        assert!(sim.available_moves().is_empty());
+        assert!(!sim.swap(swap((7, 0), (7, 1))));
+        let has_started = sim.step().contains(&Event::Started);
+        if settled.is_none() && sim.is_settled() {
+            settled = Some(sim.tick);
+        }
+        if has_started {
+            break sim.tick;
+        }
+    };
+    assert_eq!(start - settled.unwrap(), u64::from(blitz::GO_AFTER));
+    assert!(!sim.is_starting() && sim.accepts_moves());
     while !sim.step().contains(&Event::TimeUp) {}
     assert_eq!(sim.tick - start, 60 * 120);
     assert!(!sim.accepts_moves() && sim.available_moves().is_empty());
@@ -1264,6 +1283,9 @@ fn classic_is_over_when_there_is_no_move_left() {
         for variant in [Variant::Classic, Variant::Blitz, Variant::Alchemy] {
             let mut sim = Sim::new(seed, variant);
             settle(&mut sim);
+            while !sim.accepts_moves() {
+                sim.step();
+            }
             assert!(
                 sim.prepare(Setup::Special(SpecialKind::Hypercube))
                     .is_some()
@@ -1353,7 +1375,7 @@ fn blazing_speed_quickens_swaps_and_has_them_explode() {
     // How long the swap takes, and what the first match brings with it.
     let play = |is_ablaze: bool| {
         let mut sim = board(PLAIN);
-        sim.rules = variant::Rules::new(Variant::Blitz);
+        start(&mut sim, Variant::Blitz);
         if is_ablaze {
             sim.set_ablaze();
         }
@@ -1411,9 +1433,7 @@ fn classic_has_no_speed_bonus() {
 /// A game of blitz with this board, during blazing speed or not.
 fn blitz_board(is_ablaze: bool) -> Sim {
     let mut sim = board(PLAIN);
-    sim.rules = variant::Rules::new(Variant::Blitz);
-    // The first tick only starts the clock.
-    sim.step();
+    start(&mut sim, Variant::Blitz);
     if is_ablaze {
         sim.set_ablaze();
     }
@@ -1635,8 +1655,7 @@ fn a_swap_that_makes_two_matches_charges_the_meter_twice() {
     double[6] = "55045612";
     let [once, twice] = [PLAIN, double].map(|rows| {
         let mut sim = board(rows);
-        sim.rules = variant::Rules::new(Variant::Blitz);
-        sim.step();
+        start(&mut sim, Variant::Blitz);
         sim.unlock_meter();
         assert!(sim.swap(swap((7, 2), (6, 2))));
         loop {
@@ -1712,8 +1731,7 @@ fn moves_keep_a_tally_of_what_they_do() {
 /// A game of alchemy blitz with this board, whose clock has started.
 fn alchemy_board() -> Sim {
     let mut sim = board(PLAIN);
-    sim.rules = variant::Rules::new(Variant::Alchemy);
-    sim.step();
+    start(&mut sim, Variant::Alchemy);
     sim
 }
 
@@ -1820,7 +1838,7 @@ fn gild_all_but_the_bottom(sim: &mut Sim) {
 fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
     let mut multiplier = 1;
     let mut earned = Vec::new();
-    let mut state = Rules::new(Variant::Alchemy);
+    let mut state = alchemy_board().rules;
     for _ in 0..5 {
         let mut sim = alchemy_board();
         sim.rules = state;

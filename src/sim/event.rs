@@ -180,6 +180,8 @@ pub enum Event {
         /// none once the time is up.
         reward: u32,
     },
+    /// The opening drop is over in a game against the clock: moves can be made, and the time runs.
+    Started,
     /// No more moves can be made, but what they have set off goes on, and then the special gems that
     /// are left go off.
     TimeUp,

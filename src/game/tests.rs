@@ -220,6 +220,18 @@ fn a_flame_gem_does_not_lock_the_board() {
 }
 
 #[test]
+fn debug_setups_wait_for_the_start() {
+    let mut game = Game::new(7, Variant::Blitz);
+    game.setups.push_back(Setup::Line(4));
+    while game.session.sim().is_starting() {
+        assert_eq!(game.queued(), 1);
+        game.step();
+    }
+    game.step();
+    assert!(game.queued() == 0 && game.hint.is_some());
+}
+
+#[test]
 fn only_classic_offers_replays() {
     for variant in [Variant::Classic, Variant::Blitz, Variant::Alchemy] {
         let mut game = Game::new(5, variant);

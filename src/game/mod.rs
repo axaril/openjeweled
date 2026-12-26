@@ -300,8 +300,9 @@ impl Game {
 
     /// Prepare the next thing asked for in debug mode, and point out how to use it.
     fn prepare(&mut self) {
-        // Those asked for as a level ends are for the next one.
+        // Those asked for as a level ends are for the next one, and those before the start wait for it.
         if self.session.sim().is_settled()
+            && !self.session.sim().is_starting()
             && !self.session.sim().is_level_done()
             && let Some(setup) = self.setups.pop_front()
             && let Some(swap) = self.session.prepare(setup)

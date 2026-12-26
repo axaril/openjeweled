@@ -103,11 +103,16 @@ impl Sim {
         self.rules.blitz().map(Blitz::time_left)
     }
 
-    /// Whether the player may still swap gems.
+    /// Whether a game against the clock has yet to start, as the opening drop is not over.
+    pub fn is_starting(&self) -> bool {
+        self.rules.blitz().is_some_and(|blitz| !blitz.has_started())
+    }
+
+    /// Whether the player may swap gems: not before the start, nor once the game is ending.
     pub fn accepts_moves(&self) -> bool {
         match &self.rules {
             Rules::Classic(classic) => !classic.is_stuck() && !classic.is_done(),
-            Rules::Timed { blitz, .. } => !blitz.is_time_up(),
+            Rules::Timed { blitz, .. } => blitz.has_started() && !blitz.is_time_up(),
         }
     }
 

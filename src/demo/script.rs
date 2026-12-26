@@ -568,7 +568,9 @@ fn blitz() -> Vec<Step> {
         Do(Action::MainMenu),
         Wait(1.8),
         Press(BLITZ),
-        Wait(2.5),
+        WaitUntil(|g| g.variant() == Variant::Blitz && g.visible_sim().accepts_moves()),
+        Wait(0.3),
+        Shot("20a-blitz-go"),
         Check("a game of blitz has started", |g| {
             g.is_playing() && g.variant() == Variant::Blitz && g.level().is_none()
         }),

@@ -372,7 +372,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::SwapRejected => sounds.push(Sound::Reject),
             Event::Praised { tier, .. } => sounds.push(Sound::Praise(*tier)),
             Event::Shuffled | Event::NoMoves => sounds.push(Sound::Shuffle),
-            Event::TimeUp => sounds.push(Sound::LevelUp),
+            Event::Started | Event::TimeUp => sounds.push(Sound::LevelUp),
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),

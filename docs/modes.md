@@ -22,7 +22,7 @@ Completion takes precedence over running out of moves. Otherwise an idle board w
 
 ## Blitz and Alchemy Blitz
 
-The [timed rules](../src/sim/modes/blitz.rs) start the clock once the opening drop settles or the first swap is accepted, whichever happens first. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
+The [timed rules](../src/sim/modes/blitz.rs) hold back both the clock and board input until the opening drop has been settled for half a second. `Started` then shows “Go!”, and both begin together. The menu works throughout. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
 
 ### Three kinds of time
 
