@@ -29,7 +29,8 @@ pub const HEADER: f32 = 200.0;
 pub const FOOTER: f32 = 108.0;
 /// In portrait, the room between those and the board, for the bars along it.
 pub const BAR_ROOM: f32 = 84.0;
-/// In portrait, the room around the panels, and below them for the replay button.
+/// In portrait, the room above the panels, and below them for the replay button. There is none at the sides, so
+/// that the board is as wide as a narrow window.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
 
@@ -61,8 +62,8 @@ impl Orientation {
         match self {
             Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
             Self::Portrait => Rect::from_corners(
-                BOARD - Vec2::new(MARGIN, BAR_ROOM + HEADER + MARGIN),
-                BOARD + BOARD_SIZE + Vec2::new(MARGIN, BAR_ROOM + FOOTER + BELOW),
+                BOARD - Vec2::new(0.0, BAR_ROOM + HEADER + MARGIN),
+                BOARD + BOARD_SIZE + Vec2::new(0.0, BAR_ROOM + FOOTER + BELOW),
             ),
         }
     }
@@ -161,6 +162,17 @@ fn fit_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_board_is_as_wide_as_a_narrow_window() {
+        for window in [Vec2::new(390.0, 844.0), Vec2::new(320.0, 568.0)] {
+            assert_eq!(Orientation::best_for(window), Orientation::Portrait);
+            let view = Orientation::Portrait.view().size();
+            assert_eq!(view.x, BOARD_SIZE);
+            // So it is the width that decides the scale.
+            assert!(window.x / view.x < window.y / view.y, "{window}");
+        }
+    }
 
     #[test]
     fn the_orientation_follows_the_window() {
