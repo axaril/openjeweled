@@ -10,7 +10,8 @@ Choose a variant on the [title screen](../src/ui/title.rs). [`Rules`](../src/sim
 | Starting time | Unlimited | 1:00 | 2:30 |
 | Base point factor | Current level | ×5 | ×5 × board multiplier |
 | No moves left | Ends play unless the level is complete | Recolor while time remains | Same as Blitz |
-| Resume and instant replay | Both available | Neither | Neither |
+| Resume | Yes | Yes | Yes |
+| Instant replay | Yes | No | No |
 
 ## Classic
 
@@ -22,7 +23,7 @@ Completion takes precedence over running out of moves. Otherwise an idle board w
 
 ## Blitz and Alchemy Blitz
 
-The [timed rules](../src/sim/modes/blitz.rs) hold back both the clock and board input until the opening drop has been settled for half a second. `Started` then shows “Go!”, and both begin together. The menu works throughout. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
+The [timed rules](../src/sim/modes/blitz.rs) hold back both the clock and board input until the board has been settled for half a second, after the opening drop or on resuming a saved game. `Started` then shows “Go!”, and both begin together. The menu works throughout. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
 
 ### Three kinds of time
 

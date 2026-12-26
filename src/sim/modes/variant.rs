@@ -21,6 +21,10 @@ pub enum Variant {
     Alchemy,
 }
 
+impl Variant {
+    pub const ALL: [Self; 3] = [Self::Classic, Self::Blitz, Self::Alchemy];
+}
+
 /// A way to play, with the state that only it needs.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::sim) enum Rules {

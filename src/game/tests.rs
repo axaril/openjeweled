@@ -147,7 +147,7 @@ fn classic_ends_without_moves_and_is_not_gone_on_with() {
     assert!(game.is_playing() && !game.accepts_input());
     let mut saved = SavedGame::default();
     saved.keep(&game);
-    assert!(saved.sim().is_some());
+    assert!(saved.sim(Variant::Classic).is_some());
     for _ in 0..3 * TICK_HZ as u32 {
         game.step();
     }
@@ -160,7 +160,8 @@ fn classic_ends_without_moves_and_is_not_gone_on_with() {
     let mut act = |action| {
         app.world_mut().write_message(Perform(action));
         app.update();
-        app.world().resource::<SavedGame>().sim().is_some()
+        let saved = app.world().resource::<SavedGame>();
+        saved.sim(Variant::Classic).is_some()
     };
     assert!(!act(Action::MainMenu));
     act(Action::Play(Variant::Classic));
@@ -428,8 +429,22 @@ fn direction_keys_do_nothing_off_the_board_in_gaps_or_while_paused() {
 }
 
 #[test]
-fn classic_goes_on_where_it_was_and_blitz_does_not() {
-    let mut game = settled_game();
+fn every_game_goes_on_where_it_was() {
+    for (variant, other) in [
+        (Variant::Classic, Variant::Blitz),
+        (Variant::Blitz, Variant::Alchemy),
+        (Variant::Alchemy, Variant::Classic),
+    ] {
+        goes_on_where_it_was(variant, other);
+    }
+}
+
+/// Also after a game of another kind.
+fn goes_on_where_it_was(variant: Variant, other: Variant) {
+    let mut game = Game::new(7, variant);
+    while !game.visible_sim().is_settled() || !game.accepts_input() {
+        game.step();
+    }
     let swap = game.visible_sim().available_moves()[0];
     game.swap(swap.from, swap.to);
     for _ in 0..40 {
@@ -450,14 +465,14 @@ fn classic_goes_on_where_it_was_and_blitz_does_not() {
         (game.variant(), game.score(), game.save())
     };
     act(Action::MainMenu);
-    let blitz = act(Action::Play(Variant::Blitz));
-    assert_eq!(blitz, (Variant::Blitz, 0, None));
+    let (played, score, _) = act(Action::Play(other));
+    assert_eq!((played, score), (other, 0));
     act(Action::MainMenu);
-    let (_, score, resumed) = act(Action::Play(Variant::Classic));
-    assert!(score > 0 && resumed == left);
+    let (played, score, resumed) = act(Action::Play(variant));
+    assert!(played == variant && score > 0 && resumed == left);
     // A new game takes its place.
     let (_, score, new) = act(Action::NewGame);
     assert!(score == 0 && new != left);
     act(Action::MainMenu);
-    assert_eq!(act(Action::Play(Variant::Classic)).2, new);
+    assert_eq!(act(Action::Play(variant)).2, new);
 }

@@ -9,13 +9,14 @@ use crate::sim::{
     Blasted, Event, Explosion, Match, Pos, SIZE, SpecialKind, TICK_HZ, board::matching::lines,
     positions,
 };
+use serde::{Deserialize, Serialize};
 
 const SECOND: u32 = TICK_HZ as u32;
 const MINUTE: u32 = 60 * SECOND;
 /// How long a game lasts if no board is turned to gold, in ticks.
 pub(in crate::sim) const ALCHEMY_TIME: u32 = 150 * SECOND;
 /// There is never more time left than this, whatever a board earns.
-const MOST_TIME: u32 = 5 * MINUTE;
+pub(in crate::sim) const MOST_TIME: u32 = 5 * MINUTE;
 /// How much time each of the first boards of gold earns, in ticks. Each one after them earns less
 /// than the one before by `REWARD_STEP`, but no less than the least.
 const REWARDS: [u32; 3] = [105 * SECOND, 60 * SECOND, 30 * SECOND];
@@ -34,7 +35,7 @@ fn reward(boards: u32) -> u32 {
 }
 
 /// What a tile is made of. Each flip turns it into the next.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize)]
 pub enum Metal {
     #[default]
     Base,
@@ -57,12 +58,21 @@ impl Metal {
 pub(in crate::sim) struct Alchemy {
     pub(in crate::sim) tiles: [[Metal; SIZE]; SIZE],
     /// How many boards have been turned to gold.
-    boards: u32,
+    pub(in crate::sim) boards: u32,
     /// Where the last tile was turned, if all are gold but the board is not complete yet.
     finished_from: Option<Pos>,
 }
 
 impl Alchemy {
+    /// Go on with a saved game.
+    pub(in crate::sim) fn restore(tiles: [[Metal; SIZE]; SIZE], boards: u32) -> Self {
+        Self {
+            tiles,
+            boards,
+            finished_from: None,
+        }
+    }
+
     /// All points are multiplied by it.
     pub(in crate::sim) fn multiplier(&self) -> u32 {
         self.boards + 1

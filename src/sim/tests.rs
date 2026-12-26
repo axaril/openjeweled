@@ -1126,7 +1126,7 @@ fn a_level_ends_once_its_progress_is_made() {
         // It waits for as long as it takes.
         let waiting: Vec<Event> = (0..1_000).flat_map(|_| sim.step()).collect();
         assert!(waiting.is_empty() && sim.is_level_over());
-        assert!(sim.available_moves().is_empty() && sim.save().unwrap().level == 5);
+        assert!(sim.available_moves().is_empty() && sim.save().unwrap().level() == Some(5));
         let score = sim.score;
         let saved = sim.save();
         assert!(sim.next_level() && !sim.next_level());

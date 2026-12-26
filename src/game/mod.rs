@@ -133,7 +133,7 @@ impl Game {
         }
     }
 
-    /// The live game as it is to be saved, if it is one that is kept: only classic is.
+    /// The live game as it is to be saved, if there is one.
     pub fn save(&self) -> Option<SavedSim> {
         // The one behind the main menu is not a real game.
         if self.is_at_title() {
@@ -156,11 +156,6 @@ impl Game {
 
     pub fn is_over(&self) -> bool {
         matches!(self.mode, Mode::Over)
-    }
-
-    /// Whether this was a game that is kept, but there is nothing left to go on with.
-    pub fn is_used_up(&self) -> bool {
-        self.is_over() && self.variant() == Variant::Classic
     }
 
     pub fn is_debugging(&self) -> bool {

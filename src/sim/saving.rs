@@ -1,9 +1,12 @@
 //! What is left of a game once everything on the board has come to rest, to go on from later.
 
 use super::{
-    COLORS, Rng, SIZE, Sim, SpecialKind, Variant,
+    COLORS, Metal, Rng, SIZE, Sim, SpecialKind, Variant,
     modes::{
+        alchemy::{Alchemy, MOST_TIME},
+        blitz::{BLITZ_TIME, Blitz},
         classic::{Classic, progress_needed},
+        speed::Speed,
         variant::Rules,
     },
     positions,
@@ -13,24 +16,155 @@ use serde::{Deserialize, Serialize};
 /// Far longer than any cascade takes, in ticks.
 const PATIENCE: u32 = 100_000;
 
-/// A game of classic at rest.
+/// The colour of each gem, and what is special about it.
+type Gems = [[(usize, Option<SpecialKind>); SIZE]; SIZE];
+
+/// A game at rest.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct SavedSim {
-    /// The colour of each gem, and what is special about it.
-    gems: [[(usize, Option<SpecialKind>); SIZE]; SIZE],
+    gems: Gems,
     rng: Rng,
     pub score: u32,
-    pub level: u32,
-    /// Towards the next level.
+    rules: SavedRules,
+}
+
+/// What only one way to play has.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+enum SavedRules {
+    Classic {
+        level: u32,
+        /// Towards the next level.
+        progress: u32,
+    },
+    Timed {
+        /// In ticks.
+        time_left: u32,
+        speed: Speed,
+        alchemy: Option<SavedAlchemy>,
+    },
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct SavedAlchemy {
+    tiles: [[Metal; SIZE]; SIZE],
+    /// How many have been turned to gold.
+    boards: u32,
+}
+
+/// A game of classic as it was saved when no other way to play was.
+#[derive(Deserialize)]
+pub struct OldSavedSim {
+    gems: Gems,
+    rng: Rng,
+    score: u32,
+    level: u32,
     progress: u32,
 }
 
+impl From<OldSavedSim> for SavedSim {
+    fn from(old: OldSavedSim) -> Self {
+        Self {
+            gems: old.gems,
+            rng: old.rng,
+            score: old.score,
+            rules: SavedRules::Classic {
+                level: old.level,
+                progress: old.progress,
+            },
+        }
+    }
+}
+
 impl SavedSim {
+    pub fn variant(&self) -> Variant {
+        match self.rules {
+            SavedRules::Classic { .. } => Variant::Classic,
+            SavedRules::Timed { alchemy: None, .. } => Variant::Blitz,
+            SavedRules::Timed {
+                alchemy: Some(_), ..
+            } => Variant::Alchemy,
+        }
+    }
+
+    /// Only classic has levels.
+    pub fn level(&self) -> Option<u32> {
+        match self.rules {
+            SavedRules::Classic { level, .. } => Some(level),
+            SavedRules::Timed { .. } => None,
+        }
+    }
+
+    /// In ticks, if there is a limit.
+    pub fn time_left(&self) -> Option<u32> {
+        match self.rules {
+            SavedRules::Classic { .. } => None,
+            SavedRules::Timed { time_left, .. } => Some(time_left),
+        }
+    }
+
     /// Whether there can be such a game. One read from a file may hold anything.
     pub fn is_sound(&self) -> bool {
         self.gems.iter().flatten().all(|&(color, _)| color < COLORS)
-            && self.level >= 1
-            && self.progress < progress_needed(self.level)
+            && match &self.rules {
+                SavedRules::Classic { level, progress } => {
+                    *level >= 1 && *progress < progress_needed(*level)
+                }
+                SavedRules::Timed {
+                    time_left,
+                    speed,
+                    alchemy,
+                } => {
+                    let most = match alchemy {
+                        None => BLITZ_TIME,
+                        Some(_) => MOST_TIME,
+                    };
+                    *time_left <= most
+                        && speed.is_sound()
+                        && alchemy.as_ref().is_none_or(SavedAlchemy::is_sound)
+                }
+            }
+    }
+}
+
+impl SavedAlchemy {
+    /// A board that is all gold would have been replaced by the next.
+    fn is_sound(&self) -> bool {
+        self.boards < u32::MAX && self.tiles.iter().flatten().any(|tile| *tile != Metal::Gold)
+    }
+}
+
+impl SavedRules {
+    fn of(rules: &Rules) -> Self {
+        match rules {
+            Rules::Classic(classic) => Self::Classic {
+                level: classic.level,
+                progress: classic.progress,
+            },
+            Rules::Timed { blitz, alchemy } => Self::Timed {
+                time_left: blitz.time_left(),
+                speed: blitz.speed.saved(),
+                alchemy: alchemy.map(|alchemy| SavedAlchemy {
+                    tiles: alchemy.tiles,
+                    boards: alchemy.boards,
+                }),
+            },
+        }
+    }
+
+    fn restore(&self) -> Rules {
+        match self {
+            Self::Classic { level, progress } => Rules::Classic(Classic::new(*level, *progress)),
+            Self::Timed {
+                time_left,
+                speed,
+                alchemy,
+            } => Rules::Timed {
+                blitz: Blitz::restore(*time_left, *speed),
+                alchemy: alchemy
+                    .as_ref()
+                    .map(|saved| Alchemy::restore(saved.tiles, saved.boards)),
+            },
+        }
     }
 }
 
@@ -41,11 +175,9 @@ impl Sim {
     }
 
     /// The game as it will be once everything has come to rest, if the player does nothing more. What
-    /// is under way is played out on a copy, so its points are not lost. None unless it is classic.
+    /// is under way is played out on a copy, so its points are not lost, and a clock
+    /// that runs meanwhile goes down. None if it does not come to rest.
     pub fn save(&self) -> Option<SavedSim> {
-        if self.variant() != Variant::Classic {
-            return None;
-        }
         let mut sim = self.clone();
         for _ in 0..PATIENCE {
             if sim.is_idle() {
@@ -55,9 +187,6 @@ impl Sim {
         }
         // A level that is done is not kept, but the next one is.
         sim.next_level();
-        let Rules::Classic(classic) = sim.rules else {
-            return None;
-        };
         if !sim.is_idle() {
             return None;
         }
@@ -69,22 +198,22 @@ impl Sim {
             gems,
             rng: sim.rng,
             score: sim.score,
-            level: classic.level,
-            progress: classic.progress,
+            rules: SavedRules::of(&sim.rules),
         })
     }
 
-    /// Go on with a saved game. Its gems drop in from above, like those of a new one.
+    /// Go on with a saved game. Its gems are in their places already.
     pub fn restore(saved: &SavedSim) -> Self {
-        let mut sim = Self::new(0, Variant::Classic);
+        let mut sim = Self::new(0, saved.variant());
         for p in positions() {
             if let Some(gem) = sim.gem_mut(p) {
                 (gem.color, gem.special) = saved.gems[p.row][p.col];
+                gem.y = p.row as f32;
             }
         }
         sim.rng = saved.rng.clone();
         sim.score = saved.score;
-        sim.rules = Rules::Classic(Classic::new(saved.level, saved.progress));
+        sim.rules = saved.rules.restore();
         sim
     }
 }

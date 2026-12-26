@@ -6,7 +6,7 @@ use crate::sim::{Event, Sim, TICK_HZ};
 
 /// How long a game of blitz lasts, in ticks.
 pub const BLITZ_TIME: u32 = 60 * TICK_HZ as u32;
-/// How long the board is at rest after the opening drop before the game starts, in ticks.
+/// How long the board is at rest, after the opening drop or in a saved game, before the game starts, in ticks.
 pub(in crate::sim) const GO_AFTER: u32 = (0.5 * TICK_HZ) as u32;
 /// How long after the time is up the final hurrah begins, in ticks. Later if the board is not at rest.
 const HURRAH_AFTER: u32 = (1.25 * TICK_HZ) as u32;
@@ -38,6 +38,19 @@ impl Blitz {
             until_hurrah: HURRAH_AFTER,
             rested: 0,
             speed: Speed::default(),
+        }
+    }
+
+    /// Go on with a saved game. It has a start of its own, unless the time was up already: then only its
+    /// ending is left.
+    pub(in crate::sim) fn restore(time: u32, speed: Speed) -> Self {
+        let blitz = Self {
+            speed,
+            ..Self::new(time)
+        };
+        Self {
+            has_started: blitz.is_time_up(),
+            ..blitz
         }
     }
 

@@ -6,6 +6,7 @@
 use crate::sim::{
     Event, GemState, MoveId, Pos, Sim, TICK_HZ, positions, specials::explosions::ticks,
 };
+use serde::{Deserialize, Serialize};
 
 /// The first bonus takes this many matches, within so many seconds.
 const FIRST_MATCHES: usize = 3;
@@ -50,7 +51,7 @@ pub(in crate::sim) enum Protection {
 }
 
 /// How quickly the player has been matching.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub(in crate::sim) struct Speed {
     /// In ticks. Stands still while there is any [`Protection`].
     clock: u32,
@@ -87,6 +88,27 @@ fn bonus(streak: u32) -> u32 {
 impl Speed {
     pub(in crate::sim) fn is_blazing(&self) -> bool {
         self.blaze > 0
+    }
+
+    /// As it is to be saved, with the board at rest. The moves of a restored game are counted anew, so
+    /// none of them has been counted yet.
+    pub(in crate::sim) fn saved(self) -> Self {
+        Self {
+            counted: None,
+            added: 0.0,
+            ..self
+        }
+    }
+
+    /// Whether there can be such a state. One read from a file may hold anything.
+    pub(in crate::sim) fn is_sound(&self) -> bool {
+        // Far more than a game takes, but far from overflowing.
+        self.clock <= u32::MAX / 2
+            && self.streak <= u32::MAX / 2
+            && self.matched.iter().flatten().all(|&at| at <= self.clock)
+            && (0.0..=1.0).contains(&self.charge)
+            && self.blaze <= BLAZE_TIME
+            && self.saved() == *self
     }
 
     /// The player's move has made a match.

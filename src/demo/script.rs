@@ -42,6 +42,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("blitz", blitz()),
         ("speed", speed()),
         ("alchemy", alchemy()),
+        ("saved", saved()),
         ("over", over()),
         ("level", level()),
     ]
@@ -497,11 +498,12 @@ fn title() -> Vec<Step> {
         CheckOrientation(Orientation::Portrait),
         Shot("19e-title-portrait"),
         Press(CLASSIC),
-        Wait(1.2),
-        Check("the gems of the saved game drop in", |g| {
-            g.is_playing() && !g.visible_sim().is_settled()
+        WaitUntil(|g| !g.is_at_title()),
+        Check("the gems of the saved game are in place", |g| {
+            g.is_playing() && g.visible_sim().is_settled()
         }),
-        Shot("19f-dropping-saved"),
+        Wait(1.0),
+        Shot("19f-saved"),
         Wait(1.5),
         Check("the game goes on in portrait", |g| {
             g.is_playing() && g.visible_sim().is_settled() && g.score() > 0
@@ -567,6 +569,7 @@ fn blitz() -> Vec<Step> {
     vec![
         Do(Action::MainMenu),
         Wait(1.8),
+        Forget,
         Press(BLITZ),
         WaitUntil(|g| g.variant() == Variant::Blitz && g.visible_sim().accepts_moves()),
         Wait(0.3),
@@ -615,6 +618,55 @@ fn blitz() -> Vec<Step> {
         }),
         Shot("20f-blitz-portrait"),
         Wait(0.3),
+    ]
+}
+
+/// Leaving games against the clock, and going on with them.
+fn saved() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewBlitz(7),
+        Wait(2.5),
+        DragSwap,
+        Wait(3.0),
+        Do(Action::MainMenu),
+        Wait(1.8),
+        NewAlchemy(7),
+        Wait(2.5),
+        PlayUntil(|g| gold(g) >= 24),
+        Wait(1.5),
+        Shot("27a-left"),
+        Do(Action::MainMenu),
+        WaitUntil(|g| g.is_at_title()),
+        Wait(1.0),
+        Shot("27b-title"),
+        Press(ALCHEMY),
+        WaitUntil(|g| !g.is_at_title()),
+        Check("alchemy blitz waits with its gems in place", |g| {
+            let sim = g.visible_sim();
+            g.variant() == Variant::Alchemy
+                && g.score() > 0
+                && gold(g) >= 24
+                && sim.is_settled()
+                && sim.is_starting()
+        }),
+        WaitUntil(|g| g.visible_sim().accepts_moves()),
+        Wait(0.3),
+        Shot("27c-alchemy-again"),
+        DragSwap,
+        Wait(1.0),
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Press(BLITZ),
+        WaitUntil(|g| !g.is_at_title()),
+        Check("blitz has its score and less time", |g| {
+            g.variant() == Variant::Blitz
+                && g.score() > 0
+                && g.visible_sim().is_settled()
+                && g.seconds_left().is_some_and(|left| left < 60)
+        }),
+        Wait(2.0),
+        Check("blitz goes on", |g| g.visible_sim().accepts_moves()),
     ]
 }
 
@@ -742,6 +794,8 @@ fn alchemy() -> Vec<Step> {
     vec![
         Do(Action::MainMenu),
         Wait(1.8),
+        Forget,
+        Wait(0.1),
         Shot("25-title"),
         Press(ALCHEMY),
         Wait(2.5),

@@ -210,7 +210,11 @@ fn show(
     let is_new = actions.read().any(|Perform(action)| action.changes_scene());
     if is_new || !is_shown {
         // Another game starts with tiles that are at rest already.
+        // Those of a saved game may have been turned.
         *tiles = Tiles::default();
+        for p in positions() {
+            tiles.at(p).shown = sim.metal(p).unwrap_or_default();
+        }
         *finished = Finished::GONE;
     }
     for SimEvent(event) in events.read().filter(|_| is_shown) {

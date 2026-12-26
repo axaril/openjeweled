@@ -40,11 +40,11 @@ In a debug build, press **G** to open the [setup dialog](../src/ui/debug.rs). Sh
 | 9 or 0 | A falling gem extends a match to four or five |
 | Shift + 9 | A board with no moves |
 
-[`Sim::prepare`](../src/sim/setup.rs) changes a settled board and usually returns a swap to highlight. Waiting setups perform their swap automatically. A board without moves exercises Classic's ending or a timed recolor. Debug setups affect the live game, so use the scripted demo below to keep experiments separate from a saved Classic game.
+[`Sim::prepare`](../src/sim/setup.rs) changes a settled board and usually returns a swap to highlight. Waiting setups perform their swap automatically. A board without moves exercises Classic's ending or a timed recolor. Debug setups affect the live game, so use the scripted demo below to keep experiments separate from your saved games.
 
 ## Capture a desktop demo
 
-The [demo driver](../src/demo/mod.rs) runs a native debug window with scripted pointer input, state checks and screenshots. It uses an in-memory save slot and starts muted. Set `OPENJEWELED_DEMO` to an existing output folder. This PowerShell example runs the basic interaction checks in portrait.
+The [demo driver](../src/demo/mod.rs) runs a native debug window with scripted pointer input, state checks and screenshots. It uses in-memory save slots and starts muted. Set `OPENJEWELED_DEMO` to an existing output folder. This PowerShell example runs the basic interaction checks in portrait.
 
 ```powershell
 $folder = New-Item -ItemType Directory -Force -Path ./target/demo

@@ -24,7 +24,7 @@ pub enum Action {
     Play(Variant),
     /// Start another game of the same kind.
     NewGame,
-    /// Go back to the main menu. The game is saved if it is classic, and otherwise given up.
+    /// Go back to the main menu. The game is saved, unless it is over.
     MainMenu,
     /// Open or close the dialog of debug mode.
     ToggleDebug,
@@ -174,9 +174,9 @@ pub(super) fn handle_actions(
             }
             Action::Resume => game.mode = Mode::Playing,
             Action::Play(variant) => {
-                *game = match saved.sim() {
-                    Some(sim) if *variant == Variant::Classic => Game::resume(sim),
-                    _ => Game::new(clock_seed(), *variant),
+                *game = match saved.sim(*variant) {
+                    Some(sim) => Game::resume(sim),
+                    None => Game::new(clock_seed(), *variant),
                 };
             }
             Action::NewGame => {

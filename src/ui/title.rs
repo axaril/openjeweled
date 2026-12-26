@@ -10,7 +10,7 @@ use crate::{
     Frame,
     game::{Action, Game, SavedGame},
     graphics::gem::{self, GemMaterial},
-    sim::{COLORS, Variant},
+    sim::{COLORS, SavedSim, TICK_HZ, Variant},
     window::layout::{CELL, Orientation, at, z},
 };
 use bevy::{mesh::MeshTag, prelude::*};
@@ -71,7 +71,7 @@ struct Ornament(f32);
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup).add_systems(
         Update,
-        (turn, show_saved_game)
+        (turn, show_saved_games)
             .run_if(|game: Res<Game>| game.is_at_title())
             .in_set(Frame::Draw),
     );
@@ -125,22 +125,33 @@ fn turn(time: Res<Time>, intro: Res<Intro>, mut gems: Query<(&Ornament, &mut Mes
     }
 }
 
-/// Beside CLASSIC, show the level of the game that it goes on with, or else the key.
-fn show_saved_game(
+/// Beside each way to play, show how far the game is that it goes on with, if there is one.
+fn show_saved_games(
     saved: Res<SavedGame>,
     buttons: Query<(&Button, &Children)>,
     mut notes: Query<&mut Text2d, With<Note>>,
 ) {
-    let content = match saved.sim() {
-        Some(sim) => format!("Level {}", sim.level),
-        None => CLASSIC_KEY.to_string(),
-    };
-    let is_classic = |button: &Button| button.action() == Action::Play(Variant::Classic);
-    for (_, children) in buttons.iter().filter(|(button, _)| is_classic(button)) {
+    for (button, children) in &buttons {
+        let row = ROWS
+            .iter()
+            .find(|(_, _, action)| *action == button.action());
+        let Some(&(_, usual, Action::Play(variant))) = row else {
+            continue;
+        };
+        let content = saved.sim(variant).map_or(usual.to_string(), progress);
         for &child in children {
             if let Ok(mut note) = notes.get_mut(child) {
                 set_text(&mut note, content.clone());
             }
         }
     }
+}
+
+/// The level of a saved game, or the time it has left.
+fn progress(saved: &SavedSim) -> String {
+    if let Some(level) = saved.level() {
+        return format!("Level {level}");
+    }
+    let seconds = saved.time_left().unwrap_or(0).div_ceil(TICK_HZ as u32);
+    format!("{}:{:02} left", seconds / 60, seconds % 60)
 }
