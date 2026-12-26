@@ -39,6 +39,9 @@ pub const NUMBER_SPACING: f32 = 0.02;
 /// The width of a letter of the built-in font, relative to its size.
 pub const LETTER: f32 = 0.6;
 
+/// How quickly a button lights up and goes out, as a part of the way per second.
+const LIGHT_HASTE: f32 = 16.0;
+
 /// An area around its place that can be clicked.
 #[derive(Component)]
 pub struct Button {
@@ -46,6 +49,8 @@ pub struct Button {
     half_size: Vec2,
     /// Whether the pointer is over it, and it can be used.
     over: bool,
+    /// How far it is lit, from 0 to 1. Follows `over`.
+    light: f32,
 }
 
 impl Button {
@@ -115,6 +120,16 @@ pub fn number(content: &str, size: f32, place: Transform) -> impl Bundle {
 /// The size of a number of so many characters: `size`, or less if it would be wider than `width`.
 pub fn fitting_size(characters: usize, size: f32, width: f32) -> f32 {
     size.min(width / (characters as f32 * (LETTER + NUMBER_SPACING)))
+}
+
+/// The next value on the way from one to another. `haste` is about the part of the way that it covers.
+pub fn approach(from: f32, to: f32, haste: f32) -> f32 {
+    // There at last.
+    if (to - from).abs() < 0.001 {
+        to
+    } else {
+        from + (to - from) * (1.0 - (-haste).exp())
+    }
 }
 
 /// Avoids laying out text that has not changed.
@@ -244,7 +259,7 @@ pub fn spawn_strips(
     grid: &Grid,
 ) {
     for (i, &(label, note, action)) in rows.iter().enumerate() {
-        commands.spawn((shown, panel::strip(grid.area(i))));
+        commands.spawn((shown, panel::button(grid.area(i))));
         commands
             .spawn((shown, button(action, at(grid.middle(i), z::HUD), grid.size)))
             .with_children(|strip| fill_strip(strip, label, note, grid));
@@ -296,6 +311,7 @@ pub fn button(action: Action, place: Transform, size: Vec2) -> impl Bundle {
             action,
             half_size: size / 2.0,
             over: false,
+            light: 0.0,
         },
         Sprite::from_color(Color::NONE, size),
         place,
@@ -326,14 +342,18 @@ fn press_buttons(
     }
 }
 
-/// Inverts the button under the pointer.
+/// Inverts the button under the pointer, and turns the others back, both smoothly.
 fn light_buttons(
     game: Res<Game>,
-    mut buttons: Query<(&Button, &mut Sprite, &Children)>,
+    time: Res<Time<Real>>,
+    mut buttons: Query<(&mut Button, &mut Sprite, &Children)>,
     mut inks: Query<(&Ink, Option<&mut TextColor>, Option<&mut Sprite>), Without<Button>>,
 ) {
-    for (button, mut sprite, children) in &mut buttons {
-        let ground = if button.over { INK } else { Color::NONE };
+    for (mut button, mut sprite, children) in &mut buttons {
+        let target = if button.over { 1.0 } else { 0.0 };
+        let light = approach(button.light, target, LIGHT_HASTE * time.delta_secs());
+        button.light = light;
+        let ground = INK.with_alpha(light);
         if sprite.color != ground {
             sprite.color = ground;
         }
@@ -342,13 +362,8 @@ fn light_buttons(
             let Ok((ink, text, square)) = inks.get_mut(child) else {
                 continue;
             };
-            let color = if button.over {
-                INVERSE
-            } else if is_charging {
-                MUTED
-            } else {
-                ink.0
-            };
+            let unlit = if is_charging { MUTED } else { ink.0 };
+            let color = unlit.mix(&INVERSE, light);
             if let Some(mut text) = text {
                 text.set_if_neq(TextColor(color));
             }

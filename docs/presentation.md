@@ -23,6 +23,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Panel position, button spacing or touch targets | [`Places` and `Grid`](../src/ui/places.rs), [widgets](../src/ui/widgets.rs) |
 | Title options and saved progress | [Title](../src/ui/title.rs), [opening sequence](../src/ui/intro.rs) |
 | Pause, result and replay controls | [UI setup](../src/ui/mod.rs), [dialog animation](../src/ui/dialog.rs) |
+| Panel borders and the glow around the pointer | [Panel logic](../src/ui/panel.rs), [panel shader](../src/ui/panel.wesl) |
 | Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
 | Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 

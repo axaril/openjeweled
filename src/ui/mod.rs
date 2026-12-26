@@ -2,8 +2,9 @@
 //! and `title` the main menu, which `intro` opens. The replay controls, the menu and the result are here, and `dialog` moves them in and out. [`Places`] says
 //! where they all are.
 //!
-//! The style is that of a plain web page: monospaced text, dark strips with thin borders and hard
-//! shadows, and dialogs with rows between rules. What is under the pointer is inverted.
+//! The style is that of a plain web page: monospaced text, dark strips with thin borders, and
+//! dialogs with rows between rules. The button under the pointer is inverted, and what can be used is
+//! faintly lit around it.
 
 mod debug;
 mod dialog;

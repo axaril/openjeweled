@@ -1,5 +1,5 @@
-// A panel: a dark, translucent ground in a thin border, with a hard shadow. The larger ones have brackets on
-// two of their corners.
+// A panel: a dark, translucent ground in a thin border. Those of dialogs have brackets on two of their
+// corners. Those that can be used are faintly lit around the pointer, also while it is only near them.
 //
 // Space: design pixels with y up, from the middle of the panel.
 
@@ -16,21 +16,25 @@ const BORDER: f32 = 2.0;
 const BRACKET: f32 = 4.0;
 const BRACKET_LENGTH: f32 = 26.0;
 
-const SHADOW_OFFSET: vec2<f32> = vec2<f32>(12.0, -12.0);
-/// Pale, as what is behind is black, and faint, so that the lines there still show.
-const SHADOW: f32 = 0.02;
+/// How bright the light around the pointer is in its middle.
+const GLOW: f32 = 0.03;
+/// How far it reaches. Must match `GLOW_REACH` in panel.rs.
+const GLOW_REACH: f32 = 260.0;
 
 /// As `Look` in panel.rs.
 struct Look {
-    /// Half the size of what it is drawn on.
-    quad_half_size: vec2<f32>,
     /// Half the size, without the border.
     half_size: vec2<f32>,
+    /// Where the light is. It can be outside the panel.
+    pointer: vec2<f32>,
+    /// How much larger what it is drawn on is, on every side.
+    margin: f32,
     /// How much the ground hides what is behind it.
     opacity: f32,
     /// 1 if it has brackets, else 0.
     brackets: f32,
-    padding: vec2<f32>,
+    /// How much of the light there is, 0 to 1.
+    glow: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -43,21 +47,21 @@ fn rectangle(p: vec2<f32>, half: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let p = (in.uv * 2.0 - 1.0) * vec2<f32>(1.0, -1.0) * look.quad_half_size;
+    let p = (in.uv * 2.0 - 1.0) * vec2<f32>(1.0, -1.0) * (look.half_size + look.margin);
     let pixel = max(fwidth(p.x), 0.001);
     let edge = rectangle(p, look.half_size);
     let outer = look.half_size + BORDER;
 
-    let ground = over(vec4<f32>(0.0), GROUND, look.opacity);
-    // Most of the panel, where there is no border, bracket or shadow.
+    let away = (p - look.pointer) / GLOW_REACH;
+    let falloff = max(1.0 - dot(away, away), 0.0);
+    let light = GLOW * look.glow * falloff * falloff;
+    let ground = over(over(vec4<f32>(0.0), GROUND, look.opacity), INK, light);
+    // Most of the panel, where there is no border or bracket.
     if edge < -BRACKET - pixel {
         return to_output(ground);
     }
 
-    // The shadow is not under the panel, where it would show through.
-    let caster = rectangle(p - SHADOW_OFFSET, outer);
-    var color = over(vec4<f32>(0.0), INK, SHADOW * cover(caster, pixel));
-    color = mix(color, ground, cover(edge, pixel));
+    var color = ground * cover(edge, pixel);
     // Outside the ground, so that no gem is behind it.
     color = over(color, RULE, cover(edge - BORDER, pixel) - cover(edge, pixel));
 

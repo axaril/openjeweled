@@ -6,7 +6,7 @@ use crate::{
     graphics::background::Backdrop,
     sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
     ui::Places,
-    window::layout::{Orientation, pos_center},
+    window::layout::{Orientation, cell_center, pos_center},
 };
 use bevy::prelude::*;
 use std::collections::VecDeque;
@@ -117,6 +117,12 @@ fn basics() -> Vec<Step> {
         PointAt(HINT),
         Wait(0.2),
         Shot("8c-hint-pointed-at"),
+        Wait(0.2),
+        PointAt(|_| cell_center(5.0, 0.0)),
+        Wait(0.04),
+        Shot("8d-hint-going-out"),
+        Wait(0.4),
+        Shot("8e-board-pointed-at"),
         // Time to save it before the demo ends.
         Wait(0.5),
         PointNowhere,

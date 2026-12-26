@@ -29,10 +29,12 @@ pub const HEADER: f32 = 200.0;
 pub const FOOTER: f32 = 108.0;
 /// In portrait, the room between those and the board, for the bars along it.
 pub const BAR_ROOM: f32 = 84.0;
-/// In portrait, the room above the panels, and below them for the replay button. There is none at the sides, so
-/// that the board is as wide as a narrow window.
+/// In portrait, the room above the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
+/// In portrait, the least room at the sides. In points of the screen, unlike the rest, so that it is as small
+/// on every phone.
+const SIDE: f32 = 3.0;
 
 /// Which of the two arrangements of the interface is on screen.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -57,7 +59,19 @@ impl Orientation {
         }
     }
 
-    /// The area that is always visible, in design space.
+    /// [`Self::view`] with room at the sides, of `side` points in a window of this size.
+    fn view_with_sides(self, window: Vec2, side: f32) -> Rect {
+        let view = self.view();
+        match self {
+            Self::Landscape => view,
+            Self::Portrait => {
+                let part = 1.0 - 2.0 * side / window.x.max(4.0 * side);
+                Rect::from_center_size(view.center(), view.size() / Vec2::new(part, 1.0))
+            }
+        }
+    }
+
+    /// The area that is always visible, in design space, without the room at the sides.
     fn view(self) -> Rect {
         match self {
             Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
@@ -130,6 +144,16 @@ fn setup(mut commands: Commands) {
     ));
 }
 
+/// How large a point of the screen is in the window. On the web, `index.html` enlarges the page on screens
+/// with more than 2 pixels to a point.
+fn page_scale(pixels_per_point: f32) -> f32 {
+    if cfg!(target_arch = "wasm32") {
+        (2.0 / pixels_per_point).min(1.0)
+    } else {
+        1.0
+    }
+}
+
 /// Choose the orientation, and fit its view in the window. The background fills what is left.
 fn fit_window(
     window: Single<&Window>,
@@ -144,7 +168,7 @@ fn fit_window(
     }
     let best = Orientation::best_for(size);
     orientation.set_if_neq(best);
-    let view = best.view();
+    let view = best.view_with_sides(size, SIDE * page_scale(window.scale_factor()));
     if *shown == Some(view) {
         return;
     }
@@ -164,13 +188,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_board_is_as_wide_as_a_narrow_window() {
+    fn a_narrow_window_has_a_small_margin_at_the_sides() {
         for window in [Vec2::new(390.0, 844.0), Vec2::new(320.0, 568.0)] {
             assert_eq!(Orientation::best_for(window), Orientation::Portrait);
-            let view = Orientation::Portrait.view().size();
-            assert_eq!(view.x, BOARD_SIZE);
-            // So it is the width that decides the scale.
-            assert!(window.x / view.x < window.y / view.y, "{window}");
+            let view = Orientation::Portrait.view_with_sides(window, SIDE).size();
+            // It is the width that decides the scale.
+            let scale = window.x / view.x;
+            assert!(scale < window.y / view.y, "{window}");
+            let side = (window.x - BOARD_SIZE * scale) / 2.0;
+            assert!((side - SIDE).abs() < 0.01, "{side}");
         }
     }
 

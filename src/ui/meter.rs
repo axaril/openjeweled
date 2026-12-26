@@ -8,7 +8,7 @@
 use super::{
     Places, Shown, When, panel,
     status::{Field, StatusLabel},
-    widgets::{Filling, INK, LETTER, filling, text},
+    widgets::{Filling, INK, LETTER, approach, filling, text},
 };
 use crate::{
     Frame,
@@ -125,16 +125,6 @@ fn spawn_text(commands: &mut Commands, shown: Shown, field: Field, bar: Rect, si
     ));
 }
 
-/// The next value on the way from one to another.
-fn approach(from: f32, to: f32, time: &Time) -> f32 {
-    // There at last.
-    if (to - from).abs() < 0.001 {
-        to
-    } else {
-        from + (to - from) * (1.0 - (-HASTE * time.delta_secs()).exp())
-    }
-}
-
 fn fill_ignition(
     game: Res<Game>,
     time: Res<Time>,
@@ -148,7 +138,7 @@ fn fill_ignition(
     let is_shown = When::Speeding.holds(&game);
     let next = |from, to| {
         if is_shown {
-            approach(from, to, &time)
+            approach(from, to, HASTE * time.delta_secs())
         } else {
             to
         }
@@ -178,7 +168,7 @@ fn fill_progress(
     *level = if game.is_at_title() {
         target
     } else {
-        approach(*level, target, &time)
+        approach(*level, target, HASTE * time.delta_secs())
     };
     let is_urgent = game.seconds_left().is_some_and(|left| left <= HURRY);
     let color = if is_urgent { URGENT } else { CALM };

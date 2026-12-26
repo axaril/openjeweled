@@ -49,6 +49,7 @@
       // slows them down. So with more than this, the page is made smaller and then enlarged to fit. The
       // game draws as many pixels as the smaller page has, and the browser does the enlarging.
       (() => {
+        // Must match `page_scale` in src/window/layout.rs.
         const MOST = 2;
         const fit = () => {
           const size = Math.min(1, MOST / window.devicePixelRatio);

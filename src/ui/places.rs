@@ -12,7 +12,7 @@ const PADDING: f32 = 44.0;
 /// Between columns.
 pub(super) const GAP: f32 = 48.0;
 
-/// Between the strips around the board. More than their shadows reach.
+/// Between the strips around the board.
 pub(super) const STRIP_GAP: f32 = 20.0;
 
 /// Between the board and the bars along it.
