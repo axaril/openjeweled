@@ -12,7 +12,7 @@ mod smoothing;
 use crate::window::layout::{VIEW_CENTER, at, z};
 use bevy::prelude::*;
 
-/// Drawn once behind the curtain of the opening, and then taken away by `ui/intro.rs`. The browser
+/// Drawn at the start, while the window is still black, and then taken away by `ui/intro.rs`. The browser
 /// compiles a shader when something is first drawn with it, and the game would halt for that
 /// in the middle of play.
 #[derive(Component)]

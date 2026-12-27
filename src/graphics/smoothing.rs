@@ -55,7 +55,7 @@ fn smooth(
             }
         }
     } else if !intro.is_over() {
-        // The curtain is still closed, and opens once all is ready.
+        // The window is still black until all is ready, or the opening has only begun.
         *shown = wanted;
     } else if understudies.is_empty() {
         *ready_frames = 0;

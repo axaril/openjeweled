@@ -22,6 +22,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | --- | --- |
 | Panel position, button spacing or touch targets | [`Places` and `Grid`](../src/ui/places.rs), [widgets](../src/ui/widgets.rs) |
 | Title options and saved progress | [Title](../src/ui/title.rs), [opening sequence](../src/ui/intro.rs) |
+| Lettering of the name on the title | [Outlines](../src/ui/name.rs), [name shader](../src/ui/name.wesl) |
 | Graphics settings | [Dialog](../src/ui/settings.rs), [settings](../src/settings.rs) |
 | Pause and replay controls | [UI setup](../src/ui/mod.rs), [dialog animation](../src/ui/dialog.rs) |
 | Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
@@ -39,9 +40,9 @@ The lower bar shows Classic level progress or the remaining fraction of the last
 2. [Gem rendering](../src/graphics/gem/mod.rs) builds meshes from cuts and facets. [`gem.wesl`](../src/graphics/gem/gem.wesl) handles turning, refraction and lighting. Flame and Lightning add auras, and a Supernova has both. A Hypercube replaces the normal gem view.
 3. [Effects](../src/graphics/effects/mod.rs) read `SimEvent` messages. `stage.rs` creates shards, score popups and announcements. `motion.rs` animates and removes them. [Alchemy tiles](../src/graphics/board/tiles.rs) handle `Flipped` separately.
 
-For layering, consult `layout::z`. Tiles sit behind gems, markers above them, then effects, status, popups, dialogs and the opening curtain.
+For layering, consult `layout::z`. Tiles sit behind gems, markers above them, then effects, status, popups and dialogs.
 
-[Shared materials](../src/graphics/material/mod.rs) provide shader paths, shared WESL libraries and premultiplied blending. A new embedded material needs its shader registered with `embedded_asset!` and its material plugin installed. The [opening](../src/ui/intro.rs) briefly draws otherwise hidden materials behind the curtain so the browser can compile their pipelines before gameplay. They stay hidden afterwards, for when edge smoothing changes. The [desktop demo](development.md) checks the render pipeline cache for failures.
+[Shared materials](../src/graphics/material/mod.rs) provide shader paths, shared WESL libraries and premultiplied blending. A new embedded material needs its shader registered with `embedded_asset!` and its material plugin installed. The [opening](../src/ui/intro.rs) briefly draws otherwise hidden materials while the window is kept black, so the browser can compile their pipelines before gameplay. They stay hidden afterwards, for when edge smoothing changes. The [desktop demo](development.md) checks the render pipeline cache for failures.
 
 ## Graphics settings
 
@@ -67,7 +68,7 @@ To add one, add a variant to [`Backdrop`](../src/graphics/background/mod.rs) and
 
 ## Sound
 
-[`sound/mod.rs`](../src/sound/mod.rs) builds clips at startup from [recipes](../src/sound/recipes.rs) and [synthesis code](../src/sound/synth.rs). Playback combines simulation events, actions, opening cues and changes such as selecting a gem. A voice limit and a minimum gap between repeats control overlapping sounds.
+[`sound/mod.rs`](../src/sound/mod.rs) builds clips at startup from [recipes](../src/sound/recipes.rs) and [synthesis code](../src/sound/synth.rs). Playback combines simulation events, actions and changes such as selecting a gem. A voice limit and a minimum gap between repeats control overlapping sounds.
 
 For a missing cue, check the event mapping, the `LOUDNESS` table and the recipe. **M** toggles mute. The browser page also tries to resume audio contexts on the first user interaction. During replays, game sounds slow with playback while button clicks retain their usual speed.
 

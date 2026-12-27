@@ -10,6 +10,7 @@ mod debug;
 mod dialog;
 mod intro;
 mod meter;
+mod name;
 mod panel;
 mod places;
 mod result;
@@ -116,6 +117,7 @@ pub fn plugin(app: &mut App) {
         dialog::plugin,
         intro::plugin,
         meter::plugin,
+        name::plugin,
         panel::plugin,
         result::plugin,
         settings::plugin,
