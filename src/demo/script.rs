@@ -39,6 +39,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("flames", flames()),
         ("lightning", lightning()),
         ("nova", nova()),
+        ("counts", counts()),
         ("debug", debug()),
         ("multi", multi()),
         ("cube", cube()),
@@ -294,6 +295,20 @@ fn nova() -> Vec<Step> {
         Shot("37g-debug-dialog"),
         Do(Action::ToggleDebug),
         Wait(0.5),
+    ]
+}
+
+/// The counts of gems and cascades beside the board, both at once.
+fn counts() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(7),
+        Wait(2.5),
+        PlayUntil(|g| g.visible_sim().cascades() >= 3 && g.visible_sim().gems_cleared() >= 10),
+        Wait(0.3),
+        Shot("38-counts"),
+        Wait(6.0),
+        Shot("38b-counts-gone"),
     ]
 }
 

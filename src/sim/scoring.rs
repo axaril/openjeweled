@@ -14,7 +14,8 @@ use super::{
 const FLAME_POINTS: u32 = 20;
 /// For each gem that a flame gem destroys, or a match made during blazing speed.
 const BLAST_POINTS: u32 = 20;
-/// For each gem that a lightning gem, a supernova gem or a hypercube destroys.
+/// For each gem that a lightning gem, a supernova gem or a hypercube destroys. Those beside a supernova
+/// gem count as destroyed by its fire instead, as if a flame gem went off there.
 const STRIKE_POINTS: u32 = 50;
 /// Blitz, and alchemy blitz as well, multiplies all base points by this. The speed bonus has it included already.
 const BLITZ_FACTOR: u32 = 5;
@@ -101,13 +102,15 @@ fn match_points(gems: u32, position: u32) -> u32 {
 
 /// Base points for a special gem of this kind that goes off and destroys so many ordinary gems.
 /// Other special gems that it hits do not count, as they go off and score by themselves. `is_blaze` if
-/// it is not a gem that goes off, but a match made during blazing speed.
-pub(super) fn explosion_points(kind: SpecialKind, is_blaze: bool, gems: u32) -> u32 {
+/// it is not a gem that goes off, but a match made during blazing speed. `burnt` is how many of the gems
+/// are within reach of a flame gem, which matters for a supernova gem: it is that and a lightning gem in one.
+pub(super) fn explosion_points(kind: SpecialKind, is_blaze: bool, gems: u32, burnt: u32) -> u32 {
     match kind {
         SpecialKind::Flame if is_blaze => BLAST_POINTS * gems,
         SpecialKind::Flame => FLAME_POINTS + BLAST_POINTS * gems,
-        SpecialKind::Lightning | SpecialKind::Hypercube | SpecialKind::Supernova => {
-            STRIKE_POINTS * gems
+        SpecialKind::Lightning | SpecialKind::Hypercube => STRIKE_POINTS * gems,
+        SpecialKind::Supernova => {
+            FLAME_POINTS + BLAST_POINTS * burnt + STRIKE_POINTS * (gems - burnt)
         }
     }
 }
@@ -128,12 +131,14 @@ mod tests {
     #[test]
     fn explosions_score_what_they_destroy() {
         use SpecialKind::*;
-        assert_eq!(explosion_points(Flame, false, 8), 180);
-        assert_eq!(explosion_points(Flame, false, 0), 20);
-        assert_eq!(explosion_points(Flame, true, 8), 160);
-        assert_eq!(explosion_points(Lightning, false, 14), 700);
-        assert_eq!(explosion_points(Hypercube, false, 12), 600);
-        assert_eq!(explosion_points(Supernova, false, 36), 1_800);
+        assert_eq!(explosion_points(Flame, false, 8, 8), 180);
+        assert_eq!(explosion_points(Flame, false, 0, 0), 20);
+        assert_eq!(explosion_points(Flame, true, 8, 8), 160);
+        assert_eq!(explosion_points(Lightning, false, 14, 2), 700);
+        assert_eq!(explosion_points(Hypercube, false, 12, 3), 600);
+        // 30 struck by lightning, and 6 beside it.
+        assert_eq!(explosion_points(Supernova, false, 36, 6), 1_500 + 140);
+        assert_eq!(explosion_points(Supernova, false, 0, 0), 20);
     }
 
     #[test]

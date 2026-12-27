@@ -1,4 +1,5 @@
 //! The interface: `status` has the score, level and buttons beside the board, or above and below it,
+//! `counts` what the moves under way add up to,
 //! and `title` the main menu, which `intro` opens. `result` has the result of a game. The replay controls and the menu are here, and `dialog` moves them in and out. [`Places`] says
 //! where they all are.
 //!
@@ -6,6 +7,7 @@
 //! dialogs with rows between rules. The button under the pointer is inverted, and what can be used is
 //! faintly lit around it.
 
+mod counts;
 mod debug;
 mod dialog;
 mod intro;
@@ -114,6 +116,7 @@ impl Shown {
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((
+        counts::plugin,
         dialog::plugin,
         intro::plugin,
         meter::plugin,

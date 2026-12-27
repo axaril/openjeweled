@@ -20,12 +20,10 @@ pub(super) struct Tally {
     pub(super) flames: u32,
     pub(super) lightnings: u32,
     pub(super) hypercubes: u32,
-    pub(super) supernovas: u32,
     /// Special gems that it made.
     pub(super) new_flames: u32,
     pub(super) new_lightnings: u32,
     pub(super) new_hypercubes: u32,
-    pub(super) new_supernovas: u32,
     /// How many gems its largest match had.
     pub(super) largest: u32,
     /// Gems cleared, including those that became special gems.
@@ -33,25 +31,32 @@ pub(super) struct Tally {
 }
 
 impl Tally {
+    /// A supernova gem counts as both a flame gem and a lightning gem, also in [`Self::add_match`].
     pub(super) fn add_detonation(&mut self, kind: SpecialKind) {
-        *match kind {
-            SpecialKind::Flame => &mut self.flames,
-            SpecialKind::Lightning => &mut self.lightnings,
-            SpecialKind::Hypercube => &mut self.hypercubes,
-            SpecialKind::Supernova => &mut self.supernovas,
-        } += 1;
+        match kind {
+            SpecialKind::Flame => self.flames += 1,
+            SpecialKind::Lightning => self.lightnings += 1,
+            SpecialKind::Hypercube => self.hypercubes += 1,
+            SpecialKind::Supernova => {
+                self.flames += 1;
+                self.lightnings += 1;
+            }
+        }
     }
 
     pub(super) fn add_match(&mut self, gems: u32, earned: impl Iterator<Item = SpecialKind>) {
         self.gems += gems;
         self.largest = self.largest.max(gems);
         for kind in earned {
-            *match kind {
-                SpecialKind::Flame => &mut self.new_flames,
-                SpecialKind::Lightning => &mut self.new_lightnings,
-                SpecialKind::Hypercube => &mut self.new_hypercubes,
-                SpecialKind::Supernova => &mut self.new_supernovas,
-            } += 1;
+            match kind {
+                SpecialKind::Flame => self.new_flames += 1,
+                SpecialKind::Lightning => self.new_lightnings += 1,
+                SpecialKind::Hypercube => self.new_hypercubes += 1,
+                SpecialKind::Supernova => {
+                    self.new_flames += 1;
+                    self.new_lightnings += 1;
+                }
+            }
         }
     }
 
@@ -63,11 +68,9 @@ impl Tally {
             + (2 * self.flames).saturating_sub(1)
             + (5 * self.lightnings / 2).saturating_sub(1)
             + (3 * self.hypercubes).saturating_sub(1)
-            + (4 * self.supernovas).saturating_sub(1)
             + self.new_flames
             + self.new_lightnings
             + 2 * self.new_hypercubes
-            + 3 * self.new_supernovas
             + 8 * self.largest.saturating_sub(5)
             + cleared
     }
@@ -96,6 +99,18 @@ impl Sim {
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
             add(&mut m.tally);
         }
+    }
+
+    /// How many gems the moves under way have cleared together.
+    pub fn gems_cleared(&self) -> u32 {
+        self.active.iter().map(|m| m.tally.gems).sum()
+    }
+
+    /// How many waves of matches one of the moves under way has made, the first included: the most of any,
+    /// as those of different moves do not add up.
+    pub fn cascades(&self) -> u32 {
+        let waves = self.active.iter().map(|m| m.tally.waves);
+        waves.max().unwrap_or(0)
     }
 
     /// Rate all the moves under way together, and pay a compliment if they have become good enough
@@ -229,20 +244,6 @@ mod tests {
                 },
                 4,
             ),
-            (
-                Tally {
-                    supernovas: 2,
-                    ..none
-                },
-                7,
-            ),
-            (
-                Tally {
-                    new_supernovas: 2,
-                    ..none
-                },
-                6,
-            ),
             (Tally { largest: 5, ..none }, 0),
             (Tally { largest: 7, ..none }, 16),
             (Tally { gems: 14, ..none }, 0),
@@ -252,6 +253,27 @@ mod tests {
         for (tally, rating) in ratings {
             assert_eq!(tally.rating(), rating, "{tally:?}");
         }
+    }
+
+    #[test]
+    fn a_supernova_gem_counts_as_a_flame_gem_and_a_lightning_gem() {
+        let mut made = Tally::default();
+        made.add_match(6, [SpecialKind::Supernova].into_iter());
+        assert_eq!((made.new_flames, made.new_lightnings), (1, 1));
+        // Another 8 for a match of six.
+        assert_eq!(made.rating(), 10);
+        let mut gone = Tally::default();
+        gone.add_detonation(SpecialKind::Supernova);
+        assert_eq!((gone.flames, gone.lightnings), (1, 1));
+        assert_eq!(gone.rating(), 2);
+    }
+
+    #[test]
+    fn overlapping_moves_add_up_their_gems_but_not_their_cascades() {
+        let sim = sim_with(&[triples(2), triples(3)]);
+        assert_eq!((sim.gems_cleared(), sim.cascades()), (15, 3));
+        let idle = sim_with(&[]);
+        assert_eq!((idle.gems_cleared(), idle.cascades()), (0, 0));
     }
 
     #[test]

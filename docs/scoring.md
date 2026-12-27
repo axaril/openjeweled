@@ -29,7 +29,10 @@ Crossing lines share their intersection and count as one group. Creating a speci
 | --- | --- |
 | Flame | 20 for firing, plus 20 per ordinary gem hit |
 | Blazing Speed blast | 20 per ordinary gem hit |
-| Lightning, Supernova or Hypercube | 50 per ordinary gem hit |
+| Lightning or Hypercube | 50 per ordinary gem hit |
+| Supernova | 20 for firing, plus 20 per ordinary gem hit in the 3 × 3 area around it and 50 per ordinary gem hit elsewhere |
+
+A Supernova combines a Lightning and a Flame, and each gem pays for only one of them. In the middle of a full board of ordinary gems it reaches 39 cells. If a triple along its row sets it off from the middle, 6 other gems around it burn and 30 are struck, for `20 + 6 × 20 + 30 × 50 = 1,640`, besides the match.
 
 An explosion that triggers another special lets that special score its own detonation. Targets already marked for destruction cannot pay again. [`explode`](../src/sim/specials/explosions.rs) awards the points when it selects targets, even when individual strikes arrive later.
 
@@ -45,9 +48,20 @@ An explosion that triggers another special lets that special score its own deton
 
 **Alchemy example.** At board multiplier ×2, a first triple that starts a speed streak pays `50 × 5 × 2 = 500` plus `200 × 2 = 400`. The score increases by **900**. With no further matches or explosions, `MoveFinished` reports **500** because [`credit_speed`](../src/sim/modes/speed.rs) adds the bonus directly to the score. The listed bonus rises by 100 per qualifying swap from 200 to 1,000.
 
+## Gem and cascade counts
+
+While moves run, [two counts](../src/ui/counts.rs) can come up below the score, or inside its strip in portrait. Both use the same tallies as the compliments.
+
+| Count | Appears at | Meaning |
+| --- | --- | --- |
+| GEMS | 10 | Gems cleared by all active moves together, explosions included |
+| CASCADES | 3 | Waves of matches, counting the first. With several active moves, the highest of them |
+
+A count that rises is shown anew. Otherwise it fades after 1.6 seconds, even if its move is over by then.
+
 ## Compliments and replay eligibility
 
-[`Tally::rating`](../src/sim/compliments.rs) rewards waves, gems cleared, the largest group, and specials created or detonated. Multiple matches by one move on one tick count as one wave. The game sums ratings across active moves and announces the highest newly reached tier. A one-tier dip alone does not reset the announcement.
+[`Tally::rating`](../src/sim/compliments.rs) rewards waves, gems cleared, the largest group, and specials created or detonated. A Supernova counts as both a Flame and a Lightning. Multiple matches by one move on one tick count as one wave. The game sums ratings across active moves and announces the highest newly reached tier. A one-tier dip alone does not reset the announcement.
 
 | Minimum rating | 3 | 6 | 12 | 20 | 30 | 45 |
 | --- | --- | --- | --- | --- | --- | --- |

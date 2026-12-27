@@ -28,6 +28,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
 | Panel borders and the glow around the pointer | [Panel logic](../src/ui/panel.rs), [panel shader](../src/ui/panel.wesl) |
 | Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
+| Gem and cascade counts | [Counts](../src/ui/counts.rs) |
 | Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 
 The UI spawns separate arrangements for both orientations. `Shown` combines an orientation with a `When` condition. A dialog can remain visible while sliding away. Button input checks usability against the current game state. If a control looks right but misses clicks, compare its transform and hit area with `Places` and verify `Shown::usable`.

@@ -557,7 +557,8 @@ fn a_matched_supernova_gem_destroys_three_rows_and_columns() {
     );
     // Two rows, as there is none below, and what three columns have above those. The match took three.
     let hit = 2 * SIZE + 3 * (SIZE - 2);
-    assert_eq!(nova.points as usize, 50 * (hit - 3));
+    // Beside it are four that the match did not take, which count as burnt, like those of a flame gem.
+    assert_eq!(nova.points as usize, 50 * (hit - 3 - 4) + 20 + 20 * 4);
     assert!(sim.is_detonating());
     let mut struck = Vec::new();
     for tick in 1..=300 {

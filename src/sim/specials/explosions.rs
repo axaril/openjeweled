@@ -55,7 +55,7 @@ impl Detonation {
     fn hits(&self, y: f32, gem: &Gem, col: usize) -> bool {
         let (down, across) = (gem.y - y, col.abs_diff(self.at.col));
         match self.kind {
-            SpecialKind::Flame => across <= 1 && down.abs() < BLAST_REACH,
+            SpecialKind::Flame => self.burns(y, gem, col),
             // Of a column of gems falling past, exactly one is level with it.
             SpecialKind::Lightning => across == 0 || (-0.5..0.5).contains(&down),
             SpecialKind::Hypercube => {
@@ -64,6 +64,11 @@ impl Detonation {
             // The same for three rows and columns.
             SpecialKind::Supernova => across <= 1 || (-1.5..1.5).contains(&down),
         }
+    }
+
+    /// Whether that gem is within reach of a flame gem that goes off here.
+    fn burns(&self, y: f32, gem: &Gem, col: usize) -> bool {
+        col.abs_diff(self.at.col) <= 1 && (gem.y - y).abs() < BLAST_REACH
     }
 }
 
@@ -220,6 +225,8 @@ impl Sim {
         let mut hits = 0;
         // Those of them that are not special.
         let mut ordinary = 0;
+        // Those of these that are as close as a flame gem reaches.
+        let mut burnt = 0;
         // Hypercubes that go along with one that destroys the whole board.
         let mut spent = 0;
         let now = self.tick;
@@ -239,6 +246,7 @@ impl Sim {
             hits += 1;
             let is_special = gem.special.is_some();
             ordinary += u32::from(!is_special);
+            burnt += u32::from(!is_special && detonation.burns(y, gem, p.col));
             if gem.is_hypercube() {
                 // It goes on to destroy the colour of what set it off.
                 gem.color = color;
@@ -281,7 +289,7 @@ impl Sim {
             targets.reverse();
             self.plan_leaps(detonation, y, &struck, &targets);
         }
-        let points = self.award(explosion_points(kind, is_blaze, ordinary), cause);
+        let points = self.award(explosion_points(kind, is_blaze, ordinary, burnt), cause);
         if !is_blaze {
             self.stats.add_detonations(kind, 1 + spent);
         }

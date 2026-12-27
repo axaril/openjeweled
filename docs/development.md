@@ -60,7 +60,7 @@ try {
 }
 ```
 
-Leave `BEGILDED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
+Leave `BEGILDED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `counts` for the gem and cascade counts, `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
 
 ## Web build
 

@@ -94,6 +94,9 @@ pub struct Places {
     pub(super) scale: f32,
     /// The strip with the score.
     pub(super) score: Rect,
+    /// The right ends of the counts of gems and of cascades, which come and go, and the size of their text.
+    pub(super) counts: [Vec2; 2],
+    pub(super) count_text: f32,
     /// The bars above and below the board, and the size of the text in them.
     pub(super) bars: [Rect; 2],
     pub(super) bar_text: f32,
@@ -126,6 +129,12 @@ impl Places {
         Self {
             scale: 1.0,
             score: strip(Vec2::new(LEFT, BOARD.y), SIDEBAR, 138.0),
+            // Below the score.
+            counts: [
+                Vec2::new(RIGHT - INSET, BOARD.y + 200.0),
+                Vec2::new(RIGHT - INSET, BOARD.y + 268.0),
+            ],
+            count_text: 52.0,
             bars: bars(32.0),
             bar_text: 24.0,
             buttons: Grid {
@@ -161,6 +170,12 @@ impl Places {
         Self {
             scale: SCALE,
             score: strip(Vec2::new(LEFT, TOP), BOARD_SIZE, HEADER),
+            // Between the heading of the score and the level, as there is no room elsewhere.
+            counts: [
+                Vec2::new(LEFT + 515.0, TOP + 34.0 * SCALE),
+                Vec2::new(LEFT + 820.0, TOP + 34.0 * SCALE),
+            ],
+            count_text: 40.0,
             bars: bars(BAR_ROOM - 2.0 * BAR_GAP),
             bar_text: 38.0,
             buttons: Grid {
