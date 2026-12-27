@@ -3,6 +3,8 @@
 use super::{
     Places, Shown, When,
     intro::{LONGEST_FRAME, ease_out},
+    panel,
+    result::{self, Unfolding},
     show_and_hide,
 };
 use crate::{
@@ -43,7 +45,7 @@ impl Dialogs {
     }
 }
 
-/// The place of a dialog in [`Dialogs`]. All pages of the result move as one.
+/// The place of a dialog in [`Dialogs`]. The pieces of the result come and go as one.
 fn index(when: When) -> Option<usize> {
     let when = match when {
         When::Result { .. } => When::Over,
@@ -79,7 +81,10 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (
                 come_and_go,
-                arrange.run_if(resource_changed::<Dialogs>),
+                result::unfold,
+                result::stretch.run_if(resource_changed::<Unfolding>),
+                panel::refit,
+                arrange.run_if(resource_changed::<Dialogs>.or_else(resource_changed::<Unfolding>)),
                 show_and_hide,
             )
                 .chain()
@@ -140,6 +145,7 @@ fn come_and_go(
 
 fn arrange(
     dialogs: Res<Dialogs>,
+    unfolding: Res<Unfolding>,
     mut dimmers: Query<(&Shown, &mut Sprite), With<Dimmer>>,
     mut parts: Query<(&Shown, &Part, &mut Transform)>,
 ) {
@@ -149,14 +155,14 @@ fn arrange(
     }
     for (shown, Part(home), mut transform) in &mut parts {
         let progress = dialogs.progress(shown.when).unwrap_or(0.0);
-        transform.translation.y = home - depth(progress);
+        transform.translation.y = home - depth(progress) - unfolding.drop(shown.when, shown.on);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::result::Page;
+    use crate::game::Section;
 
     #[test]
     fn a_dialog_ends_in_its_place_and_goes_back_out_of_sight() {
@@ -187,7 +193,7 @@ mod tests {
             let debug = crate::ui::debug::area(&places);
             let areas = [
                 places.menu().area,
-                places.result_area(Page::Folded, true),
+                places.result_area(true, Some(Section::Leaderboard), Variant::Classic),
                 places.settings().area,
                 places.choice().area,
                 places.choice().area,

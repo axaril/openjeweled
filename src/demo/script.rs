@@ -5,7 +5,7 @@ use crate::{
     game::{Action, Game, Section},
     graphics::background::Backdrop,
     sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
-    ui::{Page, Places},
+    ui::Places,
     window::layout::{Orientation, cell_center, pos_center},
 };
 use bevy::prelude::*;
@@ -27,9 +27,15 @@ const BACK: Spot = |places| places.choice().buttons.middle(2);
 const SETTINGS: Spot = |places| places.title_menu().middle(3);
 
 /// The middle of a button of the result, with this unfolded.
-fn result_button(places: &Places, page: Page, has_replay: bool, action: Action) -> Vec2 {
+fn result_button(
+    places: &Places,
+    unfolded: Option<Section>,
+    variant: Variant,
+    has_replay: bool,
+    action: Action,
+) -> Vec2 {
     places
-        .result_button(page, has_replay, action)
+        .result_button(has_replay, unfolded, variant, action)
         .expect("there is one")
 }
 
@@ -740,8 +746,8 @@ fn blitz() -> Vec<Step> {
 fn best() -> Vec<Step> {
     use Step::*;
     const WATCH: Spot = |places| {
-        let page = Page::Statistics(Variant::Blitz);
-        result_button(places, page, true, Action::Replay)
+        let unfolded = Some(Section::Statistics);
+        result_button(places, unfolded, Variant::Blitz, true, Action::Replay)
     };
     vec![
         NewBlitz(7),
@@ -879,9 +885,14 @@ fn over() -> Vec<Step> {
         Check("the game is over", |g| g.is_over() && g.score() > 0),
         Shot("24h-result"),
         Press(|places| {
-            let page = Page::Statistics(Variant::Classic);
-            result_button(places, page, false, Action::Unfold(Section::Leaderboard))
+            let action = Action::Unfold(Section::Leaderboard);
+            let unfolded = Some(Section::Statistics);
+            result_button(places, unfolded, Variant::Classic, false, action)
         }),
+        Wait(0.08),
+        Shot("24h1a-unfolding"),
+        Wait(0.08),
+        Shot("24h1b-unfolding"),
         Wait(0.5),
         Check("the leaderboard is unfolded", |g| {
             g.unfolded() == Some(Section::Leaderboard)
@@ -889,12 +900,13 @@ fn over() -> Vec<Step> {
         Shot("24h2-leaderboard"),
         Press(|places| {
             let action = Action::Unfold(Section::Leaderboard);
-            result_button(places, Page::Leaderboard, false, action)
+            let unfolded = Some(Section::Leaderboard);
+            result_button(places, unfolded, Variant::Classic, false, action)
         }),
         Wait(0.5),
         Check("everything is folded", |g| g.unfolded().is_none()),
         Shot("24h3-folded"),
-        Press(|places| result_button(places, Page::Folded, false, Action::NewGame)),
+        Press(|places| result_button(places, None, Variant::Classic, false, Action::NewGame)),
         Wait(0.75),
         Shot("24i-next-scene"),
         Wait(2.5),

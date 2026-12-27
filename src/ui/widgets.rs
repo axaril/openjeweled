@@ -169,7 +169,7 @@ fn thicken_rules(
 }
 
 /// A horizontal line around `middle`.
-fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
+pub fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
     (
         Rule,
         Sprite::from_color(RULE, Vec2::new(width, LINE)),
@@ -261,24 +261,37 @@ pub fn spawn_rows(
     grid: &Grid,
     z: f32,
 ) {
-    let (size, scale) = (grid.size, grid.scale);
-    let above = Vec2::Y * size.y / 2.0;
-    for (i, &(label, note, action)) in rows.iter().enumerate() {
-        let middle = grid.middle(i);
+    let size = grid.size;
+    for (i, &row) in rows.iter().enumerate() {
         if i % grid.per_column == 0 {
-            commands.spawn((shown, rule(middle - above, size.x, z)));
+            let above = grid.middle(i) - Vec2::Y * size.y / 2.0;
+            commands.spawn((shown, rule(above, size.x, z)));
         }
-        commands.spawn((shown, rule(middle + above, size.x, z)));
-        let half = size.x / 2.0;
-        // Over the rules.
-        let place = at(middle, z + 1.0);
-        let area = size + Vec2::new(2.0 * BLEED * scale, LINE);
-        commands
-            .spawn((shown, button(action, place, area)))
-            .with_children(|row| {
-                spawn_label_and_note(row, label, note, -half, half, scale);
-            });
+        spawn_row(commands, shown, row, grid, i, z);
     }
+}
+
+/// One of those, with only the rule below it.
+pub fn spawn_row(
+    commands: &mut Commands,
+    shown: Shown,
+    (label, note, action): (&str, &str, Action),
+    grid: &Grid,
+    i: usize,
+    z: f32,
+) {
+    let (size, scale, middle) = (grid.size, grid.scale, grid.middle(i));
+    let below = middle + Vec2::Y * size.y / 2.0;
+    commands.spawn((shown, rule(below, size.x, z)));
+    let half = size.x / 2.0;
+    // Over the rules.
+    let place = at(middle, z + 1.0);
+    let area = size + Vec2::new(2.0 * BLEED * scale, LINE);
+    commands
+        .spawn((shown, button(action, place, area)))
+        .with_children(|row| {
+            spawn_label_and_note(row, label, note, -half, half, scale);
+        });
 }
 
 /// Buttons that are each a strip, with a square before the label.

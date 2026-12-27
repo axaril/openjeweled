@@ -23,9 +23,6 @@ mod widgets;
 
 pub use intro::{Cue, Intro, Unready};
 pub use places::Places;
-// Only the demo needs it.
-#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
-pub use result::Page;
 
 use crate::{
     game::{Action, Game},
@@ -61,10 +58,10 @@ enum When {
     ReplayOffered,
     Replaying,
     Menu,
-    /// The result of a game, whatever is unfolded, and what is on it for one page.
+    /// The result of a game, and the pieces that are on it.
     Over,
     Result {
-        page: result::Page,
+        piece: result::Piece,
         /// Whether there is a replay of the best move.
         has_replay: bool,
     },
@@ -93,8 +90,8 @@ impl When {
             When::Replaying => game.is_replaying(),
             When::Menu => game.is_paused(),
             When::Over => game.is_over(),
-            When::Result { page, has_replay } => {
-                game.is_over() && result::is_current(page, has_replay, game)
+            When::Result { has_replay, .. } => {
+                game.is_over() && has_replay == game.has_best_replay()
             }
             When::Debug => game.is_debugging(),
         }
@@ -201,19 +198,21 @@ fn show_and_hide(
     game: Res<Game>,
     orientation: Res<Orientation>,
     dialogs: Res<Dialogs>,
+    unfolding: Res<result::Unfolding>,
     mut items: Query<(&Shown, &mut Visibility)>,
 ) {
     for (shown, mut visibility) in &mut items {
         let is_shown = match dialogs.progress(shown.when) {
             // Also while it goes away.
             Some(progress) => {
-                let is_page = match shown.when {
-                    When::Result { page, has_replay } => {
-                        result::is_current(page, has_replay, &game)
+                let is_there = match shown.when {
+                    When::Result { piece, has_replay } => {
+                        has_replay == game.has_best_replay()
+                            && unfolding.shows(piece, game.variant())
                     }
                     _ => true,
                 };
-                shown.on == *orientation && progress > 0.0 && is_page
+                shown.on == *orientation && progress > 0.0 && is_there
             }
             None => shown.now(&game, *orientation),
         };

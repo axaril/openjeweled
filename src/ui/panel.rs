@@ -40,7 +40,7 @@ pub fn plugin(app: &mut App) {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
-struct PanelMaterial {
+pub struct PanelMaterial {
     #[uniform(0)]
     look: Look,
 }
@@ -82,12 +82,21 @@ impl Style {
 #[require(Visibility)]
 pub struct Panel {
     size: Vec2,
+    /// How much higher it is at the moment, see [`Panel::stretch`].
+    more: f32,
     style: Style,
 }
 
 fn panel(area: Rect, style: Style, z: f32) -> (Panel, Transform) {
     let size = area.size();
-    (Panel { size, style }, at(area.center(), z))
+    (
+        Panel {
+            size,
+            more: 0.0,
+            style,
+        },
+        at(area.center(), z),
+    )
 }
 
 /// A strip behind the board and everything on it.
@@ -115,13 +124,35 @@ fn spawn_board(mut commands: Commands) {
     }
 }
 
+impl Panel {
+    /// Make it so much higher than it was spawned, around the same middle.
+    pub fn stretch(&mut self, more: f32) {
+        self.more = more;
+    }
+}
+
+/// Redraw the panels that have been stretched.
+pub fn refit(
+    mut materials: ResMut<Assets<PanelMaterial>>,
+    mut panels: Query<(&Panel, &mut Transform, &MeshMaterial2d<PanelMaterial>), Changed<Panel>>,
+) {
+    for (panel, mut place, material) in &mut panels {
+        let height = panel.size.y + panel.more;
+        // The mesh stays as it is. The border does not get thicker, as the shader knows the size.
+        place.scale.y = (height + 2.0 * MARGIN) / (panel.size.y + 2.0 * MARGIN);
+        if let Some(mut material) = materials.get_mut(&material.0) {
+            material.look.half_size.y = height / 2.0;
+        }
+    }
+}
+
 fn draw(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<PanelMaterial>>,
     panels: Query<(Entity, &Panel)>,
 ) {
-    for (entity, &Panel { size, style }) in &panels {
+    for (entity, &Panel { size, style, .. }) in &panels {
         let look = Look {
             half_size: size / 2.0,
             pointer: Vec2::ZERO,

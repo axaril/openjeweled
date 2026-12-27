@@ -31,7 +31,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Gem and cascade counts | [Counts](../src/ui/counts.rs) |
 | Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 
-The UI spawns separate arrangements for both orientations. `Shown` combines an orientation with a `When` condition. A dialog can remain visible while sliding away. Button input checks usability against the current game state. If a control looks right but misses clicks, compare its transform and hit area with `Places` and verify `Shown::usable`.
+The UI spawns separate arrangements for both orientations. `Shown` combines an orientation with a `When` condition. A dialog can remain visible while sliding away. Button input checks usability against the current game state. The result of a game is one dialog whose sections unfold: `Unfolding` in [`result.rs`](../src/ui/result.rs) shifts its pieces and stretches its panel around the middle of the view. If a control looks right but misses clicks, compare its transform and hit area with `Places` and verify `Shown::usable`.
 
 The lower bar shows Classic level progress or the remaining fraction of the last minute. It stays full above 60 seconds and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
 
