@@ -27,10 +27,10 @@ pub enum Setup {
 
 /// The longest line that a swap can complete: two gems on each side of the one that moves. In a
 /// longer one, three or more must be next to each other before.
-const LONGEST: usize = 5;
+const LONGEST: usize = 6;
 
 /// How many rows the fourth gem falls. It has to take longer than the swap.
-const LIFT: usize = 5;
+const LIFT: usize = 6;
 
 impl Setup {
     /// The lengths there are of each, for which `ui/debug.rs` has buttons.

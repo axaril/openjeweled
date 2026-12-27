@@ -120,6 +120,8 @@ pub struct Lights {
     pub fires: Vec<Vec4>,
     /// Lightning gems.
     pub storms: Vec<Vec4>,
+    /// Supernova gems.
+    pub novas: Vec<Vec4>,
 }
 
 /// A special gem as the shader wants it. `brightness` is 0 to 1.

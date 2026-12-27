@@ -82,6 +82,8 @@ struct Gem {
     fires: array<vec4<f32>, MAX_LIGHTS>,
     /// The lightning gems, in the same way.
     storms: array<vec4<f32>, MAX_LIGHTS>,
+    /// The supernova gems.
+    novas: array<vec4<f32>, MAX_LIGHTS>,
     rim_start: f32,
     rim_width: f32,
     refraction: f32,

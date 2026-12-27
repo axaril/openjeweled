@@ -61,6 +61,7 @@ impl Detonation {
             SpecialKind::Hypercube => {
                 self.color == EVERY_COLOR || !gem.is_hypercube() && gem.color == self.color
             }
+            SpecialKind::Supernova => across <= 1 || (-1.5..1.5).contains(&down),
         }
     }
 }

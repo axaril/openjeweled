@@ -190,7 +190,8 @@ pub fn earned_specials(cells: &[Pos], origin: Pos) -> Vec<Earned> {
         let kind = match line.len {
             0..=3 => continue,
             4 => SpecialKind::Flame,
-            _ => SpecialKind::Hypercube,
+            5 => SpecialKind::Hypercube,
+            _ => SpecialKind::Supernova,
         };
         let is_free = |p: &Pos| earned.iter().all(|e| e.at != *p);
         let at = if is_free(&origin) {

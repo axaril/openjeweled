@@ -367,6 +367,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
                     SpecialKind::Flame => Sound::MakeFlame,
                     SpecialKind::Lightning => Sound::MakeLightning,
                     SpecialKind::Hypercube => Sound::Five,
+                    SpecialKind::Supernova => Sound::MakeLightning,
                 }));
             }
             Event::Exploded(e) => {
@@ -374,6 +375,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
                     SpecialKind::Flame => Sound::Blast,
                     SpecialKind::Lightning => Sound::Zap,
                     SpecialKind::Hypercube => Sound::Jolt,
+                    SpecialKind::Supernova => Sound::Zap,
                 });
                 // The others take a while to break anything.
                 if e.kind == SpecialKind::Flame {

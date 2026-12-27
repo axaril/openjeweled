@@ -105,7 +105,9 @@ pub(super) fn explosion_points(kind: SpecialKind, is_blaze: bool, gems: u32) -> 
     match kind {
         SpecialKind::Flame if is_blaze => BLAST_POINTS * gems,
         SpecialKind::Flame => FLAME_POINTS + BLAST_POINTS * gems,
-        SpecialKind::Lightning | SpecialKind::Hypercube => STRIKE_POINTS * gems,
+        SpecialKind::Lightning | SpecialKind::Hypercube | SpecialKind::Supernova => {
+            STRIKE_POINTS * gems
+        }
     }
 }
 

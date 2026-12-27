@@ -30,6 +30,9 @@ pub enum SpecialKind {
     /// Five or more in a line. It has no colour and matches nothing. When swapped with a gem,
     /// it stays where it is and destroys all gems of that colour; with another hypercube, the whole board.
     Hypercube,
+    /// Six or more in a line. When matched, it destroys gems in a 3x3 radius as well
+    /// as the corresponding rows and columns.
+    Supernova,
 }
 
 /// A special gem that a match has earned, and the cell where it appears.

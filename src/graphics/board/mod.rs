@@ -315,6 +315,7 @@ fn add_light(lights: &mut Lights, gem: &Gem, pose: &Pose, shine: f32) {
         Some(SpecialKind::Flame) => &mut lights.fires,
         Some(SpecialKind::Lightning) => &mut lights.storms,
         Some(SpecialKind::Hypercube) | None => return,
+        Some(SpecialKind::Supernova) => &mut lights.novas,
     };
     let middle = pose.transform().translation.xy();
     kind.push(gem::light(gem.id, middle, shine * pose.alpha));

@@ -20,10 +20,12 @@ pub(super) struct Tally {
     pub(super) flames: u32,
     pub(super) lightnings: u32,
     pub(super) hypercubes: u32,
+    pub(super) supernovas: u32,
     /// Special gems that it made.
     pub(super) new_flames: u32,
     pub(super) new_lightnings: u32,
     pub(super) new_hypercubes: u32,
+    pub(super) new_supernovas: u32,
     /// How many gems its largest match had.
     pub(super) largest: u32,
     /// Gems cleared, including those that became special gems.
@@ -36,6 +38,7 @@ impl Tally {
             SpecialKind::Flame => &mut self.flames,
             SpecialKind::Lightning => &mut self.lightnings,
             SpecialKind::Hypercube => &mut self.hypercubes,
+            SpecialKind::Supernova => &mut self.supernovas,
         } += 1;
     }
 
@@ -47,6 +50,7 @@ impl Tally {
                 SpecialKind::Flame => &mut self.new_flames,
                 SpecialKind::Lightning => &mut self.new_lightnings,
                 SpecialKind::Hypercube => &mut self.new_hypercubes,
+            SpecialKind::Supernova => &mut self.new_supernovas,
             } += 1;
         }
     }

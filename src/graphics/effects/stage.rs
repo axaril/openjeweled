@@ -102,6 +102,7 @@ impl Stage<'_, '_> {
                 SpecialKind::Flame => self.ignite(earned.at),
                 SpecialKind::Lightning => self.charge(earned.at, m.color),
                 SpecialKind::Hypercube => self.unfold(earned.at),
+                SpecialKind::Supernova => self.supercharge(earned.at, m.color),
             }
         }
         let middle = m.cells.iter().map(center).sum::<Vec2>() / m.cells.len() as f32;
@@ -121,6 +122,10 @@ impl Stage<'_, '_> {
                 self.strike(center, explosion.color, reach);
             }
             SpecialKind::Hypercube => self.refract(center, explosion),
+            SpecialKind::Supernova => {
+                let reach = strike_reach(explosion.y, explosion.col);
+                self.strike(center, explosion.color, reach);
+            }
         }
         if explosion.points > 0 {
             // Lower, to keep clear of the points for the match.
@@ -275,6 +280,11 @@ impl Stage<'_, '_> {
         let place = at(center, z::SHARDS + 1.0);
         let effect = self.play(|art| &art.unfold, place, UNFOLD_LIFE);
         self.follow_gem(effect, p);
+    }
+
+    fn supercharge(&mut self, p: Pos, color: usize) {
+        self.ignite(p);
+        self.charge(p, color);
     }
 
     /// A lightning gem goes off, along its row and its column. `reach` is how many cells it goes.
