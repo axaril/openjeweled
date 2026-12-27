@@ -2,7 +2,7 @@
 //!
 //! `ignite` draws the making of a flame gem, `charge` that of a lightning gem, and `unfold` that of
 //! a hypercube. `blast` draws the explosion of a flame gem, `strike` a lightning gem going off, and
-//! `chain` and `flare` a hypercube going off. `burst` is what they share.
+//! `chain` and `flare` a hypercube going off. A supernova gem goes off with `strike` and `sun`. `burst` is what they share.
 
 use bevy::prelude::*;
 
@@ -13,6 +13,7 @@ pub mod charge;
 pub mod flare;
 pub mod ignite;
 pub mod strike;
+pub mod sun;
 pub mod unfold;
 
 pub fn plugin(app: &mut App) {
@@ -24,6 +25,7 @@ pub fn plugin(app: &mut App) {
         unfold::plugin,
         flare::plugin,
         strike::plugin,
+        sun::plugin,
         chain::plugin,
     ));
 }

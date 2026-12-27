@@ -50,7 +50,7 @@ impl Tally {
                 SpecialKind::Flame => &mut self.new_flames,
                 SpecialKind::Lightning => &mut self.new_lightnings,
                 SpecialKind::Hypercube => &mut self.new_hypercubes,
-            SpecialKind::Supernova => &mut self.new_supernovas,
+                SpecialKind::Supernova => &mut self.new_supernovas,
             } += 1;
         }
     }
@@ -63,9 +63,11 @@ impl Tally {
             + (2 * self.flames).saturating_sub(1)
             + (5 * self.lightnings / 2).saturating_sub(1)
             + (3 * self.hypercubes).saturating_sub(1)
+            + (4 * self.supernovas).saturating_sub(1)
             + self.new_flames
             + self.new_lightnings
             + 2 * self.new_hypercubes
+            + 3 * self.new_supernovas
             + 8 * self.largest.saturating_sub(5)
             + cleared
     }
@@ -226,6 +228,20 @@ mod tests {
                     ..none
                 },
                 4,
+            ),
+            (
+                Tally {
+                    supernovas: 2,
+                    ..none
+                },
+                7,
+            ),
+            (
+                Tally {
+                    new_supernovas: 2,
+                    ..none
+                },
+                6,
             ),
             (Tally { largest: 5, ..none }, 0),
             (Tally { largest: 7, ..none }, 16),

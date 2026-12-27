@@ -234,12 +234,14 @@ mod tests {
             Setup::Special(SpecialKind::Flame),
             Setup::Special(SpecialKind::Lightning),
             Setup::Special(SpecialKind::Hypercube),
+            Setup::Special(SpecialKind::Supernova),
             Setup::Line(5),
             Setup::Line(8),
             Setup::Multi(4),
             Setup::Multi(8),
             Setup::Waiting(4),
             Setup::Waiting(5),
+            Setup::Waiting(6),
         ] {
             let mut session = Session::new(3, Variant::Classic);
             while !session.sim().is_settled() {

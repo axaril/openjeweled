@@ -100,12 +100,27 @@ impl Gem {
         self.state == GemState::Free && self.fuse.is_none() && self.y == row as f32
     }
 
+    /// Whether it is surrounded by fire. A supernova gem has the fire of a flame gem and the lightning of a
+    /// lightning gem.
+    pub fn burns(&self) -> bool {
+        self.is_flame() || self.is_supernova()
+    }
+
+    /// Whether it is surrounded by lightning.
+    pub fn sparks(&self) -> bool {
+        self.is_lightning() || self.is_supernova()
+    }
+
     pub fn is_flame(&self) -> bool {
         self.special == Some(SpecialKind::Flame)
     }
 
     pub fn is_lightning(&self) -> bool {
         self.special == Some(SpecialKind::Lightning)
+    }
+
+    pub fn is_supernova(&self) -> bool {
+        self.special == Some(SpecialKind::Supernova)
     }
 
     pub fn is_hypercube(&self) -> bool {

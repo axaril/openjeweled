@@ -35,7 +35,7 @@ The lower bar shows Classic level progress or the remaining fraction of the last
 ## From board state to pixels
 
 1. [Board drawing](../src/graphics/board/mod.rs) tracks entities by gem ID so the same entity can follow a gem between cells. [`Pose::of`](../src/graphics/board/pose.rs) translates height, swap progress and clear endings into position, size, opacity and depth.
-2. [Gem rendering](../src/graphics/gem/mod.rs) builds meshes from cuts and facets. [`gem.wesl`](../src/graphics/gem/gem.wesl) handles turning, refraction and lighting. Flame and Lightning add auras. A Hypercube replaces the normal gem view.
+2. [Gem rendering](../src/graphics/gem/mod.rs) builds meshes from cuts and facets. [`gem.wesl`](../src/graphics/gem/gem.wesl) handles turning, refraction and lighting. Flame and Lightning add auras, and a Supernova has both. A Hypercube replaces the normal gem view.
 3. [Effects](../src/graphics/effects/mod.rs) read `SimEvent` messages. `stage.rs` creates shards, score popups and announcements. `motion.rs` animates and removes them. [Alchemy tiles](../src/graphics/board/tiles.rs) handle `Flipped` separately.
 
 For layering, consult `layout::z`. Tiles sit behind gems, markers above them, then effects, status, popups, dialogs and the opening curtain.

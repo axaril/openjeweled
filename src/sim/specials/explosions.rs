@@ -28,7 +28,7 @@ const STORM_GAP: f32 = 0.25;
 /// How far the explosion of a flame gem reaches from its centre, in cells: 3 x 3.
 const BLAST_REACH: f32 = 1.5;
 
-/// A lightning gem that has gone off, and when that began and will be over.
+/// A lightning gem or a supernova gem that has gone off, and when that began and will be over.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::sim) struct Storm {
     started: u64,
@@ -61,6 +61,7 @@ impl Detonation {
             SpecialKind::Hypercube => {
                 self.color == EVERY_COLOR || !gem.is_hypercube() && gem.color == self.color
             }
+            // The same for three rows and columns.
             SpecialKind::Supernova => across <= 1 || (-1.5..1.5).contains(&down),
         }
     }
@@ -101,10 +102,7 @@ impl Sim {
         self.storms.retain(|storm| storm.ends > now);
         let mut going_off: Vec<Detonation> = Vec::new();
         for p in positions() {
-            let starting = going_off
-                .iter()
-                .filter(|other| other.kind == SpecialKind::Lightning)
-                .count();
+            let starting = going_off.iter().filter(|other| other.kind.storms()).count();
             let must_wait = self.must_storm_wait(starting);
             if let Some(gem) = self.gem_mut(p)
                 && let Some(fuse) = &mut gem.fuse
@@ -123,7 +121,7 @@ impl Sim {
                 if gem.state != GemState::Free {
                     continue;
                 }
-                if gem.special == Some(SpecialKind::Lightning) && !fuse.spent && must_wait {
+                if gem.special.is_some_and(SpecialKind::storms) && !fuse.spent && must_wait {
                     continue;
                 }
                 let Fuse {
@@ -358,6 +356,12 @@ impl SpecialKind {
     /// Whether this gem, going off, destroys others one after another, while nothing falls.
     pub(in crate::sim) fn strikes(self) -> bool {
         self != Self::Flame
+    }
+
+    /// Whether its lightning goes along rows and columns. Those that do wait for each other, see
+    /// [`STORM_GAP`].
+    pub(in crate::sim) fn storms(self) -> bool {
+        matches!(self, Self::Lightning | Self::Supernova)
     }
 }
 

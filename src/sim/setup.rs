@@ -15,7 +15,7 @@ pub enum Setup {
     Line(usize),
     /// An L or T, of a line of this many and one of three, see [`Setup::MULTIS`].
     Multi(usize),
-    /// A flame gem or a lightning gem, and two gems to match it with. Or a hypercube: if there is
+    /// A flame gem, a lightning gem or a supernova gem, and two gems to match it with. Or a hypercube: if there is
     /// one already, beside it, so that the two can be swapped.
     Special(SpecialKind),
     /// A swap that matches a row of this many but for one, which is still falling into place, see
@@ -27,9 +27,9 @@ pub enum Setup {
 
 /// The longest line that a swap can complete: two gems on each side of the one that moves. In a
 /// longer one, three or more must be next to each other before.
-const LONGEST: usize = 6;
+const LONGEST: usize = 5;
 
-/// How many rows the fourth gem falls. It has to take longer than the swap.
+/// How many rows the last gem falls in [`Setup::Waiting`]. It has to take longer than the swap.
 const LIFT: usize = 6;
 
 impl Setup {
@@ -38,12 +38,13 @@ impl Setup {
     pub const LINES: RangeInclusive<usize> = 4..=SIZE;
     pub const MULTIS: RangeInclusive<usize> = 3..=SIZE;
     #[cfg(test)]
-    pub const WAITS: RangeInclusive<usize> = 4..=LONGEST;
+    pub const WAITS: RangeInclusive<usize> = 4..=LONGEST + 1;
 
     /// Whether part of the line has to match already. The rules leave such a match alone until
-    /// a move reaches it, as its gems have no [`Cause`](super::Cause).
+    /// a move reaches it, as its gems have no [`Cause`](super::Cause). In [`Setup::Waiting`] it only would
+    /// if the last gem had landed.
     fn is_ready_made(self) -> bool {
-        matches!(self, Self::Line(length) | Self::Multi(length) if length > LONGEST)
+        matches!(self, Self::Line(length) | Self::Multi(length) | Self::Waiting(length) if length > LONGEST)
     }
 }
 
@@ -64,10 +65,16 @@ impl Plan {
             .map(move |&p| if p == to { from } else { p })
     }
 
-    /// The gem at the end of the row that is to fall into place, in [`Setup::Waiting`].
+    /// The gem at the end of the row that is to fall into place, in [`Setup::Waiting`]. It is the end
+    /// farther from the swap, so that a swap can complete the rest.
     fn last_to_land(&self) -> Pos {
         let (first, last) = (self.line[0], self.line[self.line.len() - 1]);
-        if self.swap.to == first { last } else { first }
+        let to = self.swap.to;
+        if to.distance(first) < to.distance(last) {
+            last
+        } else {
+            first
+        }
     }
 }
 

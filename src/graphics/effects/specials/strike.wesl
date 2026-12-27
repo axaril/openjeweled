@@ -4,8 +4,10 @@
 // that it strikes charges, then breaks with a flash. The gem in the middle goes first, and the
 // others follow outwards. The beam is gone before the last ones break.
 //
+// A supernova gem has such a beam in each of three rows, every one with bolts of its own.
+//
 // Space: 1 unit is a cell, with the gem at 0 and the row or column along x. Nothing may reach
-// the long sides of the strip, HALF_WIDTH in strike.rs.
+// the long sides of the strip, HALF_WIDTH in strike.rs, farther out by the rows to the side.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
 import openjeweled::graphics::material::bolt::{bolt, zigzag};
@@ -42,13 +44,15 @@ const DECAY: f32 = 0.3;
 const BEAM_LIGHT: f32 = 0.85;
 /// The light of a branch is too faint to see this far from it, in cells.
 const BRANCH_GLOW: f32 = 0.4;
+/// How much larger the flare of the gem is for each row to the side.
+const FLARE_GROWTH: f32 = 0.8;
 
 /// The corners of the board, in cells.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> board: vec4<f32>;
 /// In seconds: how long all of it takes, how much later each gem breaks than the one before it,
 /// when the one in the middle does, and how long the flash of each lasts.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> timing: vec4<f32>;
-/// The colour of the lightning.
+/// The colour of the lightning, and how many rows it destroys to each side of its own.
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> tint: vec4<f32>;
 
 @vertex
@@ -134,17 +138,24 @@ fn branches(p: vec2<f32>, shape: Shape) -> vec4<f32> {
 /// seconds, `world` is where `p` is on the board, and `along` the way that x runs there.
 fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f32> {
     var light = vec3<f32>(0.0);
-    let cell = i32(round(p.x));
-    for (var i = cell - 1; i <= cell + 1; i++) {
-        let r = length(p - vec2<f32>(f32(i), 0.0));
+    let rows = i32(tint.w);
+    let cell = vec2<i32>(round(p));
+    for (var n = 0; n < 9; n++) {
+        let i = cell.x + n % 3 - 1;
+        let row = cell.y + n / 3 - 1;
+        if abs(row) > rows {
+            continue;
+        }
+        let to = vec2<f32>(f32(i), f32(row)) - p;
+        let r = length(to);
         if r >= 1.15 {
             continue;
         }
-        let far = abs(f32(i));
+        let far = f32(max(abs(i), abs(row)));
         let breaks = far * timing.y + timing.z;
         let after = (age - breaks) / timing.w;
         // There is no gem beyond the edge.
-        let at = world + (f32(i) - p.x) * along;
+        let at = world + to.x * along + to.y * vec2<f32>(-along.y, along.x);
         let inside = min(at - board.xy, board.zw - at);
         if after > 1.0 || min(inside.x, inside.y) < 0.0 {
             continue;
@@ -156,7 +167,7 @@ fn charges(p: vec2<f32>, age: f32, world: vec2<f32>, along: vec2<f32>) -> vec3<f
         let power = select(0.15 + 0.6 * hit + 0.5 * tension, 1.0, after >= 0.0) * left * left;
         let glow = vec3<f32>(1.1 * exp(-9.0 * r * r)) + tint.rgb * exp(-3.5 * r * r);
         // The other copy adds the same again in the middle.
-        light += select(1.0, 0.5, i == 0) * glow * power * (1.0 - smoothstep(0.7, 1.15, r));
+        light += select(1.0, 0.5, abs(i) <= rows) * glow * power * (1.0 - smoothstep(0.7, 1.15, r));
     }
     return light;
 }
@@ -217,6 +228,25 @@ fn beam(p: vec2<f32>, age: f32, shape: Shape) -> vec4<f32> {
     return light;
 }
 
+/// The beams of all the rows, premultiplied.
+fn beams(p: vec2<f32>, age: f32, seed: f32) -> vec4<f32> {
+    let rows = i32(tint.w);
+    let shape = shape_at(age, seed);
+    var light = vec4<f32>(0.0);
+    for (var row = -rows; row <= rows; row++) {
+        let q = vec2<f32>(p.x, p.y - f32(row));
+        // The bolts stray into the rows beside theirs, but no farther.
+        let near = 1.0 - smoothstep(1.0, 1.18, abs(q.y));
+        if near <= 0.0 {
+            continue;
+        }
+        let own = Shape(shape.now + 50021 * row, shape.before + 50021 * row, shape.jolt);
+        // Where they meet, the brighter one counts, or the gems there would be washed out.
+        light = max(light, beam(q, age, own) * near);
+    }
+    return light;
+}
+
 @fragment
 fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let p = in.local;
@@ -226,7 +256,8 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     let inside = min(world - board.xy, board.zw - world);
     // A sharp edge, softened by no more than a pixel.
     let on_board = cover(-min(inside.x, inside.y), fwidth(world.x));
-    let sides = 1.0 - smoothstep(1.0, 1.18, abs(p.y));
+    let rows = tint.w;
+    let sides = 1.0 - smoothstep(1.0, 1.18, abs(p.y) - rows);
     // The strip crosses the board from any cell, so about half of it is beyond the edge.
     let shown = on_board * sides;
     if shown <= 0.0 {
@@ -234,10 +265,10 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     }
 
     let age = in.progress * timing.x;
-    var light = beam(p, age, shape_at(age, in.seed));
+    var light = beams(p, age, in.seed);
 
     // The gem flares up. The other copy adds the same again.
-    let r = length(p);
+    let r = length(p) / (1.0 + FLARE_GROWTH * rows);
     let burst = (1.0 - smoothstep(0.0, timing.w, age)) * (1.0 - smoothstep(0.7, 1.15, r));
     light += vec4<f32>(vec3<f32>(0.6 * exp(-9.0 * r * r)) + tint.rgb * 0.5 * exp(-3.0 * r * r), 0.0) * burst;
     light += vec4<f32>(charges(p, age, world, along), 0.0);

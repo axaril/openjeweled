@@ -35,9 +35,11 @@ In a debug build, press **G** to open the [setup dialog](../src/ui/debug.rs). Sh
 | Key | Prepared situation |
 | --- | --- |
 | 1, 2, 3 | Flame, Lightning or Hypercube ready to use |
+| Shift + 1 | Supernova ready to use |
 | 4 through 8 | A line of that length |
 | Shift + 3 through Shift + 8 | Intersecting lines of the chosen length and three |
 | 9 or 0 | A falling gem extends a match to four or five |
+| Shift + 0 | A falling gem extends a match to six |
 | Shift + 9 | A board with no moves |
 
 [`Sim::prepare`](../src/sim/setup.rs) changes a settled board and usually returns a swap to highlight. Waiting setups perform their swap automatically. A board without moves exercises Classic's ending or a timed recolor. Debug setups affect the live game, so use the scripted demo below to keep experiments separate from your saved games.
@@ -58,7 +60,7 @@ try {
 }
 ```
 
-Leave `OPENJEWELED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
+Leave `OPENJEWELED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
 
 ## Web build
 

@@ -51,6 +51,11 @@ const COLUMNS: [&[Group]; 2] = [
                     "3",
                     Action::Prepare(Setup::Special(SpecialKind::Hypercube)),
                 ),
+                (
+                    "SUPERNOVA",
+                    "Shift+1",
+                    Action::Prepare(Setup::Special(SpecialKind::Supernova)),
+                ),
             ],
         },
     ],
@@ -71,6 +76,11 @@ const COLUMNS: [&[Group]; 2] = [
             rows: &[
                 ("WAIT FOR FOURTH", "9", Action::Prepare(Setup::Waiting(4))),
                 ("WAIT FOR FIFTH", "0", Action::Prepare(Setup::Waiting(5))),
+                (
+                    "WAIT FOR SIX",
+                    "Shift+0",
+                    Action::Prepare(Setup::Waiting(6)),
+                ),
                 ("NO MOVES", "Shift+9", Action::Prepare(Setup::Stuck)),
             ],
         },
@@ -208,6 +218,7 @@ mod tests {
             SpecialKind::Flame,
             SpecialKind::Lightning,
             SpecialKind::Hypercube,
+            SpecialKind::Supernova,
         ];
         let setups: Vec<Setup> = (Setup::LINES.map(Setup::Line))
             .chain(Setup::MULTIS.map(Setup::Multi))

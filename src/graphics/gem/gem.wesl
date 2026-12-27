@@ -78,12 +78,10 @@ struct Gem {
     behind_lengths: vec4<f32>,
     front_lengths: vec4<f32>,
     /// The flame gems on the board: x and y in half cells, brightness, and a phase that
-    /// keeps them from flickering in step.
+    /// keeps them from flickering in step. A supernova gem is among these and among the storms.
     fires: array<vec4<f32>, MAX_LIGHTS>,
     /// The lightning gems, in the same way.
     storms: array<vec4<f32>, MAX_LIGHTS>,
-    /// The supernova gems.
-    novas: array<vec4<f32>, MAX_LIGHTS>,
     rim_start: f32,
     rim_width: f32,
     refraction: f32,

@@ -29,7 +29,7 @@ Crossing lines share their intersection and count as one group. Creating a speci
 | --- | --- |
 | Flame | 20 for firing, plus 20 per ordinary gem hit |
 | Blazing Speed blast | 20 per ordinary gem hit |
-| Lightning or Hypercube | 50 per ordinary gem hit |
+| Lightning, Supernova or Hypercube | 50 per ordinary gem hit |
 
 An explosion that triggers another special lets that special score its own detonation. Targets already marked for destruction cannot pay again. [`explode`](../src/sim/specials/explosions.rs) awards the points when it selects targets, even when individual strikes arrive later.
 

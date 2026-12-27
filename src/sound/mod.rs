@@ -363,19 +363,21 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
         match event {
             Event::Matched(m) => {
                 deepest = deepest.max(Some(m.cause.depth));
-                sounds.extend(m.specials.iter().map(|earned| match earned.kind {
-                    SpecialKind::Flame => Sound::MakeFlame,
-                    SpecialKind::Lightning => Sound::MakeLightning,
-                    SpecialKind::Hypercube => Sound::Five,
-                    SpecialKind::Supernova => Sound::MakeLightning,
-                }));
+                for earned in &m.specials {
+                    sounds.extend_from_slice(match earned.kind {
+                        SpecialKind::Flame => &[Sound::MakeFlame],
+                        SpecialKind::Lightning => &[Sound::MakeLightning],
+                        SpecialKind::Hypercube => &[Sound::Five],
+                        SpecialKind::Supernova => &[Sound::MakeFlame, Sound::MakeLightning],
+                    });
+                }
             }
             Event::Exploded(e) => {
-                sounds.push(match e.kind {
-                    SpecialKind::Flame => Sound::Blast,
-                    SpecialKind::Lightning => Sound::Zap,
-                    SpecialKind::Hypercube => Sound::Jolt,
-                    SpecialKind::Supernova => Sound::Zap,
+                sounds.extend_from_slice(match e.kind {
+                    SpecialKind::Flame => &[Sound::Blast],
+                    SpecialKind::Lightning => &[Sound::Zap],
+                    SpecialKind::Hypercube => &[Sound::Jolt],
+                    SpecialKind::Supernova => &[Sound::Blast, Sound::Zap],
                 });
                 // The others take a while to break anything.
                 if e.kind == SpecialKind::Flame {

@@ -14,7 +14,7 @@ use super::{
 const FLAME_POINTS: u32 = 20;
 /// For each gem that a flame gem destroys, or a match made during blazing speed.
 const BLAST_POINTS: u32 = 20;
-/// For each gem that a lightning gem or a hypercube destroys.
+/// For each gem that a lightning gem, a supernova gem or a hypercube destroys.
 const STRIKE_POINTS: u32 = 50;
 /// Blitz, and alchemy blitz as well, multiplies all base points by this. The speed bonus has it included already.
 const BLITZ_FACTOR: u32 = 5;
@@ -132,6 +132,7 @@ mod tests {
         assert_eq!(explosion_points(Flame, true, 8), 160);
         assert_eq!(explosion_points(Lightning, false, 14), 700);
         assert_eq!(explosion_points(Hypercube, false, 12), 600);
+        assert_eq!(explosion_points(Supernova, false, 36), 1_800);
     }
 
     #[test]

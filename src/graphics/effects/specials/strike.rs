@@ -1,4 +1,4 @@
-//! A lightning gem going off, drawn by `strike.wesl`.
+//! A lightning gem or a supernova gem going off, drawn by `strike.wesl`.
 
 use crate::{
     graphics::material::premultiplied_material,
@@ -10,8 +10,8 @@ use bevy::{
     sprite_render::Material2dPlugin,
 };
 
-/// From the middle to the side of the strip it is drawn on, in cells. The shader stays inside
-/// it.
+/// From the middle to the side of the strip it is drawn on, in cells, besides the rows to the side that it
+/// destroys. The shader stays inside it.
 const HALF_WIDTH: f32 = 1.2;
 
 /// How long the flash of a gem that breaks lasts, in seconds.
@@ -25,6 +25,9 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(Material2dPlugin::<StrikeMaterial>::default());
 }
 
+/// How many rows a supernova gem destroys to each side of its own. Those of a lightning gem are 0.
+pub const NOVA_ROWS: usize = 1;
+
 /// Those of one colour that go equally far share one. What else differs between them is in the tag, see [`pack`](super::burst::pack).
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct StrikeMaterial {
@@ -36,20 +39,22 @@ pub struct StrikeMaterial {
     /// [`FLASH`].
     #[uniform(1)]
     timing: Vec4,
-    /// The colour of the lightning, linear. See [`DEEPEN`].
+    /// The colour of the lightning, linear, see [`DEEPEN`], and how many rows it destroys to each side of
+    /// its own.
     #[uniform(2)]
     tint: Vec4,
 }
 
 impl StrikeMaterial {
-    /// `reach` is how many cells the lightning goes. `color` is that of the lightning gem.
-    pub fn new(color: Color, reach: usize) -> Self {
+    /// `reach` is how many cells the lightning goes. `color` is that of the gem. `rows` is how many rows it
+    /// destroys to each side of its own.
+    pub fn new(color: Color, reach: usize, rows: usize) -> Self {
         let corner = |x, y| at(BOARD + Vec2::new(x, y), 0.0).translation.xy() / CELL;
         let (low, high) = (corner(0.0, BOARD_SIZE), corner(BOARD_SIZE, 0.0));
         Self {
             board: Vec4::new(low.x, low.y, high.x, high.y),
             timing: Vec4::new(strike_end(reach), STRIKE_STEP, STRIKE_CHARGE, FLASH),
-            tint: color.to_linear().to_vec3().powf(DEEPEN).extend(1.0),
+            tint: color.to_linear().to_vec3().powf(DEEPEN).extend(rows as f32),
         }
     }
 }
@@ -58,6 +63,6 @@ premultiplied_material!(StrikeMaterial, vertex + fragment "graphics/effects/spec
 
 /// What it is drawn on, once for the row and once, turned, for the column. Long enough to
 /// cross the board from any cell. 1 unit is a cell; see [`SCALE`](super::burst::SCALE).
-pub fn quad() -> Mesh {
-    Rectangle::new(2.0 * SIZE as f32, 2.0 * HALF_WIDTH).into()
+pub fn quad(rows: usize) -> Mesh {
+    Rectangle::new(2.0 * SIZE as f32, 2.0 * (HALF_WIDTH + rows as f32)).into()
 }

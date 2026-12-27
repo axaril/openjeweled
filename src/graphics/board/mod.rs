@@ -13,7 +13,7 @@ use crate::{
     graphics::gem::{
         self, GemMaterial, Lights, aura, flame::FlameMaterial, lightning::LightningMaterial,
     },
-    sim::{COLORS, Gem, SpecialKind, positions},
+    sim::{COLORS, Gem, positions},
     window::layout::{BOARD, BOARD_SIZE, CELL, at, pos_center, visible_if, z},
 };
 use bevy::{ecs::query::QueryData, mesh::MeshTag, platform::collections::HashMap, prelude::*};
@@ -51,9 +51,9 @@ struct GemView {
     /// How far it has turned, from 0 to a full turn. 0 faces the player.
     angle: f32,
     glow: f32,
-    /// The fire, if it is a flame gem.
+    /// The fire, if it is a flame gem or a supernova gem.
     fire: Option<AuraView<FlameMaterial>>,
-    /// The sparks, if it is a lightning gem.
+    /// The sparks, if it is a lightning gem or a supernova gem.
     sparks: Option<AuraView<LightningMaterial>>,
     /// The hypercube that is drawn in its place, if it is one.
     cube: Option<CubeView>,
@@ -245,14 +245,8 @@ fn draw_gems(
             gem,
             angle: view.angle,
         };
-        fires.surround(&mut commands, &art, &turned, &mut view.fire, gem.is_flame());
-        sparks.surround(
-            &mut commands,
-            &art,
-            &turned,
-            &mut view.sparks,
-            gem.is_lightning(),
-        );
+        fires.surround(&mut commands, &art, &turned, &mut view.fire, gem.burns());
+        sparks.surround(&mut commands, &art, &turned, &mut view.sparks, gem.sparks());
         let clock = time.elapsed_secs_wrapped();
         cubes.replace(&mut commands, &art, &turned, view, pose.alpha, clock);
         if parts.transform.translation.z != pose.depth {
@@ -311,14 +305,14 @@ impl GemPartsItem<'_, '_> {
 
 /// Have a special gem shine on the others.
 fn add_light(lights: &mut Lights, gem: &Gem, pose: &Pose, shine: f32) {
-    let kind = match gem.special {
-        Some(SpecialKind::Flame) => &mut lights.fires,
-        Some(SpecialKind::Lightning) => &mut lights.storms,
-        Some(SpecialKind::Hypercube) | None => return,
-        Some(SpecialKind::Supernova) => &mut lights.novas,
-    };
     let middle = pose.transform().translation.xy();
-    kind.push(gem::light(gem.id, middle, shine * pose.alpha));
+    let light = gem::light(gem.id, middle, shine * pose.alpha);
+    if gem.burns() {
+        lights.fires.push(light);
+    }
+    if gem.sparks() {
+        lights.storms.push(light);
+    }
 }
 
 #[cfg(test)]

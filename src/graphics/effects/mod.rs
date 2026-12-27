@@ -71,12 +71,14 @@ fn spawn(
         }
     }
     let events: Vec<&Event> = events.read().map(|SimEvent(event)| event).collect();
+    let is_struck = |event: &&&Event| matches!(event, Event::Struck(_));
+    let struck = events.iter().filter(is_struck).count();
     for (i, event) in events.iter().enumerate() {
         match event {
             Event::Matched(m) => stage.show_match(m, bonus_for(m, &events[i..])),
             Event::Exploded(e) => stage.show_explosion(e),
             Event::Leapt(leap) => stage.leap(leap, false),
-            Event::Struck(gem) => stage.zap(gem),
+            Event::Struck(gem) => stage.zap(gem, struck),
             Event::Praised { tier, .. } => stage.show_compliment(*tier, &compliments),
             Event::LevelDone => stage.show_level_end(&compliments),
             Event::NoMoves => stage.announce("No more moves", 1.8),

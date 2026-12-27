@@ -424,20 +424,23 @@ fn a_new_special_gem_is_safe_from_flame_gems_for_a_while() {
 
 #[test]
 fn a_third_lightning_gem_waits_for_the_second() {
-    let mut sim = board(PLAIN);
-    make_special(&mut sim, 6, 2, SpecialKind::Lightning);
-    // The first strikes both of these at the same moment.
-    make_special(&mut sim, 7, 4, SpecialKind::Lightning);
-    make_special(&mut sim, 5, 2, SpecialKind::Lightning);
-    assert!(sim.swap(swap((6, 2), (7, 2))));
-    step_to_explosion(&mut sim);
-    let mut started = Vec::new();
-    for tick in 1..=300 {
-        let went_off = explosions(&sim.step()).len();
-        started.extend(std::iter::repeat_n(tick, went_off));
+    // Supernova gems count as well.
+    for kind in [SpecialKind::Lightning, SpecialKind::Supernova] {
+        let mut sim = board(PLAIN);
+        make_special(&mut sim, 6, 2, kind);
+        // The first strikes both of these at the same moment.
+        make_special(&mut sim, 7, 4, kind);
+        make_special(&mut sim, 5, 2, kind);
+        assert!(sim.swap(swap((6, 2), (7, 2))));
+        step_to_explosion(&mut sim);
+        let mut started = Vec::new();
+        for tick in 1..=300 {
+            let went_off = explosions(&sim.step()).len();
+            started.extend(std::iter::repeat_n(tick, went_off));
+        }
+        // 0.9 s, and 0.25 s later.
+        assert_eq!(started, [108, 138], "{kind:?}");
     }
-    // 0.9 s, and 0.25 s later.
-    assert_eq!(started, [108, 138]);
 }
 
 #[test]
@@ -536,6 +539,48 @@ fn a_matched_lightning_gem_destroys_its_row_and_column() {
     let order = |a: &(u32, f32, usize), b: &(u32, f32, usize)| a.partial_cmp(b).unwrap();
     expected.sort_by(order);
     struck.sort_by(order);
+    assert_eq!(struck, expected);
+    settle(&mut sim);
+    assert_eq!(sim.gems().count(), SIZE * SIZE);
+}
+
+#[test]
+fn a_matched_supernova_gem_destroys_three_rows_and_columns() {
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 6, 2, SpecialKind::Supernova);
+    assert!(sim.swap(swap((6, 2), (7, 2))));
+    let events = step_to_explosion(&mut sim);
+    let nova = explosions(&events)[0];
+    assert_eq!(
+        (nova.kind, nova.y, nova.col),
+        (SpecialKind::Supernova, 7.0, 2)
+    );
+    // Two rows, as there is none below, and what three columns have above those. The match took three.
+    let hit = 2 * SIZE + 3 * (SIZE - 2);
+    assert_eq!(nova.points as usize, 50 * (hit - 3));
+    assert!(sim.is_detonating());
+    let mut struck = Vec::new();
+    for tick in 1..=300 {
+        for event in sim.step() {
+            if let Event::Struck(gem) = event {
+                struck.push((tick, gem.y as usize, gem.col));
+            }
+        }
+        if struck.len() < hit {
+            assert!(sim.gems().all(|(p, gem)| gem.y == p.row as f32));
+        }
+    }
+    let mut expected: Vec<_> = positions()
+        .filter(|p| p.row >= 6 || p.col.abs_diff(2) <= 1)
+        .map(|p| {
+            let away = (7 - p.row).max(p.col.abs_diff(2)) as f32;
+            // In hundredths of a second.
+            let time = 11.0 * away + 68.0;
+            ((time * 1.2_f32).round() as i32, p.row, p.col)
+        })
+        .collect();
+    expected.sort_unstable();
+    struck.sort_unstable();
     assert_eq!(struck, expected);
     settle(&mut sim);
     assert_eq!(sim.gems().count(), SIZE * SIZE);
@@ -819,10 +864,12 @@ fn matches_of_every_length_can_be_prepared() {
         let kinds: Vec<_> = matched[0].specials.iter().map(|e| e.kind).collect();
         let (gems, expected) = match setup {
             Setup::Line(4) => (4, vec![Flame]),
-            Setup::Line(length) => (length, vec![Hypercube]),
+            Setup::Line(5) => (5, vec![Hypercube]),
+            Setup::Line(length) => (length, vec![Supernova]),
             Setup::Multi(3) => (5, vec![Lightning]),
             Setup::Multi(4) => (6, vec![Lightning, Flame]),
-            Setup::Multi(length) => (length + 2, vec![Lightning, Hypercube]),
+            Setup::Multi(5) => (7, vec![Lightning, Hypercube]),
+            Setup::Multi(length) => (length + 2, vec![Lightning, Supernova]),
             _ => unreachable!(),
         };
         assert_eq!(
@@ -947,10 +994,10 @@ fn the_waiting_setup_makes_a_match_wait() {
         // Long enough to see.
         assert!(waited > 24, "waited {waited}");
         assert_eq!((matched.cells.len(), matched.origin), (length, swap.to));
-        assert!(matched.earns(if length == 4 {
-            SpecialKind::Flame
-        } else {
-            SpecialKind::Hypercube
+        assert!(matched.earns(match length {
+            4 => SpecialKind::Flame,
+            5 => SpecialKind::Hypercube,
+            _ => SpecialKind::Supernova,
         }));
         settle(&mut sim);
     }
@@ -995,7 +1042,7 @@ fn a_gem_hit_in_mid_swap_is_destroyed_when_the_swap_ends() {
 
 #[test]
 fn matches_earn_special_gems_by_their_shape() {
-    use SpecialKind::{Flame, Hypercube, Lightning};
+    use SpecialKind::{Flame, Hypercube, Lightning, Supernova};
     let earned = |origin: (usize, usize), list: &[(usize, usize)]| -> Vec<_> {
         let list: Vec<Pos> = list.iter().map(|&(r, c)| Pos::new(r, c)).collect();
         earned_specials(&list, Pos::new(origin.0, origin.1))
@@ -1009,6 +1056,9 @@ fn matches_earn_special_gems_by_their_shape() {
     assert_eq!(earned((0, 1), &row(3)), []);
     assert_eq!(earned((0, 1), &row(4)), [(Flame, (0, 1))]);
     assert_eq!(earned((0, 1), &row(5)), [(Hypercube, (0, 1))]);
+    for length in 6..=SIZE {
+        assert_eq!(earned((0, 1), &row(length)), [(Supernova, (0, 1))]);
+    }
     let origin = (0, 0);
     let lightning = (Lightning, origin);
     assert_eq!(earned(origin, &ell(3, 3)), [lightning]);
@@ -1019,6 +1069,7 @@ fn matches_earn_special_gems_by_their_shape() {
         [lightning, (Flame, (0, 2)), (Flame, (2, 0))]
     );
     assert_eq!(earned(origin, &ell(5, 3)), [lightning, (Hypercube, (0, 2))]);
+    assert_eq!(earned(origin, &ell(6, 3)), [lightning, (Supernova, (0, 3))]);
     // A T whose lines cross at the middle of the longer one.
     let tee = [row(4), vec![(1, 2), (2, 2)]].concat();
     assert_eq!(earned((0, 2), &tee), [(Lightning, (0, 2)), (Flame, (0, 1))]);

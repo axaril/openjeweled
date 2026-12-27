@@ -82,13 +82,15 @@ const DIGITS: [KeyCode; 10] = [
 
 /// What a digit prepares in debug mode. The notes in `ui/debug.rs` must match.
 fn setup_for(digit: usize, shift: bool) -> Option<Setup> {
-    if shift && digit == 9 {
-        return Some(Setup::Stuck);
-    }
     if shift {
-        return Setup::MULTIS
-            .contains(&digit)
-            .then_some(Setup::Multi(digit));
+        return match digit {
+            1 => Some(Setup::Special(SpecialKind::Supernova)),
+            9 => Some(Setup::Stuck),
+            0 => Some(Setup::Waiting(6)),
+            length => Setup::MULTIS
+                .contains(&length)
+                .then_some(Setup::Multi(length)),
+        };
     }
     Some(match digit {
         1 => Setup::Special(SpecialKind::Flame),

@@ -3,7 +3,7 @@
 //!
 //! `cuts` lists the shapes, `looks` the colours and lamps. `solid` does the geometry, and
 //! `mesh` turns it into meshes. `flame` and `lightning` are what
-//! surrounds a special gem, and `aura` is what those two share. `hypercube` is drawn in place of a
+//! surrounds a special gem, both of them for a supernova gem, and `aura` is what those two share. `hypercube` is drawn in place of a
 //! gem.
 //!
 //! Space: 1 unit is half a cell, x right, y up, z towards the player.
@@ -116,12 +116,10 @@ fn fill(slots: &mut [Vec4], lights: &[Vec4]) -> u32 {
 /// The special gems on the board, each made by [`light`].
 #[derive(Default, PartialEq)]
 pub struct Lights {
-    /// Flame gems.
+    /// Flame gems and supernova gems.
     pub fires: Vec<Vec4>,
-    /// Lightning gems.
+    /// Lightning gems and supernova gems.
     pub storms: Vec<Vec4>,
-    /// Supernova gems.
-    pub novas: Vec<Vec4>,
 }
 
 /// A special gem as the shader wants it. `brightness` is 0 to 1.

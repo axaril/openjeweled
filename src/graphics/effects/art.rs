@@ -8,6 +8,7 @@ use super::specials::{
     flare::{self, FlareMaterial},
     ignite::{self, IgniteMaterial},
     strike::{self, StrikeMaterial},
+    sun::{self, SunMaterial},
     unfold::{self, UnfoldMaterial},
 };
 use crate::{
@@ -50,6 +51,9 @@ pub(super) struct EffectArt {
     pub(super) flare: Drawn<FlareMaterial>,
     /// By colour, then by how many cells the lightning goes, see [`strike_reach`].
     pub(super) strikes: [[Drawn<StrikeMaterial>; SIZE]; COLORS],
+    /// The same for supernova gems.
+    pub(super) novas: [[Drawn<StrikeMaterial>; SIZE]; COLORS],
+    pub(super) sun: Drawn<SunMaterial>,
     /// By the colour of the gems, and then the same, dimmer, for when they are all destroyed.
     pub(super) chains: [[Drawn<ChainMaterial>; COLORS + 1]; 2],
 }
@@ -64,9 +68,19 @@ pub(super) fn load(
     mut unfoldings: ResMut<Assets<UnfoldMaterial>>,
     mut flares: ResMut<Assets<FlareMaterial>>,
     mut strikes: ResMut<Assets<StrikeMaterial>>,
+    mut suns: ResMut<Assets<SunMaterial>>,
     mut chains: ResMut<Assets<ChainMaterial>>,
 ) {
-    let strip = meshes.add(strike::quad());
+    let mut strikes = |rows| {
+        let strip = meshes.add(strike::quad(rows));
+        GEM_COLORS.map(|color| {
+            std::array::from_fn(|reach| {
+                let material = StrikeMaterial::new(color, reach, rows);
+                (strip.clone(), strikes.add(material))
+            })
+        })
+    };
+    let (strikes, novas) = (strikes(0), strikes(strike::NOVA_ROWS));
     let leap = meshes.add(chain::quad());
     let charge = meshes.add(charge::quad());
     let art = EffectArt {
@@ -79,12 +93,9 @@ pub(super) fn load(
             unfoldings.add(UnfoldMaterial {}),
         ),
         flare: (meshes.add(flare::quad()), flares.add(FlareMaterial {})),
-        strikes: GEM_COLORS.map(|color| {
-            std::array::from_fn(|reach| {
-                let material = StrikeMaterial::new(color, reach);
-                (strip.clone(), strikes.add(material))
-            })
-        }),
+        strikes,
+        novas,
+        sun: (meshes.add(sun::quad()), suns.add(SunMaterial::new())),
         chains: [CHAINS, ALL_CHAINS].map(|brightness| {
             std::array::from_fn(|color| {
                 // Another hypercube is white, and takes longer.
@@ -105,6 +116,7 @@ pub(super) fn load(
     rehearse(&mut commands, &art.unfold);
     rehearse(&mut commands, &art.flare);
     rehearse(&mut commands, &art.strikes[0][SIZE - 1]);
+    rehearse(&mut commands, &art.sun);
     rehearse(&mut commands, &art.chains[0][0]);
     commands.insert_resource(art);
 }

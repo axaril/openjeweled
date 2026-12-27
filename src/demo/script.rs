@@ -34,6 +34,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("basics", basics()),
         ("flames", flames()),
         ("lightning", lightning()),
+        ("nova", nova()),
         ("debug", debug()),
         ("multi", multi()),
         ("cube", cube()),
@@ -234,6 +235,64 @@ fn lightning() -> Vec<Step> {
     ]
 }
 
+/// Supernova gems, prepared in debug mode: one is made, and another goes off.
+fn nova() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewGame(7),
+        Wait(2.5),
+        // Swaps by itself.
+        Do(Action::Prepare(Setup::Waiting(6))),
+        WaitUntil(has_nova),
+        Wait(0.12),
+        Shot("36-nova-created"),
+        Wait(0.12),
+        Shot("36-nova-created-b"),
+        Wait(0.12),
+        Shot("36-nova-created-c"),
+        Wait(0.2),
+        Shot("36-nova-created-d"),
+        WaitUntil(|g| g.visible_sim().is_settled()),
+        Wait(1.5),
+        Check("there is a supernova gem", has_nova),
+        Shot("36b-nova-gem"),
+        Wait(0.4),
+        Shot("36b-nova-gem-b"),
+        Wait(0.4),
+        Shot("36b-nova-gem-c"),
+        ClickSpecial,
+        Wait(0.25),
+        Check("supernova gem is selected", |g| g.selected.is_some()),
+        Shot("36c-nova-gem-turning"),
+        ClickSpecial,
+        NewGame(7),
+        Wait(2.5),
+        Do(Action::Prepare(Setup::Special(SpecialKind::Supernova))),
+        DragHint,
+        WaitUntil(|g| g.visible_sim().is_detonating()),
+        Wait(0.08),
+        Shot("37-nova"),
+        Check("the board is locked", |g| g.visible_sim().is_detonating()),
+        Wait(0.3),
+        Shot("37b-nova"),
+        Wait(0.35),
+        Shot("37c-nova"),
+        Wait(0.25),
+        Shot("37d-nova"),
+        Wait(0.25),
+        Shot("37e-nova"),
+        Wait(0.2),
+        Shot("37f-nova"),
+        Wait(3.3),
+        Check("supernova gem is gone", |g| !has_nova(g) && g.score() > 0),
+        Press(DEBUG),
+        Wait(0.7),
+        Shot("37g-debug-dialog"),
+        Do(Action::ToggleDebug),
+        Wait(0.5),
+    ]
+}
+
 fn debug() -> Vec<Step> {
     use Step::*;
     vec![
@@ -335,8 +394,8 @@ fn multi() -> Vec<Step> {
         DragHint,
         Wait(0.6),
         Shot("14d-multi-eight-matched"),
-        Check("it leaves a lightning gem and a hypercube", |g| {
-            has_lightning(g) && has_cube(g)
+        Check("it leaves a lightning gem and a supernova gem", |g| {
+            has_lightning(g) && has_nova(g)
         }),
     ]
 }
@@ -860,6 +919,10 @@ fn has_cube(game: &Game) -> bool {
 
 fn has_lightning(game: &Game) -> bool {
     game.visible_sim().gems().any(|(_, gem)| gem.is_lightning())
+}
+
+fn has_nova(game: &Game) -> bool {
+    game.visible_sim().gems().any(|(_, gem)| gem.is_supernova())
 }
 
 fn has_flame(game: &Game) -> bool {

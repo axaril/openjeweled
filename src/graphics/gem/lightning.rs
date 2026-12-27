@@ -25,8 +25,9 @@ pub struct LightningMaterial {
 }
 
 impl Aura for LightningMaterial {
-    /// In front, as it comes out of the face of the gem.
-    const DEPTH: f32 = 0.1;
+    /// In front, as it comes out of the face of the gem. But behind the fire of a supernova gem,
+    /// which has both, as its white-hot band would hide the flames.
+    const DEPTH: f32 = 0.05;
 
     fn around(edge: Edge, color: usize) -> Self {
         Self {

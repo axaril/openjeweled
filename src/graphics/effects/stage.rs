@@ -5,7 +5,7 @@ use super::{
     art::{CHAIN_FLASH, Drawn, EffectArt},
     motion::{Bursting, Fading, Tumbling},
     screen::warp::Exploding,
-    specials::{burst, chain},
+    specials::{burst, chain, strike::StrikeMaterial, sun},
 };
 use crate::{
     game::Game,
@@ -42,6 +42,16 @@ const ZAP_LIFE: f32 = 0.6;
 
 /// Size of the warp for lightning gem destroys.
 const ZAP_SIZE: f32 = 1.0;
+
+/// How many gems lightning can destroy at once before each of those warps is smaller. A supernova gem destroys
+/// more, and together they would smear the picture.
+const ZAP_CROWD: usize = 4;
+
+/// How long the picture is bent around a supernova gem that is made or goes off, in seconds, and the size of
+/// each of those warps.
+const NOVA_WARP_LIFE: f32 = 0.9;
+const NEW_NOVA_SIZE: f32 = 1.0;
+const NOVA_SIZE: f32 = 2.4;
 
 /// How long the light of a hypercube that is made is shown, in seconds.
 const UNFOLD_LIFE: f32 = 0.8;
@@ -119,12 +129,16 @@ impl Stage<'_, '_> {
             SpecialKind::Flame => self.explode(center),
             SpecialKind::Lightning => {
                 let reach = strike_reach(explosion.y, explosion.col);
-                self.strike(center, explosion.color, reach);
+                self.strike(center, |art| &art.strikes[explosion.color][reach], reach);
             }
             SpecialKind::Hypercube => self.refract(center, explosion),
             SpecialKind::Supernova => {
                 let reach = strike_reach(explosion.y, explosion.col);
-                self.strike(center, explosion.color, reach);
+                self.strike(center, |art| &art.novas[explosion.color][reach], reach);
+                // In front of the lightning, but behind the shards.
+                let place = at(center, z::SHARDS - 0.5);
+                self.play(|art| &art.sun, place, sun::LIFE);
+                self.warp(center, NOVA_WARP_LIFE, NOVA_SIZE);
             }
         }
         if explosion.points > 0 {
@@ -282,16 +296,24 @@ impl Stage<'_, '_> {
         self.follow_gem(effect, p);
     }
 
+    /// A supernova gem is made. It has the power of a flame gem and of a lightning gem.
     fn supercharge(&mut self, p: Pos, color: usize) {
+        self.warp(pos_center(p), NOVA_WARP_LIFE, NEW_NOVA_SIZE);
         self.ignite(p);
         self.charge(p, color);
     }
 
-    /// A lightning gem goes off, along its row and its column. `reach` is how many cells it goes.
-    fn strike(&mut self, center: Vec2, color: usize, reach: usize) {
+    /// A lightning gem or a supernova gem goes off, along its row and its column. `reach` is how many cells
+    /// it goes.
+    fn strike(
+        &mut self,
+        center: Vec2,
+        drawn: impl Fn(&EffectArt) -> &Drawn<StrikeMaterial>,
+        reach: usize,
+    ) {
         for angle in [0.0, FRAC_PI_2] {
             let place = at(center, z::SHARDS - 1.0).with_rotation(Quat::from_rotation_z(angle));
-            self.play(|art| &art.strikes[color][reach], place, strike_end(reach));
+            self.play(&drawn, place, strike_end(reach));
         }
     }
 
@@ -334,11 +356,12 @@ impl Stage<'_, '_> {
     }
 
     /// Lightning or a hypercube destroys a gem, which breaks. `strike.wesl` or `chain.wesl` draws
-    /// the flash.
-    pub(super) fn zap(&mut self, gem: &Blasted) {
+    /// the flash. `struck` is how many are destroyed at the same moment.
+    pub(super) fn zap(&mut self, gem: &Blasted, struck: usize) {
         let center = cell_center(gem.y, gem.col as f32);
         self.scatter_shards(gem.color, center);
-        self.warp(center, ZAP_LIFE, ZAP_SIZE);
+        let share = ZAP_CROWD as f32 / struck.max(ZAP_CROWD) as f32;
+        self.warp(center, ZAP_LIFE, ZAP_SIZE * share);
     }
 
     /// Bends the picture without drawing anything. `life` is in seconds.

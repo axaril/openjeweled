@@ -30,7 +30,7 @@ The [timed rules](../src/sim/modes/blitz.rs) hold back both the clock and board 
 | Timer | When it advances |
 | --- | --- |
 | Game clock | Counts down during ordinary play, including falling. Pauses during waiting matches, destruction and gravity holds, except that it keeps running during Blazing Speed. |
-| Streak clock | Runs on a ready board, including swaps. Falling, clearing and waiting pause it. Lightning and Hypercube strikes refresh the active streak's grace period. |
+| Streak clock | Runs on a ready board, including swaps. Falling, clearing and waiting pause it. Lightning, Supernova and Hypercube strikes refresh the active streak's grace period. |
 | Blazing Speed | Burns for eight seconds of non-matching time. It pauses during matching and destruction, even if the game clock is still counting down. |
 
 [Speed bonuses](../src/sim/modes/speed.rs) begin with three qualifying swaps in three seconds of streak time. Each must directly make a match. Cascades can add points without advancing the streak. The eleventh consecutive qualifying swap reaches the maximum bonus and unlocks ignition. Later swaps charge the meter. A second match from the same swap can repeat its charge without paying another bonus.
@@ -48,7 +48,7 @@ If specials remain, the [final hurrah](../src/sim/modes/hurrah.rs) waits for a s
 [Alchemy](../src/sim/modes/alchemy.rs) tracks the metal of each board position independently of the gem above it. A flip advances **Base → Lead → Gold**. Gold stays gold until the entire board is complete.
 
 - A match flips every tile in each row or column containing one of its lines. A T flips 15 tiles on this board. The intersection flips once for that match.
-- Flame blasts flip the tiles behind their immediate victims and the center unless the center was already matched. Lightning and Hypercubes flip tiles as individual strikes break gems.
+- Flame blasts flip the tiles behind their immediate victims and the center unless the center was already matched. Lightning, Supernovas and Hypercubes flip tiles as individual strikes break gems.
 - Different events can advance the same tile again. A falling victim counts at its rounded visible height.
 
 When every tile is gold, the game waits for matching and destruction to finish. `BoardGilded` resets all tiles to Base, raises the board multiplier by one from its initial ×1 and awards time before that tick's clock update.
