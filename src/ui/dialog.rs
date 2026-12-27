@@ -16,7 +16,7 @@ use bevy::prelude::*;
 const OPEN: f32 = 0.4;
 const CLOSE: f32 = 0.25;
 /// How far it rises, which is from below any window.
-const RISE: f32 = 1700.0;
+const RISE: f32 = 2000.0;
 /// How dark the game is behind it.
 const DARKNESS: f32 = 0.55;
 
@@ -34,8 +34,12 @@ impl Dialogs {
     }
 }
 
-/// The place of a dialog in [`Dialogs`].
+/// The place of a dialog in [`Dialogs`]. All pages of the result move as one.
 fn index(when: When) -> Option<usize> {
+    let when = match when {
+        When::Result(_) => When::Over,
+        other => other,
+    };
     DIALOGS.iter().position(|&dialog| dialog == when)
 }
 
@@ -143,6 +147,7 @@ fn arrange(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::result::Page;
 
     #[test]
     fn a_dialog_ends_in_its_place_and_goes_back_out_of_sight() {
@@ -173,7 +178,7 @@ mod tests {
             let debug = crate::ui::debug::area(&places);
             let areas = [
                 places.menu().area,
-                places.result().area,
+                places.result_area(Page::Folded),
                 places.settings().area,
                 debug,
             ];

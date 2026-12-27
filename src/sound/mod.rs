@@ -442,7 +442,7 @@ fn is_click(action: Action, game: &Game) -> bool {
         Action::Replay => game.is_replaying(),
         Action::SkipReplay | Action::OpenMenu | Action::Resume => true,
         Action::Play(_) | Action::NewGame | Action::MainMenu | Action::Queue(_) => true,
-        Action::ToggleSettings | Action::Change(_) => true,
+        Action::ToggleSettings | Action::Change(_) | Action::Erase | Action::Unfold(_) => true,
         // Not if they were ignored.
         Action::ToggleDebug => game.is_debugging() || game.is_playing(),
         Action::Prepare(_) => game.is_playing(),

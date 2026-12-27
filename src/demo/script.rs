@@ -2,10 +2,10 @@
 
 use super::{Spot, Step};
 use crate::{
-    game::{Action, Game},
+    game::{Action, Game, Section},
     graphics::background::Backdrop,
     sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
-    ui::Places,
+    ui::{Page, Places},
     window::layout::{Orientation, cell_center, pos_center},
 };
 use bevy::prelude::*;
@@ -21,7 +21,11 @@ const CLASSIC: Spot = |places| places.title_menu().middle(0);
 const BLITZ: Spot = |places| places.title_menu().middle(1);
 const ALCHEMY: Spot = |places| places.title_menu().middle(2);
 const SETTINGS: Spot = |places| places.title_menu().middle(3);
-const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
+
+/// The middle of a button of the result, with this unfolded.
+fn result_button(places: &Places, page: Page, action: Action) -> Vec2 {
+    places.result_button(page, action).expect("there is one")
+}
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
 fn debug_button(places: &Places, setup: Setup) -> Vec2 {
@@ -680,7 +684,13 @@ fn blitz() -> Vec<Step> {
         Resize(450.0, 900.0),
         Wait(0.5),
         Shot("20e-blitz-result-portrait"),
-        Press(PLAY_AGAIN),
+        Press(|places| {
+            let page = Page::Statistics(Variant::Blitz);
+            result_button(places, page, Action::Unfold(Section::Leaderboard))
+        }),
+        Wait(0.5),
+        Shot("20e2-blitz-leaderboard-portrait"),
+        Press(|places| result_button(places, Page::Leaderboard, Action::NewGame)),
         Wait(2.0),
         Check("another game of blitz has started", |g| {
             g.is_playing() && g.variant() == Variant::Blitz && g.score() == 0
@@ -771,7 +781,23 @@ fn over() -> Vec<Step> {
         Wait(0.8),
         Check("the game is over", |g| g.is_over() && g.score() > 0),
         Shot("24h-result"),
-        Press(PLAY_AGAIN),
+        Press(|places| {
+            let page = Page::Statistics(Variant::Classic);
+            result_button(places, page, Action::Unfold(Section::Leaderboard))
+        }),
+        Wait(0.5),
+        Check("the leaderboard is unfolded", |g| {
+            g.unfolded() == Some(Section::Leaderboard)
+        }),
+        Shot("24h2-leaderboard"),
+        Press(|places| {
+            let action = Action::Unfold(Section::Leaderboard);
+            result_button(places, Page::Leaderboard, action)
+        }),
+        Wait(0.5),
+        Check("everything is folded", |g| g.unfolded().is_none()),
+        Shot("24h3-folded"),
+        Press(|places| result_button(places, Page::Folded, Action::NewGame)),
         Wait(0.75),
         Shot("24i-next-scene"),
         Wait(2.5),
@@ -963,7 +989,8 @@ fn settings() -> Vec<Step> {
     const RESOLUTION: Spot = |places| places.settings().buttons.middle(2);
     const DISTORTION: Spot = |places| places.settings().buttons.middle(3);
     const VSYNC: Spot = |places| places.settings().buttons.middle(4);
-    const CLOSE: Spot = |places| places.settings().buttons.middle(5);
+    const ERASE: Spot = |places| places.settings().buttons.middle(5);
+    const CLOSE: Spot = |places| places.settings().buttons.middle(6);
     vec![
         Do(Action::MainMenu),
         Wait(1.8),
@@ -1031,6 +1058,14 @@ fn settings() -> Vec<Step> {
         Shot("36i-smoothing-on-at-once"),
         Wait(0.7),
         Shot("36j-as-before"),
+        // The demo has nothing stored, so this only forgets what is in memory.
+        Press(LIMIT),
+        Press(ERASE),
+        Wait(0.7),
+        Shot("36k-erase-asked"),
+        Press(ERASE),
+        Wait(0.7),
+        Shot("36l-erased"),
         Press(CLOSE),
         Wait(0.5),
     ]

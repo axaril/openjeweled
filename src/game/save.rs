@@ -59,7 +59,7 @@ fn name(variant: Variant) -> &'static str {
 
 impl SavedGame {
     /// `open` finds the place for the game with a name.
-    fn load(open: impl Fn(&'static str) -> Option<Store>) -> Self {
+    pub(super) fn load(open: impl Fn(&'static str) -> Option<Store>) -> Self {
         Self(Variant::ALL.map(|variant| Slot::load(open(name(variant)), variant)))
     }
 
@@ -77,6 +77,15 @@ impl SavedGame {
     /// none, or nothing has changed. A game that is over is forgotten.
     pub fn keep(&mut self, game: &Game) {
         self.0[game.variant() as usize].keep(game);
+    }
+
+    /// Forget all games, also any that could not be used.
+    pub(super) fn erase(&mut self) -> Result<(), String> {
+        let results = self.0.each_mut().map(|slot| {
+            slot.sim = None;
+            slot.store.as_ref().map_or(Ok(()), Store::clear)
+        });
+        results.into_iter().collect()
     }
 }
 
@@ -161,7 +170,7 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-fn keep(game: Res<Game>, mut saved: ResMut<SavedGame>) {
+pub(super) fn keep(game: Res<Game>, mut saved: ResMut<SavedGame>) {
     saved.keep(&game);
 }
 

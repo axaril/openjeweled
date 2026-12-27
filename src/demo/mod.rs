@@ -17,7 +17,7 @@ mod script;
 
 use crate::{
     Frame,
-    game::{Action, Game, SavedGame},
+    game::{Action, Game, Leaderboard, SavedGame},
     graphics::background::Backdrop,
     settings,
     sim::{Event, Sim, Swap, Variant},
@@ -212,8 +212,9 @@ pub fn plugin(app: &mut App) {
         .insert_resource(Game::new(7, Variant::Classic))
         // Only one part wants to see it.
         .insert_resource(Intro::over())
-        // Leaves the game that the player has saved alone.
+        // Leaves the games and the scores of the player alone.
         .insert_resource(SavedGame::default())
+        .insert_resource(Leaderboard::default())
         // Sounds still play, but nobody has to hear them.
         .insert_resource(Muted(true))
         .insert_resource(Demo {

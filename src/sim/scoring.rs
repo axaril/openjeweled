@@ -69,6 +69,7 @@ impl Sim {
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
             m.points += points;
+            self.stats.rate_move(m.id, m.points);
         }
         points
     }

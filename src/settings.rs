@@ -164,7 +164,14 @@ impl Settings {
 
 /// Where the settings are kept. Without a place, they are only remembered until the program ends.
 #[derive(Resource)]
-struct Kept(Option<Store>);
+pub struct Kept(pub Option<Store>);
+
+impl Kept {
+    /// Forget the stored settings. Those in use stay as they are.
+    pub fn erase(&self) -> Result<(), String> {
+        self.0.as_ref().map_or(Ok(()), Store::clear)
+    }
+}
 
 pub fn plugin(app: &mut App) {
     let store = Store::open(NAME);

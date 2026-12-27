@@ -1,22 +1,27 @@
 //! Connects the simulation to the player: gestures, hints, pausing and replays. `controls` turns
 //! keys, buttons and the pointer into these, and `transition` holds back those that lead to another scene.
 //! `replay` keeps and repeats what has happened, and `save` keeps games between sessions.
+//! `scores` keeps the best scores, and `erase` forgets all of that.
 
 mod controls;
+mod erase;
 mod replay;
 mod save;
+mod scores;
 #[cfg(test)]
 mod tests;
 mod transition;
 
 pub use controls::Action;
+pub use erase::Erasure;
 pub use save::SavedGame;
+pub use scores::{Leaderboard, PLACES};
 use transition::is_not_covering;
 pub use transition::{Perform, Style, Transition, is_not_closing};
 
 use crate::{
     Frame,
-    sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Swap, TICK_HZ, Variant},
+    sim::{Event, MoveId, Pos, SIZE, SavedSim, Setup, Sim, Stats, Swap, TICK_HZ, Variant},
     window::layout::{BOARD, CELL},
 };
 use bevy::prelude::*;
@@ -45,6 +50,13 @@ pub enum Mode {
     Replaying(Box<Replay>),
     /// The time was up, or there were no moves left, and the result is shown.
     Over,
+}
+
+/// A part of the result that can be unfolded.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Statistics,
+    Leaderboard,
 }
 
 /// A suggested swap, on show for a while.
@@ -86,6 +98,8 @@ pub struct Game {
     offer: Option<Offer>,
     /// Asked for in debug mode, and done once the board is settled.
     setups: VecDeque<Setup>,
+    /// What is unfolded in the result.
+    unfolded: Option<Section>,
 }
 
 /// A gem held down by the pointer.
@@ -119,6 +133,7 @@ impl Game {
             recording: None,
             offer: None,
             setups: VecDeque::new(),
+            unfolded: Some(Section::Statistics),
         }
     }
 
@@ -197,6 +212,21 @@ impl Game {
 
     pub fn score(&self) -> u32 {
         self.session.sim().score
+    }
+
+    pub fn stats(&self) -> &Stats {
+        self.session.sim().stats()
+    }
+
+    pub fn unfolded(&self) -> Option<Section> {
+        self.unfolded
+    }
+
+    /// Unfold this part of the result and fold the other, or fold it if it is unfolded.
+    fn unfold(&mut self, section: Section) {
+        if self.is_over() {
+            self.unfolded = (self.unfolded != Some(section)).then_some(section);
+        }
     }
 
     pub fn variant(&self) -> Variant {
@@ -459,7 +489,12 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Game::at_title(clock_seed()))
         .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
         .add_message::<SimEvent>()
-        .add_plugins((controls::plugin, save::plugin))
+        .add_plugins((
+            controls::plugin,
+            erase::plugin,
+            save::plugin,
+            scores::plugin,
+        ))
         .add_systems(FixedUpdate, step.run_if(is_not_covering))
         .add_systems(Update, set_pace.in_set(Frame::Draw));
 }

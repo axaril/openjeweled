@@ -7,7 +7,7 @@ Every variant can resume across sessions. Classic can also temporarily replay a 
 | | Save | Instant replay |
 | --- | --- | --- |
 | Starting point | Future settled board if no more moves are made | Past snapshot just before the recorded moves |
-| Contents | Colors, special kinds, random state and score. Classic adds level and progress. Timed games add the clock and speed state, and Alchemy its tiles and completed boards. | Full simulation clone and tick-stamped inputs |
+| Contents | Colors, special kinds, random state and score. Classic adds level and progress. Timed games add the clock and speed state, and Alchemy its tiles and completed boards. All have the [statistics](#statistics-and-leaderboard). | Full simulation clone and tick-stamped inputs |
 | Lifetime | One saved game per variant, using persistent storage when available | Memory only, with a limited offer window |
 
 ## Saving and resuming
@@ -29,9 +29,23 @@ A save taken during a cascade may include points that have yet to appear on scre
 | Other native targets | `$XDG_DATA_HOME/openjeweled/<name>.ron` or `$HOME/.local/share/openjeweled/<name>.ron` |
 | Browser | `localStorage` key `openjeweled.<name>` |
 
-`<name>` is `classic`, `blitz` or `alchemy` for a game, and `settings` for the [graphics settings](presentation.md#graphics-settings). [`store.rs`](../src/store.rs) reads and writes them.
+`<name>` is `classic`, `blitz` or `alchemy` for a game, `settings` for the [graphics settings](presentation.md#graphics-settings) and `scores` for the leaderboard. [`store.rs`](../src/store.rs) reads and writes them.
+
+**Erase all data** in the settings removes every one of these and returns the settings to their defaults. It takes a second press, at least half a second after the first, and any other choice calls it off. See [`erase.rs`](../src/game/erase.rs).
 
 When changing the meaning of a saved field, review `VERSION` in [`game/save.rs`](../src/game/save.rs). Raising it makes older saves unreadable with the current parser. The round-trip and rejection tests live alongside the parser.
+
+## Statistics and leaderboard
+
+[`Stats`](../src/sim/stats.rs) is a part of `Sim`, so it is saved with the game and a replay does not count twice. Saves from before it existed start counting at 0.
+
+| Statistic | What counts |
+| --- | --- |
+| Gems detonated, by kind | Every special gem that goes off, also in the final hurrah. Matches that explode during Blazing Speed are not Flame gems. If two Hypercubes are swapped, every Hypercube on the board counts. |
+| Best move | The most points of one swap and its cascades, without [speed bonuses](scoring.md). The final hurrah is not a move. |
+| Best level, best multiplier | Those at the end, as they never fall. Only in Classic and in Alchemy Blitz. |
+
+The [leaderboard](../src/game/scores.rs) has the ten best scores of each variant. A game is entered when it ends, and its save is cleared at the same moment so that it cannot be entered again. A game that is given up for a new one is not entered. In debug builds, games with prepared boards are entered like any other. The [result](../src/ui/result.rs) shows both as sections that unfold one at a time.
 
 ## Instant replay
 

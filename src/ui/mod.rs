@@ -1,5 +1,5 @@
 //! The interface: `status` has the score, level and buttons beside the board, or above and below it,
-//! and `title` the main menu, which `intro` opens. The replay controls, the menu and the result are here, and `dialog` moves them in and out. [`Places`] says
+//! and `title` the main menu, which `intro` opens. `result` has the result of a game. The replay controls and the menu are here, and `dialog` moves them in and out. [`Places`] says
 //! where they all are.
 //!
 //! The style is that of a plain web page: monospaced text, dark strips with thin borders, and
@@ -12,6 +12,7 @@ mod intro;
 mod meter;
 mod panel;
 mod places;
+mod result;
 mod settings;
 mod status;
 mod title;
@@ -19,16 +20,19 @@ mod widgets;
 
 pub use intro::{Cue, Intro, Unready};
 pub use places::Places;
+// Only the demo needs it.
+#[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+pub use result::Page;
 
 use crate::{
     game::{Action, Game},
-    window::layout::{Orientation, at, visible_if, z},
+    window::layout::{Orientation, visible_if, z},
 };
 use bevy::prelude::*;
 use dialog::Dialogs;
 use places::Dialog;
-use status::{ScoreText, spawn_status};
-use widgets::{NUMBER, number, spawn_caption, spawn_heading, spawn_rows, spawn_strips};
+use status::spawn_status;
+use widgets::{spawn_caption, spawn_heading, spawn_rows, spawn_strips};
 
 /// How far a number is below its heading, before scaling.
 const NUMBER_BELOW: f32 = 58.0;
@@ -51,8 +55,9 @@ enum When {
     ReplayOffered,
     Replaying,
     Menu,
-    /// The result of a game.
+    /// The result of a game, whatever is unfolded, and what is on it for one page.
     Over,
+    Result(result::Page),
     /// The dialog of debug mode.
     Debug,
 }
@@ -77,6 +82,7 @@ impl When {
             When::Replaying => game.is_replaying(),
             When::Menu => game.is_paused(),
             When::Over => game.is_over(),
+            When::Result(page) => game.is_over() && page == result::Page::of(game),
             When::Debug => game.is_debugging(),
         }
     }
@@ -111,6 +117,7 @@ pub fn plugin(app: &mut App) {
         intro::plugin,
         meter::plugin,
         panel::plugin,
+        result::plugin,
         settings::plugin,
         status::plugin,
         title::plugin,
@@ -129,7 +136,6 @@ fn setup(mut commands: Commands) {
         spawn_status(&mut commands, on, &places);
         spawn_replay_controls(&mut commands, on, &places);
         spawn_menu(&mut commands, on, &places);
-        spawn_result(&mut commands, on, &places);
     }
 }
 
@@ -160,30 +166,6 @@ fn spawn_menu(commands: &mut Commands, on: Orientation, places: &Places) {
     spawn_dialog(commands, shown, "PAUSED", &MENU, &places.menu(), z);
 }
 
-/// The buttons below the result of a game.
-const RESULT: [(&str, &str, Action); 2] = [
-    ("PLAY AGAIN", "Enter", Action::NewGame),
-    ("MAIN MENU", "Esc", Action::MainMenu),
-];
-
-/// The result of a game.
-fn spawn_result(commands: &mut Commands, on: Orientation, places: &Places) {
-    let shown = When::Over.on(on);
-    let z = z::DIALOG + 2.0;
-    let dialog = places.result();
-    spawn_dialog(commands, shown, "FINAL SCORE", &RESULT, &dialog, z);
-    let size = NUMBER * places.scale;
-    commands.spawn((
-        shown,
-        ScoreText::new(size, dialog.buttons.size.x),
-        number(
-            "0",
-            size,
-            at(dialog.heading + Vec2::Y * NUMBER_BELOW * places.scale, z),
-        ),
-    ));
-}
-
 /// The panel of a dialog, and what is on it.
 fn spawn_dialog(
     commands: &mut Commands,
@@ -209,7 +191,10 @@ fn show_and_hide(
     for (shown, mut visibility) in &mut items {
         let is_shown = match dialogs.progress(shown.when) {
             // Also while it goes away.
-            Some(progress) => shown.on == *orientation && progress > 0.0,
+            Some(progress) => {
+                let is_page = !matches!(shown.when, When::Result(_)) || shown.when.holds(&game);
+                shown.on == *orientation && progress > 0.0 && is_page
+            }
             None => shown.now(&game, *orientation),
         };
         visibility.set_if_neq(visible_if(is_shown));

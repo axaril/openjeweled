@@ -1,7 +1,7 @@
 //! What is left of a game once everything on the board has come to rest, to go on from later.
 
 use super::{
-    COLORS, Metal, Rng, SIZE, Sim, SpecialKind, Variant,
+    COLORS, Metal, Rng, SIZE, Sim, SpecialKind, Stats, Variant,
     modes::{
         alchemy::{Alchemy, MOST_TIME},
         blitz::{BLITZ_TIME, Blitz},
@@ -26,6 +26,9 @@ pub struct SavedSim {
     rng: Rng,
     pub score: u32,
     rules: SavedRules,
+    /// Games from before these were counted start at 0.
+    #[serde(default)]
+    stats: Stats,
 }
 
 /// What only one way to play has.
@@ -71,6 +74,7 @@ impl From<OldSavedSim> for SavedSim {
                 level: old.level,
                 progress: old.progress,
             },
+            stats: Stats::default(),
         }
     }
 }
@@ -199,6 +203,7 @@ impl Sim {
             rng: sim.rng,
             score: sim.score,
             rules: SavedRules::of(&sim.rules),
+            stats: sim.stats,
         })
     }
 
@@ -214,6 +219,7 @@ impl Sim {
         sim.rng = saved.rng.clone();
         sim.score = saved.score;
         sim.rules = saved.rules.restore();
+        sim.stats = saved.stats;
         sim
     }
 }

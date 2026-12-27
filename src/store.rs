@@ -8,7 +8,7 @@ pub use files::Store;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod files {
-    use std::{env, fs, path::PathBuf};
+    use std::{env, fs, io::ErrorKind, path::PathBuf};
 
     /// The file that holds it.
     pub struct Store(pub PathBuf);
@@ -46,8 +46,12 @@ mod files {
                 .map_err(|error| error.to_string())
         }
 
+        /// Does nothing if there is none.
         pub fn clear(&self) -> Result<(), String> {
-            fs::remove_file(&self.0).map_err(|error| error.to_string())
+            match fs::remove_file(&self.0) {
+                Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
+                _ => Ok(()),
+            }
         }
     }
 }

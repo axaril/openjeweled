@@ -1,6 +1,6 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
-use super::{MENU, RESULT, settings, widgets::INSET};
+use super::{MENU, settings, widgets::INSET};
 use crate::window::layout::{
     BAR_ROOM, BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
@@ -20,13 +20,10 @@ const BAR_GAP: f32 = 16.0;
 
 /// The widths of a dialog, and of one with longer text, before scaling.
 const DIALOG: f32 = 460.0;
-const WIDE_DIALOG: f32 = 560.0;
+pub(super) const WIDE_DIALOG: f32 = 560.0;
 
 /// The height of a button in a dialog, before scaling.
-const DIALOG_ROW: f32 = 72.0;
-
-/// The room for a number between the heading of a dialog and its buttons, before scaling.
-const DIALOG_NUMBER: f32 = 84.0;
+pub(super) const DIALOG_ROW: f32 = 72.0;
 
 /// Where buttons are. They fill one column after another.
 pub struct Grid {
@@ -205,19 +202,8 @@ impl Places {
         self.dialog(WIDE_DIALOG, settings::ROWS.len())
     }
 
-    /// The result of a game that is over. It has the score above its buttons.
-    pub fn result(&self) -> Dialog {
-        let mut dialog = self.dialog(DIALOG, RESULT.len());
-        let more = DIALOG_NUMBER * self.scale / 2.0;
-        dialog.area.min.y -= more;
-        dialog.area.max.y += more;
-        dialog.heading.y -= more;
-        dialog.buttons.first.y += more;
-        dialog
-    }
-
     /// A dialog of this width with room for so many buttons.
-    fn dialog(&self, width: f32, rows: usize) -> Dialog {
+    pub(super) fn dialog(&self, width: f32, rows: usize) -> Dialog {
         let size = Vec2::new(width, 174.0 + DIALOG_ROW * rows as f32) * self.scale;
         let area = Rect::from_center_size(self.middle, size);
         let below_top = |x: f32, y: f32| Vec2::new(x, area.min.y + y * self.scale);

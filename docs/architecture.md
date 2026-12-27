@@ -9,7 +9,7 @@ Openjeweled builds one executable. [`main.rs`](../src/main.rs) sets up Bevy, a 1
 | Module | Responsibility | Start reading here |
 | --- | --- | --- |
 | `sim` | Board, random draws, pending effects, score, variant state and tick counter | [`Sim`](../src/sim/mod.rs) and [`Event`](../src/sim/event.rs) |
-| `game` | Bevy resource for the live session, player actions, hints, pause, playback and saves | [`Game`](../src/game/mod.rs) and [`Session`](../src/game/replay.rs) |
+| `game` | Bevy resource for the live session, player actions, hints, pause, playback, saves and the leaderboard | [`Game`](../src/game/mod.rs) and [`Session`](../src/game/replay.rs) |
 | `window` | Camera, design coordinates, orientation, pointer and native icon | [Plugin](../src/window/mod.rs) |
 | `ui` | Title, status, buttons, meters, dialogs and visibility | [`When` and `Shown`](../src/ui/mod.rs) |
 | `graphics` | Board views, gem meshes, materials, background and effects | [Plugin](../src/graphics/mod.rs) |

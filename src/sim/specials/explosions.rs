@@ -220,6 +220,8 @@ impl Sim {
         let mut hits = 0;
         // Those of them that are not special.
         let mut ordinary = 0;
+        // Hypercubes that go along with one that destroys the whole board.
+        let mut spent = 0;
         let now = self.tick;
         let mut has_lit = false;
         for p in positions() {
@@ -255,6 +257,7 @@ impl Sim {
                 {
                     // There will be nothing left for it to destroy.
                     fuse.spent = true;
+                    spent += 1;
                 }
                 continue;
             }
@@ -279,6 +282,9 @@ impl Sim {
             self.plan_leaps(detonation, y, &struck, &targets);
         }
         let points = self.award(explosion_points(kind, is_blaze, ordinary), cause);
+        if !is_blaze {
+            self.stats.add_detonations(kind, 1 + spent);
+        }
         self.tally(cause, |tally| {
             tally.add_detonation(kind);
             tally.gems += hits;

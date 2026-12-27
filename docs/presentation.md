@@ -23,7 +23,8 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Panel position, button spacing or touch targets | [`Places` and `Grid`](../src/ui/places.rs), [widgets](../src/ui/widgets.rs) |
 | Title options and saved progress | [Title](../src/ui/title.rs), [opening sequence](../src/ui/intro.rs) |
 | Graphics settings | [Dialog](../src/ui/settings.rs), [settings](../src/settings.rs) |
-| Pause, result and replay controls | [UI setup](../src/ui/mod.rs), [dialog animation](../src/ui/dialog.rs) |
+| Pause and replay controls | [UI setup](../src/ui/mod.rs), [dialog animation](../src/ui/dialog.rs) |
+| Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
 | Panel borders and the glow around the pointer | [Panel logic](../src/ui/panel.rs), [panel shader](../src/ui/panel.wesl) |
 | Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
 | Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
@@ -44,7 +45,7 @@ For layering, consult `layout::z`. Tiles sit behind gems, markers above them, th
 
 ## Graphics settings
 
-**Settings** in the main menu opens a [dialog](../src/ui/settings.rs) where each click goes on to the next choice. [`settings.rs`](../src/settings.rs) holds the choices and stores them at every change. They take effect at once.
+**Settings** in the main menu opens a [dialog](../src/ui/settings.rs) where each click goes on to the next choice. [`settings.rs`](../src/settings.rs) holds the choices and stores them at every change. They take effect at once. The last row [erases all stored data](sessions.md#storage-locations).
 
 | Setting | Choices | How it works |
 | --- | --- | --- |

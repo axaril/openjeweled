@@ -2103,3 +2103,69 @@ fn gilding() {
         }
     }
 }
+
+#[test]
+fn stats_count_what_has_gone_off() {
+    for kind in [
+        SpecialKind::Flame,
+        SpecialKind::Lightning,
+        SpecialKind::Hypercube,
+        SpecialKind::Supernova,
+    ] {
+        let mut sim = Sim::new(7, Variant::Classic);
+        while !sim.is_settled() {
+            sim.step();
+        }
+        let swap = sim.prepare(Setup::Special(kind)).unwrap();
+        assert!(sim.swap(swap));
+        assert_eq!(sim.stats().detonated(kind), 0);
+        step_to_explosion(&mut sim);
+        assert_eq!(sim.stats().detonated(kind), 1, "{kind:?}");
+    }
+    // Only one of two goes off, but both are used up.
+    let mut sim = board(PLAIN);
+    make_special(&mut sim, 3, 3, SpecialKind::Hypercube);
+    make_special(&mut sim, 3, 4, SpecialKind::Hypercube);
+    assert!(sim.swap(swap((3, 3), (3, 4))));
+    step_to_explosion(&mut sim);
+    assert_eq!(sim.stats().detonated(SpecialKind::Hypercube), 2);
+}
+
+/// The best move is one of the player's, and nothing is lost in a saved game.
+#[test]
+fn stats_agree_with_the_events_of_a_game() {
+    let mut blazes = 0;
+    for (seed, variant) in (0..4).flat_map(|seed| Variant::ALL.map(|variant| (seed, variant))) {
+        let mut sim = Sim::new(seed, variant);
+        let (mut best, mut flames, mut blasts) = (0, 0, 0);
+        for _ in 0..12_000 {
+            if let Some(swap) = sim.suggest_move() {
+                sim.swap(swap);
+            }
+            let is_blazing = sim.is_blazing();
+            for event in sim.step() {
+                match event {
+                    Event::MoveFinished { move_id, points } if move_id != Sim::HURRAH_ID => {
+                        best = best.max(points);
+                    }
+                    Event::Exploded(e) if e.kind == SpecialKind::Flame => {
+                        flames += 1;
+                        blasts += u32::from(is_blazing);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let running = sim.active.iter().filter(|m| m.id != Sim::HURRAH_ID);
+        best = running.map(|m| m.points).fold(best, u32::max);
+        assert!(best > 0);
+        assert_eq!(sim.stats().best_move, best);
+        let counted = sim.stats().detonated(SpecialKind::Flame);
+        assert!((flames - blasts..=flames).contains(&counted));
+        blazes += flames - counted;
+        let saved = sim.save().unwrap();
+        assert!(saved.score >= sim.score);
+        assert_eq!(Sim::restore(&saved).save(), Some(saved));
+    }
+    assert!(blazes > 0, "matches that explode are no flame gems");
+}

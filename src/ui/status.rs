@@ -11,6 +11,7 @@ use crate::{
     Frame,
     game::{Action, Game},
     graphics::effects::GOLDEN,
+    sim::SpecialKind,
     window::layout::{Orientation, at, z},
 };
 use bevy::prelude::*;
@@ -57,6 +58,10 @@ pub enum Field {
     Clock,
     Bonus,
     Multiplier,
+    /// The rest are for the result.
+    Detonated(SpecialKind),
+    BestMove,
+    BestMultiplier,
 }
 
 /// Each layout keeps its own last value so new labels always get initialized.
@@ -79,6 +84,9 @@ impl Field {
             Self::Clock => game.seconds_left(),
             Self::Bonus => Some(game.visible_sim().speed_bonus()),
             Self::Multiplier => game.visible_sim().multiplier(),
+            Self::Detonated(kind) => Some(game.stats().detonated(kind)),
+            Self::BestMove => Some(game.stats().best_move),
+            Self::BestMultiplier => game.multiplier(),
         }
     }
 
@@ -89,6 +97,8 @@ impl Field {
             Self::Bonus if value == 0 => String::new(),
             Self::Bonus => format!("SPEED BONUS +{value}"),
             Self::Multiplier => value.to_string(),
+            Self::Detonated(_) | Self::BestMove => with_commas(value),
+            Self::BestMultiplier => format!("x{value}"),
         }
     }
 }
@@ -260,7 +270,7 @@ fn update_labels(game: Res<Game>, mut labels: Query<(&mut StatusLabel, &mut Text
     }
 }
 
-fn with_commas(n: u32) -> String {
+pub fn with_commas(n: u32) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, digit) in digits.chars().enumerate() {
@@ -284,6 +294,8 @@ mod tests {
         assert_eq!(Field::Bonus.format(100), "SPEED BONUS +100");
         assert_eq!(Field::Multiplier.format(3), "3");
         assert_eq!(Field::Level.format(12), "12");
+        assert_eq!(Field::BestMove.format(12_500), "12,500");
+        assert_eq!(Field::BestMultiplier.format(3), "x3");
     }
 
     #[test]

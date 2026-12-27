@@ -16,6 +16,7 @@ mod saving;
 mod scoring;
 mod setup;
 mod specials;
+mod stats;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +33,7 @@ pub use specials::{
     explosions::{STRIKE_CHARGE, STRIKE_STEP, strike_end, strike_reach},
     leaps::{CUBE_CHARGE, GEM_CHARGE},
 };
+pub use stats::Stats;
 
 use board::{
     gem::Cell,
@@ -80,6 +82,7 @@ pub struct Sim {
     waiting: Vec<Pos>,
     /// What is special about this way to play.
     rules: Rules,
+    stats: Stats,
     pub tick: u64,
     pub score: u32,
 }
@@ -99,6 +102,7 @@ impl Sim {
             swapped: Vec::new(),
             waiting: Vec::new(),
             rules: Rules::new(variant),
+            stats: Stats::default(),
             tick: 0,
             score: 0,
         };

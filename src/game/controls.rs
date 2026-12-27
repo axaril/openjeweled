@@ -1,7 +1,7 @@
 //! What the player does: keys, buttons and gestures on the board.
 
 use super::{
-    Game, Mode, clock_seed,
+    Game, Mode, Section, clock_seed,
     transition::{Perform, Transition, direct, is_not_closing, is_not_covering},
 };
 use crate::{
@@ -31,6 +31,10 @@ pub enum Action {
     ToggleSettings,
     /// Go on to the next choice of this setting, see `settings.rs`.
     Change(Setting),
+    /// Erase all that is stored, once this is asked for twice. See `erase.rs`.
+    Erase,
+    /// Unfold or fold this part of the result.
+    Unfold(Section),
     /// Open or close the dialog of debug mode.
     ToggleDebug,
     /// Get this ready to try out, and go back to the game.
@@ -198,7 +202,8 @@ pub(super) fn handle_actions(
                 Mode::Settings => game.mode = Mode::Title,
                 _ => {}
             },
-            Action::Change(_) => {}
+            Action::Change(_) | Action::Erase => {}
+            Action::Unfold(section) => game.unfold(*section),
             Action::ToggleDebug => {
                 if game.is_debugging() {
                     game.mode = Mode::Playing;

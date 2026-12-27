@@ -72,7 +72,7 @@ impl Orientation {
     }
 
     /// The area that is always visible, in design space, without the room at the sides.
-    fn view(self) -> Rect {
+    pub fn view(self) -> Rect {
         match self {
             Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
             Self::Portrait => Rect::from_corners(
