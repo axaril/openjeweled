@@ -2,7 +2,8 @@
 
 use crate::{
     graphics::{effects::motion::Fading, material::shader_path},
-    window::layout::CELL,
+    settings::Settings,
+    window::layout::{CELL, MainCamera},
 };
 use bevy::{
     asset::embedded_asset,
@@ -75,13 +76,15 @@ pub struct Exploding {
 pub fn bend(
     mut commands: Commands,
     time: Res<Time>,
+    settings: Res<Settings>,
     explosions: Query<(&Transform, &Fading, &Exploding)>,
-    camera: Single<(Entity, &Transform, &Projection, Option<&mut Warp>), With<Camera2d>>,
+    camera: Single<(Entity, &Transform, &Projection, Option<&mut Warp>), With<MainCamera>>,
 ) {
     let (camera, place, projection, old) = camera.into_inner();
     let Projection::Orthographic(projection) = projection else {
         return;
     };
+    let shown = explosions.iter().filter(|_| settings.distortion);
     let middle = place.translation.xy();
     let view = Rect {
         min: projection.area.min + middle,
@@ -89,7 +92,7 @@ pub fn bend(
     };
     let warp = Warp::new(
         view,
-        explosions.iter().map(|(place, fading, exploding)| {
+        shown.map(|(place, fading, exploding)| {
             (place.translation.xy(), fading.progress(), exploding.size)
         }),
     );

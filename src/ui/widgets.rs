@@ -4,9 +4,10 @@ use super::{Shown, intro, panel, places::Grid};
 use crate::{
     Frame,
     game::{Action, Game, is_not_closing},
+    settings::Settings,
     window::{
         input::{Pointer, is_shift_held},
-        layout::{Orientation, at, to_design, z},
+        layout::{MainCamera, Orientation, at, to_design, z},
     },
 };
 use bevy::{
@@ -80,7 +81,7 @@ pub fn plugin(app: &mut App) {
             .run_if(is_not_closing.and_then(intro::is_over))
             .in_set(Frame::Buttons),
     )
-    .add_systems(Update, light_buttons.in_set(Frame::Draw))
+    .add_systems(Update, (light_buttons, thicken_rules).in_set(Frame::Draw))
     .add_systems(
         PostUpdate,
         put_shadows_behind.before(TransformSystems::Propagate),
@@ -139,9 +140,38 @@ pub fn set_text(text: &mut Mut<Text2d>, value: String) {
     }
 }
 
+/// A line that is as wide as a pixel at least, or else it may fall between two of them.
+#[derive(Component)]
+struct Rule;
+
+/// The picture may have fewer pixels than the window, see [`Settings::resolution`].
+fn thicken_rules(
+    settings: Res<Settings>,
+    window: Single<&Window>,
+    camera: Single<&Projection, With<MainCamera>>,
+    mut rules: Query<&mut Transform, With<Rule>>,
+) {
+    let Projection::Orthographic(projection) = *camera else {
+        return;
+    };
+    let pixels = window.physical_height() as f32 * settings.resolution.part();
+    if pixels < 1.0 {
+        return;
+    }
+    // A little more, for rounding.
+    let pixel = 1.01 * projection.area.height() / pixels;
+    let scale = (pixel / LINE).max(1.0);
+    for mut place in &mut rules {
+        if place.scale.y != scale {
+            place.scale.y = scale;
+        }
+    }
+}
+
 /// A horizontal line around `middle`.
 fn rule(middle: Vec2, width: f32, z: f32) -> impl Bundle {
     (
+        Rule,
         Sprite::from_color(RULE, Vec2::new(width, LINE)),
         at(middle, z),
     )

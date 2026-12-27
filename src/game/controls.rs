@@ -7,6 +7,7 @@ use super::{
 use crate::{
     Frame,
     game::SavedGame,
+    settings::Setting,
     sim::{Setup, SpecialKind, Variant},
     window::input::{Pointer, is_shift_held},
 };
@@ -26,6 +27,10 @@ pub enum Action {
     NewGame,
     /// Go back to the main menu. The game is saved, unless it is over.
     MainMenu,
+    /// Open or close the settings.
+    ToggleSettings,
+    /// Go on to the next choice of this setting, see `settings.rs`.
+    Change(Setting),
     /// Open or close the dialog of debug mode.
     ToggleDebug,
     /// Get this ready to try out, and go back to the game.
@@ -127,6 +132,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
         let action = match game.mode {
             // Not a way to quit: it is easily pressed once too often.
             Mode::Title => None,
+            Mode::Settings => Some(Action::ToggleSettings),
             Mode::Playing => Some(Action::OpenMenu),
             Mode::Paused => Some(Action::Resume),
             Mode::Debugging => Some(Action::ToggleDebug),
@@ -185,6 +191,12 @@ pub(super) fn handle_actions(
                 saved.keep(&game);
                 *game = Game::at_title(clock_seed());
             }
+            Action::ToggleSettings => match game.mode {
+                Mode::Title => game.mode = Mode::Settings,
+                Mode::Settings => game.mode = Mode::Title,
+                _ => {}
+            },
+            Action::Change(_) => {}
             Action::ToggleDebug => {
                 if game.is_debugging() {
                     game.mode = Mode::Playing;

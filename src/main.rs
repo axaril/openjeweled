@@ -7,8 +7,10 @@
 mod demo;
 mod game;
 mod graphics;
+mod settings;
 mod sim;
 mod sound;
+mod store;
 mod threads;
 mod ui;
 mod window;
@@ -53,6 +55,7 @@ fn main() -> AppExit {
         (Frame::Read, Frame::Buttons, Frame::Act, Frame::Draw).chain(),
     )
     .add_plugins((
+        settings::plugin,
         window::plugin,
         game::plugin,
         graphics::plugin,

@@ -6,6 +6,8 @@ mod board;
 pub mod effects;
 pub mod gem;
 pub mod material;
+mod resolution;
+mod smoothing;
 
 use crate::window::layout::{VIEW_CENTER, at, z};
 use bevy::prelude::*;
@@ -37,5 +39,7 @@ pub fn plugin(app: &mut App) {
         gem::plugin,
         board::plugin,
         effects::plugin,
+        resolution::plugin,
+        smoothing::plugin,
     ));
 }

@@ -136,9 +136,14 @@ pub fn plugin(app: &mut App) {
         .add_systems(PreUpdate, fit_window);
 }
 
+/// The camera that shows the game. There may be another for a moment, see `graphics/smoothing.rs`.
+#[derive(Component)]
+pub struct MainCamera;
+
 fn setup(mut commands: Commands) {
     // `fit_window` points it at the right area.
     commands.spawn((
+        MainCamera,
         Camera2d,
         Projection::Orthographic(OrthographicProjection::default_2d()),
     ));
@@ -158,7 +163,7 @@ fn page_scale(pixels_per_point: f32) -> f32 {
 fn fit_window(
     window: Single<&Window>,
     mut orientation: ResMut<Orientation>,
-    camera: Single<(&mut Projection, &mut Transform), With<Camera2d>>,
+    camera: Single<(&mut Projection, &mut Transform), With<MainCamera>>,
     mut shown: Local<Option<Rect>>,
 ) {
     let size = window.size();

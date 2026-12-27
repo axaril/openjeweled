@@ -177,7 +177,13 @@ struct Curtain;
 
 /// How many shaders are still being compiled. Shared with the render world, which counts them.
 #[derive(Resource, Clone)]
-struct Unready(Arc<AtomicUsize>);
+pub struct Unready(Arc<AtomicUsize>);
+
+impl Unready {
+    pub fn is_none(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == 0
+    }
+}
 
 /// For systems that must wait until it is over.
 pub(super) fn is_over(intro: Res<Intro>) -> bool {
@@ -278,21 +284,16 @@ fn advance(
         *intro = Intro::over();
         return;
     }
-    let is_ready = unready.0.load(Ordering::Relaxed) == 0;
-    if let Some(cue) = intro.advance(is_ready, time.delta_secs()) {
+    if let Some(cue) = intro.advance(unready.is_none(), time.delta_secs()) {
         cues.write(cue(Places::of(*orientation).title_gems()));
     }
 }
 
-/// Take away what was only drawn to have its shaders compiled, before the curtain opens.
-fn end_rehearsal(
-    mut commands: Commands,
-    intro: Res<Intro>,
-    rehearsing: Query<Entity, With<Rehearsing>>,
-) {
+/// Hide what was only drawn to have its shaders compiled, before the curtain opens.
+fn end_rehearsal(intro: Res<Intro>, mut rehearsing: Query<&mut Visibility, With<Rehearsing>>) {
     if intro.age.is_some() {
-        for entity in &rehearsing {
-            commands.entity(entity).despawn();
+        for mut visibility in &mut rehearsing {
+            visibility.set_if_neq(Visibility::Hidden);
         }
     }
 }

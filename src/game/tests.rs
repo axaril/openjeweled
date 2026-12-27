@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{
     game::SavedGame,
+    settings::Setting,
     sim::{GemState, SpecialKind},
     window::{input::Pointer, layout::pos_center},
 };
@@ -112,6 +113,26 @@ fn the_main_menu_waits_for_a_new_game() {
     assert_eq!(act(Action::Play(Variant::Classic)), (false, true));
     act(Action::OpenMenu);
     assert_eq!(act(Action::MainMenu), (true, false));
+}
+
+#[test]
+fn the_settings_are_part_of_the_main_menu() {
+    let mut app = App::new();
+    app.insert_resource(Game::at_title(7))
+        .init_resource::<SavedGame>()
+        .add_message::<Perform>()
+        .add_systems(Update, handle_actions);
+    let mut act = |action| {
+        app.world_mut().write_message(Perform(action));
+        app.update();
+        let game = app.world().resource::<Game>();
+        (game.is_at_title(), game.is_in_settings())
+    };
+    assert_eq!(act(Action::ToggleSettings), (true, true));
+    assert_eq!(act(Action::Change(Setting::Vsync)), (true, true));
+    assert_eq!(act(Action::ToggleSettings), (true, false));
+    act(Action::Play(Variant::Classic));
+    assert_eq!(act(Action::ToggleSettings), (false, false), "in a game");
 }
 
 #[test]

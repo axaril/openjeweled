@@ -24,7 +24,7 @@ From the repository root, run `cargo run --locked` with a Rust toolchain and the
 | Drag a gem | Swap along the dominant axis after moving more than 40% of a cell. |
 | Arrow keys or WASD | Swap the gem under the pointer in that direction. |
 | Ctrl or Hint | Mark a possible move. |
-| Esc | Pause or resume, skip a replay, close the debug dialog or return from results to the title. |
+| Esc | Pause or resume, skip a replay, close the debug or settings dialog, or return from results to the title. |
 | Enter | Start or resume Classic at the title, or play the same variant again from results. |
 | R or Instant Replay | Watch an offered replay. Press anywhere to skip it. |
 | M | Toggle sound. |

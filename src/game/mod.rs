@@ -35,6 +35,8 @@ const DRAG: f32 = 0.4;
 pub enum Mode {
     /// In the main menu, with no board on screen.
     Title,
+    /// The same, with the dialog for the settings.
+    Settings,
     Playing,
     Paused,
     /// Choosing what to prepare, in the dialog of debug mode.
@@ -146,7 +148,12 @@ impl Game {
     }
 
     pub fn is_at_title(&self) -> bool {
-        matches!(self.mode, Mode::Title)
+        matches!(self.mode, Mode::Title | Mode::Settings)
+    }
+
+    /// Whether the settings are open. They are part of the main menu.
+    pub fn is_in_settings(&self) -> bool {
+        matches!(self.mode, Mode::Settings)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -288,7 +295,9 @@ impl Game {
     /// Advance what is on screen by one tick.
     fn step(&mut self) -> Vec<Event> {
         match &mut self.mode {
-            Mode::Title | Mode::Paused | Mode::Debugging | Mode::Over => Vec::new(),
+            Mode::Title | Mode::Settings | Mode::Paused | Mode::Debugging | Mode::Over => {
+                Vec::new()
+            }
             Mode::Replaying(replay) => {
                 let events = replay.step();
                 if replay.is_finished() {

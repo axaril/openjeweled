@@ -12,11 +12,12 @@ mod intro;
 mod meter;
 mod panel;
 mod places;
+mod settings;
 mod status;
 mod title;
 mod widgets;
 
-pub use intro::{Cue, Intro};
+pub use intro::{Cue, Intro, Unready};
 pub use places::Places;
 
 use crate::{
@@ -35,8 +36,9 @@ const NUMBER_BELOW: f32 = 58.0;
 /// When something is on screen.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum When {
-    /// In the main menu.
+    /// In the main menu. Visible but not usable behind the settings.
     Title,
+    Settings,
     /// Visible outside the main menu, but only usable while playing.
     InGame,
     /// The same, but only in games with levels, with a time limit and a multiplier, or with just a time
@@ -63,6 +65,7 @@ impl When {
     fn holds(self, game: &Game) -> bool {
         match self {
             When::Title => game.is_at_title(),
+            When::Settings => game.is_in_settings(),
             When::InGame => !game.is_at_title(),
             When::Leveled => !game.is_at_title() && game.level().is_some(),
             When::Multiplied => !game.is_at_title() && game.multiplier().is_some(),
@@ -93,8 +96,12 @@ impl Shown {
     }
 
     fn usable(self, game: &Game, orientation: Orientation) -> bool {
-        let needs_play = self.when == When::InGame;
-        self.now(game, orientation) && (!needs_play || game.is_playing())
+        let is_covered = match self.when {
+            When::InGame => !game.is_playing(),
+            When::Title => game.is_in_settings(),
+            _ => false,
+        };
+        self.now(game, orientation) && !is_covered
     }
 }
 
@@ -104,6 +111,7 @@ pub fn plugin(app: &mut App) {
         intro::plugin,
         meter::plugin,
         panel::plugin,
+        settings::plugin,
         status::plugin,
         title::plugin,
         widgets::plugin,

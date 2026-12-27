@@ -14,6 +14,8 @@ Openjeweled builds one executable. [`main.rs`](../src/main.rs) sets up Bevy, a 1
 | `ui` | Title, status, buttons, meters, dialogs and visibility | [`When` and `Shown`](../src/ui/mod.rs) |
 | `graphics` | Board views, gem meshes, materials, background and effects | [Plugin](../src/graphics/mod.rs) |
 | `sound` | Synthesized clips and playback in response to events and actions | [Plugin](../src/sound/mod.rs) |
+| `settings` | The graphics settings of the player | [`Settings`](../src/settings.rs) |
+| `store` | Texts kept from one session to the next, in files or in the browser | [`Store`](../src/store.rs) |
 | `threads` | How few threads share the work of a frame | [Plugin](../src/threads.rs) |
 | `demo` | Scripted interaction, checks and screenshots in native debug builds | [Driver](../src/demo/mod.rs) |
 

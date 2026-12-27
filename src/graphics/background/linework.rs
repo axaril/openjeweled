@@ -5,7 +5,7 @@ use super::{Backdrop, figures::figure};
 use crate::{
     Frame,
     graphics::material::{blend_premultiplied, shader_path},
-    window::layout::{Orientation, z},
+    window::layout::{MainCamera, Orientation, z},
 };
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
@@ -379,7 +379,7 @@ fn show(
 
 fn follow_window(
     orientation: Res<Orientation>,
-    camera: Single<&Transform, (With<Camera2d>, Without<Linework>)>,
+    camera: Single<&Transform, (With<MainCamera>, Without<Linework>)>,
     mut lineworks: Query<(&Linework, &mut Transform)>,
 ) {
     for (linework, mut place) in &mut lineworks {

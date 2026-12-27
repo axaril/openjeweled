@@ -20,6 +20,7 @@ const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
 const CLASSIC: Spot = |places| places.title_menu().middle(0);
 const BLITZ: Spot = |places| places.title_menu().middle(1);
 const ALCHEMY: Spot = |places| places.title_menu().middle(2);
+const SETTINGS: Spot = |places| places.title_menu().middle(3);
 const PLAY_AGAIN: Spot = |places| places.result().buttons.middle(0);
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
@@ -47,6 +48,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("over", over()),
         ("level", level()),
         ("backdrops", backdrops()),
+        ("settings", settings()),
     ]
     .into_iter()
     .filter(|(name, _)| part.is_none_or(|part| part == *name))
@@ -888,4 +890,85 @@ fn backdrops() -> Vec<Step> {
     // As it was, for the parts after this.
     steps.extend([Resize(1280.0, 720.0), Wait(0.5)]);
     steps
+}
+
+/// The dialog with the settings, and the game with each of them changed.
+fn settings() -> Vec<Step> {
+    use Step::*;
+    const LIMIT: Spot = |places| places.settings().buttons.middle(0);
+    const SMOOTHING: Spot = |places| places.settings().buttons.middle(1);
+    const RESOLUTION: Spot = |places| places.settings().buttons.middle(2);
+    const DISTORTION: Spot = |places| places.settings().buttons.middle(3);
+    const VSYNC: Spot = |places| places.settings().buttons.middle(4);
+    const CLOSE: Spot = |places| places.settings().buttons.middle(5);
+    vec![
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Press(SETTINGS),
+        Wait(0.7),
+        Check("the settings are open", |g| g.is_in_settings()),
+        Shot("36a-settings"),
+        // Edges, first right after the change.
+        Press(SMOOTHING),
+        Wait(0.05),
+        Shot("36b1-smoothing-off-at-once"),
+        Wait(0.08),
+        Shot("36b2-smoothing-off"),
+        Wait(0.08),
+        Shot("36b3-smoothing-off"),
+        Wait(0.15),
+        Shot("36b4-smoothing-off"),
+        Wait(0.7),
+        Press(RESOLUTION),
+        Wait(0.1),
+        Shot("36c-resolution-90"),
+        Press(RESOLUTION),
+        Press(RESOLUTION),
+        Press(LIMIT),
+        Press(LIMIT),
+        Press(DISTORTION),
+        Press(VSYNC),
+        PointAt(LIMIT),
+        Wait(0.5),
+        Shot("36d-all-changed"),
+        PointNowhere,
+        // A button of the main menu that is beside the dialog must not work.
+        Resize(450.0, 900.0),
+        Wait(0.5),
+        Shot("36e-settings-portrait"),
+        Resize(1280.0, 720.0),
+        Wait(0.5),
+        Press(CLOSE),
+        Wait(0.5),
+        Check("the settings are closed", |g| {
+            g.is_at_title() && !g.is_in_settings()
+        }),
+        Shot("36f-title-75"),
+        NewGame(7),
+        Wait(2.5),
+        Do(Action::Prepare(Setup::Special(SpecialKind::Flame))),
+        Wait(0.8),
+        Shot("36g-game-75"),
+        DragHint,
+        Wait(0.45),
+        Shot("36h-explosion-75"),
+        Wait(2.0),
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Press(SETTINGS),
+        Wait(0.7),
+        // Back to all as it was.
+        Press(LIMIT),
+        Press(LIMIT),
+        Press(RESOLUTION),
+        Press(DISTORTION),
+        Press(VSYNC),
+        Press(SMOOTHING),
+        Wait(0.05),
+        Shot("36i-smoothing-on-at-once"),
+        Wait(0.7),
+        Shot("36j-as-before"),
+        Press(CLOSE),
+        Wait(0.5),
+    ]
 }

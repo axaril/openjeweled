@@ -22,6 +22,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | --- | --- |
 | Panel position, button spacing or touch targets | [`Places` and `Grid`](../src/ui/places.rs), [widgets](../src/ui/widgets.rs) |
 | Title options and saved progress | [Title](../src/ui/title.rs), [opening sequence](../src/ui/intro.rs) |
+| Graphics settings | [Dialog](../src/ui/settings.rs), [settings](../src/settings.rs) |
 | Pause, result and replay controls | [UI setup](../src/ui/mod.rs), [dialog animation](../src/ui/dialog.rs) |
 | Panel borders and the glow around the pointer | [Panel logic](../src/ui/panel.rs), [panel shader](../src/ui/panel.wesl) |
 | Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
@@ -39,7 +40,21 @@ The lower bar shows Classic level progress or the remaining fraction of the last
 
 For layering, consult `layout::z`. Tiles sit behind gems, markers above them, then effects, status, popups, dialogs and the opening curtain.
 
-[Shared materials](../src/graphics/material/mod.rs) provide shader paths, shared WESL libraries and premultiplied blending. A new embedded material needs its shader registered with `embedded_asset!` and its material plugin installed. The [opening](../src/ui/intro.rs) briefly draws otherwise hidden materials behind the curtain so the browser can compile their pipelines before gameplay. The [desktop demo](development.md) checks the render pipeline cache for failures.
+[Shared materials](../src/graphics/material/mod.rs) provide shader paths, shared WESL libraries and premultiplied blending. A new embedded material needs its shader registered with `embedded_asset!` and its material plugin installed. The [opening](../src/ui/intro.rs) briefly draws otherwise hidden materials behind the curtain so the browser can compile their pipelines before gameplay. They stay hidden afterwards, for when edge smoothing changes. The [desktop demo](development.md) checks the render pipeline cache for failures.
+
+## Graphics settings
+
+**Settings** in the main menu opens a [dialog](../src/ui/settings.rs) where each click goes on to the next choice. [`settings.rs`](../src/settings.rs) holds the choices and stores them at every change. They take effect at once.
+
+| Setting | Choices | How it works |
+| --- | --- | --- |
+| Frame limit | Off, 120, 60, 30 fps | Bevy waits between frames, and input does not add any. While another window is used, the limit is at most 60. |
+| Edge smoothing | On, off | 4x multisampling. Every pipeline depends on it, so [`smoothing.rs`](../src/graphics/smoothing.rs) first has a second camera draw everything into a small image. The main camera changes once those pipelines are ready. |
+| Render resolution | 100, 90, 80, 75% | [`resolution.rs`](../src/graphics/resolution.rs) draws a smaller picture, which is enlarged to fill the window. Small text gets softer. |
+| Distortion | On, off | Whether explosions bend the picture, see [`warp.rs`](../src/graphics/effects/screen/warp.rs). |
+| Vsync | On, off | Left out in the browser, which decides about that itself. |
+
+Since there can be a second camera, systems that need the camera of the window ask for `MainCamera`. The demo starts with the default settings and does not store any.
 
 ## Backdrops
 

@@ -21,7 +21,7 @@ const RISE: f32 = 1700.0;
 const DARKNESS: f32 = 0.55;
 
 /// All of them. Release builds never open that of debug mode.
-const DIALOGS: [When; 3] = [When::Menu, When::Over, When::Debug];
+const DIALOGS: [When; 4] = [When::Menu, When::Over, When::Settings, When::Debug];
 
 /// How far each dialog is on screen, from 0 to 1, in the order of [`DIALOGS`].
 #[derive(Resource, Default)]
@@ -171,7 +171,12 @@ mod tests {
         for on in Orientation::ALL {
             let places = Places::of(on);
             let debug = crate::ui::debug::area(&places);
-            let areas = [places.menu().area, places.result().area, debug];
+            let areas = [
+                places.menu().area,
+                places.result().area,
+                places.settings().area,
+                debug,
+            ];
             assert_eq!(areas.len(), DIALOGS.len());
             for area in areas {
                 assert!(area.min.y + RISE > places.middle.y + 1170.0);

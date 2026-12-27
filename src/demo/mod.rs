@@ -4,7 +4,7 @@
 //! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy`, `saved`, `over`, `level` or `backdrops` to run only that part. The parts do not
+//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -19,6 +19,7 @@ use crate::{
     Frame,
     game::{Action, Game, SavedGame},
     graphics::background::Backdrop,
+    settings,
     sim::{Event, Sim, Swap, Variant},
     sound::Muted,
     ui::{Intro, Places},
@@ -202,6 +203,7 @@ pub fn plugin(app: &mut App) {
             window.resolution.set(width, height);
         }
     }
+    settings::start_afresh(app);
     let broken = BrokenPipelines::default();
     app.sub_app_mut(RenderApp)
         .insert_resource(broken.clone())

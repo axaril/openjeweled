@@ -2,7 +2,7 @@
 //! the drawing.
 
 use super::warp::Warp;
-use crate::{game::Game, graphics::material::shader_path};
+use crate::{game::Game, graphics::material::shader_path, window::layout::MainCamera};
 use bevy::{
     asset::embedded_asset,
     core_pipeline::{
@@ -64,7 +64,7 @@ pub fn play(
     mut commands: Commands,
     time: Res<Time>,
     game: Res<Game>,
-    camera: Single<(Entity, Option<&mut Tape>), With<Camera2d>>,
+    camera: Single<(Entity, Option<&mut Tape>), With<MainCamera>>,
 ) {
     let (camera, old) = camera.into_inner();
     let amount = ease(

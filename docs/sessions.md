@@ -29,7 +29,7 @@ A save taken during a cascade may include points that have yet to appear on scre
 | Other native targets | `$XDG_DATA_HOME/openjeweled/<name>.ron` or `$HOME/.local/share/openjeweled/<name>.ron` |
 | Browser | `localStorage` key `openjeweled.<name>` |
 
-`<name>` is `classic`, `blitz` or `alchemy`.
+`<name>` is `classic`, `blitz` or `alchemy` for a game, and `settings` for the [graphics settings](presentation.md#graphics-settings). [`store.rs`](../src/store.rs) reads and writes them.
 
 When changing the meaning of a saved field, review `VERSION` in [`game/save.rs`](../src/game/save.rs). Raising it makes older saves unreadable with the current parser. The round-trip and rejection tests live alongside the parser.
 

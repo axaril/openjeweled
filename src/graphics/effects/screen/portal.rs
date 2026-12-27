@@ -5,6 +5,7 @@ use super::tape::Tape;
 use crate::{
     game::{Style, Transition},
     graphics::material::shader_path,
+    window::layout::MainCamera,
 };
 use bevy::{
     asset::embedded_asset,
@@ -239,7 +240,7 @@ pub fn show(
     mut commands: Commands,
     time: Res<Time>,
     transition: Res<Transition>,
-    camera: Single<(Entity, Option<&mut Portal>), With<Camera2d>>,
+    camera: Single<(Entity, Option<&mut Portal>), With<MainCamera>>,
 ) {
     let (camera, old) = camera.into_inner();
     // It also runs for a moment at the start, so that the shader is ready when it is needed.

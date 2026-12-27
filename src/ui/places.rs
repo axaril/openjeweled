@@ -1,6 +1,6 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
-use super::{MENU, RESULT, widgets::INSET};
+use super::{MENU, RESULT, settings, widgets::INSET};
 use crate::window::layout::{
     BAR_ROOM, BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
@@ -17,6 +17,10 @@ pub(super) const STRIP_GAP: f32 = 20.0;
 
 /// Between the board and the bars along it.
 const BAR_GAP: f32 = 16.0;
+
+/// The widths of a dialog, and of one with longer text, before scaling.
+const DIALOG: f32 = 460.0;
+const WIDE_DIALOG: f32 = 560.0;
 
 /// The height of a button in a dialog, before scaling.
 const DIALOG_ROW: f32 = 72.0;
@@ -193,12 +197,17 @@ impl Places {
 
     /// The menu, which pauses the game.
     pub fn menu(&self) -> Dialog {
-        self.dialog(self.middle, MENU.len())
+        self.dialog(DIALOG, MENU.len())
+    }
+
+    /// The settings, in the main menu.
+    pub fn settings(&self) -> Dialog {
+        self.dialog(WIDE_DIALOG, settings::ROWS.len())
     }
 
     /// The result of a game that is over. It has the score above its buttons.
     pub fn result(&self) -> Dialog {
-        let mut dialog = self.dialog(self.middle, RESULT.len());
+        let mut dialog = self.dialog(DIALOG, RESULT.len());
         let more = DIALOG_NUMBER * self.scale / 2.0;
         dialog.area.min.y -= more;
         dialog.area.max.y += more;
@@ -207,16 +216,16 @@ impl Places {
         dialog
     }
 
-    /// A dialog with room for so many buttons, around `middle`.
-    fn dialog(&self, middle: Vec2, rows: usize) -> Dialog {
-        let size = Vec2::new(460.0, 174.0 + DIALOG_ROW * rows as f32) * self.scale;
-        let area = Rect::from_center_size(middle, size);
+    /// A dialog of this width with room for so many buttons.
+    fn dialog(&self, width: f32, rows: usize) -> Dialog {
+        let size = Vec2::new(width, 174.0 + DIALOG_ROW * rows as f32) * self.scale;
+        let area = Rect::from_center_size(self.middle, size);
         let below_top = |x: f32, y: f32| Vec2::new(x, area.min.y + y * self.scale);
         Dialog {
             area,
             heading: below_top(area.min.x + PADDING * self.scale, 67.0),
             buttons: Grid {
-                first: below_top(middle.x, 157.0),
+                first: below_top(self.middle.x, 157.0),
                 size: Vec2::new(size.x - 2.0 * PADDING * self.scale, DIALOG_ROW * self.scale),
                 per_column: rows,
                 gap: Vec2::ZERO,

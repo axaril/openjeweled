@@ -1,6 +1,9 @@
 //! Mouse and touch, merged into one pointer in design space.
 
-use crate::{Frame, window::layout::to_design};
+use crate::{
+    Frame,
+    window::layout::{MainCamera, to_design},
+};
 use bevy::prelude::*;
 
 #[derive(Resource, Default, Clone, Copy, Debug)]
@@ -21,7 +24,7 @@ pub fn read_pointer(
     mouse: Res<ButtonInput<MouseButton>>,
     touches: Res<Touches>,
     window: Single<&Window>,
-    camera: Single<(&Camera, &GlobalTransform)>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
 ) {
     let (camera, transform) = *camera;
     let touch = touches.iter().next();
