@@ -14,6 +14,7 @@ Openjeweled builds one executable. [`main.rs`](../src/main.rs) sets up Bevy, a 1
 | `ui` | Title, status, buttons, meters, dialogs and visibility | [`When` and `Shown`](../src/ui/mod.rs) |
 | `graphics` | Board views, gem meshes, materials, background and effects | [Plugin](../src/graphics/mod.rs) |
 | `sound` | Synthesized clips and playback in response to events and actions | [Plugin](../src/sound/mod.rs) |
+| `threads` | How few threads share the work of a frame | [Plugin](../src/threads.rs) |
 | `demo` | Scripted interaction, checks and screenshots in native debug builds | [Driver](../src/demo/mod.rs) |
 
 Two enums answer different questions. [`Variant`](../src/sim/modes/variant.rs) selects the rules for the whole game. [`Mode`](../src/game/mod.rs) identifies the current screen or activity. A Classic game can move through `Playing`, `Paused` and `Replaying` while keeping the same live session.
@@ -28,6 +29,10 @@ Bevy's `Update` schedule chains four sets in this order.
 4. **Draw** updates the board, interface, effects and sound from game state and messages. Systems within a set only have the ordering their own registrations specify.
 
 [Transitions](../src/game/transition.rs) defer `Play`, `NewGame`, `MainMenu` and `NextLevel` until the old scene is covered. Other actions normally become `Perform` immediately. While closing, the transition ignores further choices. When its coverage exceeds 0.3, board gestures and the fixed game step wait.
+
+## Threads
+
+[`threads.rs`](../src/threads.rs) has systems run one after the other. A frame has so little work that waking other cores for it costs more than it saves. Drawing, sound and shader compilation still have their own threads.
 
 ## One simulation tick
 

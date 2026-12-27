@@ -9,6 +9,7 @@ mod game;
 mod graphics;
 mod sim;
 mod sound;
+mod threads;
 mod ui;
 mod window;
 
@@ -44,7 +45,8 @@ fn main() -> AppExit {
                 // Web servers often answer a missing .meta file with an HTML page.
                 meta_check: AssetMetaCheck::Never,
                 ..default()
-            }),
+            })
+            .set(threads::pools()),
     )
     .configure_sets(
         Update,
@@ -59,6 +61,7 @@ fn main() -> AppExit {
     ));
     #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
     app.add_plugins(demo::plugin);
+    app.add_plugins(threads::plugin);
     // Returned so that a failed demo gives an exit code.
     app.run()
 }
