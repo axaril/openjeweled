@@ -1,18 +1,19 @@
 //! The score, the level or the multiplier, and the buttons that are always there.
 
 use super::{
-    NUMBER_BELOW, Places, Shown, When, panel,
-    widgets::{
-        ACCENT, Filling, INK, LETTER, LINE, NUMBER, NUMBER_SPACING, filling, fitting_size, number,
-        set_text, spawn_label, spawn_strips, text,
+    Places,
+    kit::{
+        ACCENT, Filling, INK, LETTER, LINE, NUMBER, NUMBER_BELOW, NUMBER_SPACING, Painter, Row,
+        clock, filling, fitting_size, panel, set_text, text, with_commas,
     },
+    shown::When,
 };
 use crate::{
     Frame,
     game::{Action, Game},
     graphics::effects::GOLDEN,
     sim::SpecialKind,
-    window::layout::{Orientation, at, z},
+    window::layout::z,
 };
 use bevy::prelude::*;
 use std::f32::consts::FRAC_PI_4;
@@ -25,6 +26,12 @@ const BADGE_NUMBER: f32 = 52.0;
 /// The size of each bar of the cross, relative to that of the number.
 const CROSS: Vec2 = Vec2::new(0.5, 0.08);
 
+/// The buttons that are always there.
+const BUTTONS: [Row; 2] = [
+    Row::new("HINT", Action::Hint).note("Ctrl"),
+    Row::new("MENU", Action::OpenMenu).note("Esc"),
+];
+
 /// A bar of the cross before the multiplier, as the font has none. With the width of a digit.
 #[derive(Component)]
 struct Cross(f32);
@@ -34,7 +41,7 @@ struct Cross(f32);
 struct HintCharge;
 
 #[derive(Component)]
-pub struct ScoreText {
+struct ScoreText {
     /// Counts up to the score.
     shown: f32,
     /// The size of the digits, which get smaller if they would be wider than `width`.
@@ -43,7 +50,7 @@ pub struct ScoreText {
 }
 
 impl ScoreText {
-    pub fn new(size: f32, width: f32) -> Self {
+    fn new(size: f32, width: f32) -> Self {
         Self {
             shown: 0.0,
             size,
@@ -93,7 +100,7 @@ impl Field {
     fn format(self, value: u32) -> String {
         match self {
             Self::Level => value.to_string(),
-            Self::Clock => format!("{}:{:02}", value / 60, value % 60),
+            Self::Clock => clock(value),
             Self::Bonus if value == 0 => String::new(),
             Self::Bonus => format!("SPEED BONUS +{value}"),
             Self::Multiplier => value.to_string(),
@@ -104,7 +111,7 @@ impl Field {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(
+    app.add_systems(Startup, setup).add_systems(
         Update,
         (
             show_hint_charge,
@@ -115,70 +122,57 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-/// The score, the level or the multiplier, and the buttons that are always there.
-pub fn spawn_status(commands: &mut Commands, on: Orientation, places: &Places) {
-    let shown = When::InGame.on(on);
-    let level = Some((Field::Level, INK));
-    let multiplier = Some((Field::Multiplier, GOLDEN));
-    for (when, badge) in [
-        (When::Leveled, level),
-        (When::Multiplied, multiplier),
-        (When::Timed, None),
-    ] {
-        spawn_score(commands, when.on(on), places, badge);
-    }
+fn setup(mut commands: Commands) {
+    for (on, places) in Places::all() {
+        let mut painter = Painter::new(&mut commands, When::Timed.on(on), places.scale);
+        spawn_score(&mut painter, &places, None);
+        painter.shown = When::Leveled.on(on);
+        spawn_score(&mut painter, &places, Some((Field::Level, INK)));
+        painter.shown = When::Multiplied.on(on);
+        spawn_score(&mut painter, &places, Some((Field::Multiplier, GOLDEN)));
 
-    let rows = [
-        ("HINT", "Ctrl", Action::Hint),
-        ("MENU", "Esc", Action::OpenMenu),
-    ];
-    // Not for players: it is left out of release builds.
-    if cfg!(debug_assertions) {
-        let row = [("DEBUG", "G", Action::ToggleDebug)];
-        spawn_strips(commands, shown, &row, &places.debug);
+        painter.shown = When::InGame.on(on);
+        // Not for players: it is left out of release builds.
+        if cfg!(debug_assertions) {
+            let row = Row::new("DEBUG", Action::ToggleDebug).note("G");
+            painter.strips(&[row], &places.debug);
+        }
+        painter.strips(&BUTTONS, &places.buttons);
+        // Along the bottom of its strip.
+        let mut line = places.buttons.area(0);
+        line.min.y = line.max.y - 2.0 * LINE;
+        painter
+            .spawn_placed(filling(line, z::HUD + 0.5))
+            .insert(HintCharge);
     }
-    spawn_strips(commands, shown, &rows, &places.buttons);
-    // Along the bottom of its strip.
-    let mut line = places.buttons.area(0);
-    line.min.y = line.max.y - 2.0 * LINE;
-    commands.spawn((shown, HintCharge, filling(line, z::HUD + 0.5)));
 }
 
 /// The score, with the level or the multiplier in a lighter square at the end of its strip.
-fn spawn_score(
-    commands: &mut Commands,
-    shown: Shown,
-    places: &Places,
-    badge: Option<(Field, Color)>,
-) {
+fn spawn_score(painter: &mut Painter, places: &Places, badge: Option<(Field, Color)>) {
     let (area, scale) = (places.score, places.scale);
     let (left, mut width) = places.inside(area);
-    commands.spawn((shown, panel::strip(area)));
+    painter.panel(panel::strip(area));
     if let Some((field, color)) = badge {
         let margin = BADGE_MARGIN * scale;
         let side = area.height() - 2.0 * margin;
         let middle = Vec2::new(area.max.x - margin - side / 2.0, area.center().y);
-        commands.spawn((
-            shown,
-            Sprite::from_color(BADGE, Vec2::splat(side)),
-            at(middle, z::HUD),
-        ));
-        spawn_badge_number(commands, shown, field, color, middle, BADGE_NUMBER * scale);
+        painter.spawn(middle, Sprite::from_color(BADGE, Vec2::splat(side)));
+        spawn_badge_number(painter, field, color, middle, BADGE_NUMBER * scale);
         width -= side + margin;
     }
-    let size = NUMBER * scale;
-    spawn_label(commands, shown, "SCORE", left, scale, z::HUD);
-    let below = Vec2::Y * NUMBER_BELOW * scale;
-    commands.spawn((
-        shown,
-        ScoreText::new(size, width),
-        number("0", size, at(left + below, z::HUD)),
-    ));
+    painter.label("SCORE", left);
+    spawn_score_number(painter, left, width);
+}
+
+/// The score itself, below a heading that begins at `heading`. It gets smaller if it would be wider than `width`.
+pub fn spawn_score_number(painter: &mut Painter, heading: Vec2, width: f32) {
+    let below = heading + Vec2::Y * NUMBER_BELOW * painter.scale();
+    let score = ScoreText::new(NUMBER * painter.scale(), width);
+    painter.text_from(below, "0", NUMBER, INK).insert(score);
 }
 
 fn spawn_badge_number(
-    commands: &mut Commands,
-    shown: Shown,
+    painter: &mut Painter,
     field: Field,
     color: Color,
     mut middle: Vec2,
@@ -190,12 +184,11 @@ fn spawn_badge_number(
         // The middle is that of the cross and the digits together.
         middle.x += digit / 2.0;
     }
-    let mut label = commands.spawn((
-        shown,
+    let number = (
         StatusLabel::new(field),
         text("", size, NUMBER_SPACING, color),
-        at(middle, z::HUD + 0.5),
-    ));
+    );
+    let mut label = painter.spawn_above(0.5, middle, number);
     if has_cross {
         for turn in [FRAC_PI_4, -FRAC_PI_4] {
             label.with_child((
@@ -270,21 +263,9 @@ fn update_labels(game: Res<Game>, mut labels: Query<(&mut StatusLabel, &mut Text
     }
 }
 
-pub fn with_commas(n: u32) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Field, with_commas};
+    use super::Field;
 
     #[test]
     fn status_values() {
@@ -296,13 +277,5 @@ mod tests {
         assert_eq!(Field::Level.format(12), "12");
         assert_eq!(Field::BestMove.format(12_500), "12,500");
         assert_eq!(Field::BestMultiplier.format(3), "x3");
-    }
-
-    #[test]
-    fn commas() {
-        assert_eq!(with_commas(0), "0");
-        assert_eq!(with_commas(950), "950");
-        assert_eq!(with_commas(22_490), "22,490");
-        assert_eq!(with_commas(1_000_000), "1,000,000");
     }
 }

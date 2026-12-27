@@ -1,19 +1,21 @@
 //! How the dialogs over the game come and go: they rise from below and sink back the same way, while the game behind them darkens and clears up again.
 
 use super::{
-    Places, Shown, When,
-    intro::{LONGEST_FRAME, ease_out},
-    panel,
-    result::{self, Unfolding},
-    show_and_hide,
+    Places,
+    kit::{
+        LONGEST_FRAME,
+        accordion::{Shift, Unfolds},
+        ease_out,
+    },
+    shown::{Shown, When, show_and_hide},
 };
 use crate::{
     Frame,
     game::{Game, Transition},
     sim::Variant,
-    window::layout::{DESIGN, Orientation, at, z},
+    window::layout::{DESIGN, at, z},
 };
-use bevy::prelude::*;
+use bevy::{ecs::schedule::common_conditions::any_match_filter, prelude::*};
 
 /// How long a dialog takes to come and to go, in seconds.
 const OPEN: f32 = 0.4;
@@ -45,7 +47,7 @@ impl Dialogs {
     }
 }
 
-/// The place of a dialog in [`Dialogs`]. The pieces of the result come and go as one.
+/// The place of a dialog in [`Dialogs`]. Whatever the result is like, it is the same dialog.
 fn index(when: When) -> Option<usize> {
     let when = match when {
         When::Result { .. } => When::Over,
@@ -81,20 +83,19 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (
                 come_and_go,
-                result::unfold,
-                result::stretch.run_if(resource_changed::<Unfolding>),
-                panel::refit,
-                arrange.run_if(resource_changed::<Dialogs>.or_else(resource_changed::<Unfolding>)),
+                arrange.run_if(
+                    resource_changed::<Dialogs>.or_else(any_match_filter::<Changed<Shift>>),
+                ),
                 show_and_hide,
             )
                 .chain()
+                .after(Unfolds)
                 .in_set(Frame::Draw),
         );
 }
 
 fn spawn_dimmers(mut commands: Commands) {
-    for on in Orientation::ALL {
-        let places = Places::of(on);
+    for (on, places) in Places::all() {
         for when in DIALOGS {
             commands.spawn((
                 when.on(on),
@@ -145,17 +146,16 @@ fn come_and_go(
 
 fn arrange(
     dialogs: Res<Dialogs>,
-    unfolding: Res<Unfolding>,
     mut dimmers: Query<(&Shown, &mut Sprite), With<Dimmer>>,
-    mut parts: Query<(&Shown, &Part, &mut Transform)>,
+    mut parts: Query<(&Shown, &Part, Option<&Shift>, &mut Transform)>,
 ) {
     for (shown, mut sprite) in &mut dimmers {
         let progress = dialogs.progress(shown.when).unwrap_or(0.0);
         sprite.color.set_alpha(DARKNESS * progress);
     }
-    for (shown, Part(home), mut transform) in &mut parts {
+    for (shown, Part(home), shift, mut transform) in &mut parts {
         let progress = dialogs.progress(shown.when).unwrap_or(0.0);
-        transform.translation.y = home - depth(progress) - unfolding.drop(shown.when, shown.on);
+        transform.translation.y = home - depth(progress) - shift.map_or(0.0, |shift| shift.down);
     }
 }
 
@@ -188,8 +188,7 @@ mod tests {
     /// From below the window in both orientations, also on a tall phone.
     #[test]
     fn a_dialog_starts_below_the_window() {
-        for on in Orientation::ALL {
-            let places = Places::of(on);
+        for (_, places) in Places::all() {
             let debug = crate::ui::debug::area(&places);
             let areas = [
                 places.menu().area,

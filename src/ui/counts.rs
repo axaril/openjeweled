@@ -2,15 +2,15 @@
 //! beside the board once it is high enough, is renewed as it goes up, and fades away.
 
 use super::{
-    Places, Shown, When,
-    widgets::{INK, NUMBER_SPACING, set_text, text},
+    Places,
+    kit::{INK, NUMBER_SPACING, Painter, set_text, shadow, text},
+    shown::{Shown, When},
 };
 use crate::{
     Frame,
     game::{Game, Perform},
     graphics::effects::GOLDEN,
     sim::Sim,
-    window::layout::{Orientation, at, z},
 };
 use bevy::{
     prelude::*,
@@ -111,21 +111,19 @@ pub fn plugin(app: &mut App) {
 }
 
 fn setup(mut commands: Commands) {
-    for on in Orientation::ALL {
-        let places = Places::of(on);
+    for (on, places) in Places::all() {
         let size = places.count_text;
+        let mut painter = Painter::new(&mut commands, When::InGame.on(on), places.scale);
         for (kind, right) in Kind::ALL.into_iter().zip(places.counts) {
-            commands.spawn((
-                When::InGame.on(on),
-                Counter::new(kind),
-                text("", size, NUMBER_SPACING, kind.color().with_alpha(0.0)),
-                Text2dShadow {
-                    offset: Vec2::new(SHADOW, -SHADOW) * size,
-                    color: Color::BLACK.with_alpha(0.0),
-                },
-                Anchor::CENTER_RIGHT,
-                at(right, z::HUD),
-            ));
+            painter.spawn(
+                right,
+                (
+                    Counter::new(kind),
+                    text("", size, NUMBER_SPACING, kind.color().with_alpha(0.0)),
+                    shadow(size, SHADOW, 0.0),
+                    Anchor::CENTER_RIGHT,
+                ),
+            );
         }
     }
 }

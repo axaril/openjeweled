@@ -1,28 +1,36 @@
 //! The dialog with the settings, in the main menu. A click on a row goes on to its next choice.
 
 use super::{
-    Places, When, spawn_dialog,
-    widgets::{Button, Note, set_text},
+    Places,
+    kit::{Notes, Row, spawn_dialog},
+    places::{Dialog, WIDE_DIALOG},
+    shown::When,
 };
 use crate::{
     Frame,
     game::{Action, Erasure},
     settings::{Setting, Settings},
-    window::layout::{Orientation, z},
 };
 use bevy::prelude::*;
 
-pub(super) const ROWS: &[(&str, &str, Action)] = &[
-    ("FRAME LIMIT", "", Action::Change(Setting::FrameLimit)),
-    ("EDGE SMOOTHING", "", Action::Change(Setting::Smoothing)),
-    ("RENDER RESOLUTION", "", Action::Change(Setting::Resolution)),
-    ("DISTORTION", "", Action::Change(Setting::Distortion)),
+const ROWS: &[Row] = &[
+    Row::new("FRAME LIMIT", Action::Change(Setting::FrameLimit)),
+    Row::new("EDGE SMOOTHING", Action::Change(Setting::Smoothing)),
+    Row::new("RENDER RESOLUTION", Action::Change(Setting::Resolution)),
+    Row::new("DISTORTION", Action::Change(Setting::Distortion)),
     // On the web it is always on.
     #[cfg(not(target_arch = "wasm32"))]
-    ("VSYNC", "", Action::Change(Setting::Vsync)),
-    ("ERASE ALL DATA", "", Action::Erase),
-    ("CLOSE", "Esc", Action::ToggleSettings),
+    Row::new("VSYNC", Action::Change(Setting::Vsync)),
+    Row::new("ERASE ALL DATA", Action::Erase),
+    Row::new("CLOSE", Action::ToggleSettings).note("Esc"),
 ];
+
+impl Places {
+    /// The settings, in the main menu.
+    pub fn settings(&self) -> Dialog {
+        self.dialog(WIDE_DIALOG, ROWS.len())
+    }
+}
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup).add_systems(
@@ -34,30 +42,16 @@ pub fn plugin(app: &mut App) {
 }
 
 fn setup(mut commands: Commands) {
-    for on in Orientation::ALL {
-        let dialog = Places::of(on).settings();
+    for (on, places) in Places::all() {
         let shown = When::Settings.on(on);
-        let z = z::DIALOG + 2.0;
-        spawn_dialog(&mut commands, shown, "SETTINGS", ROWS, &dialog, z);
+        spawn_dialog(&mut commands, shown, "SETTINGS", ROWS, &places.settings());
     }
 }
 
-fn show_choices(
-    settings: Res<Settings>,
-    erasure: Res<Erasure>,
-    buttons: Query<(&Button, &Children)>,
-    mut notes: Query<&mut Text2d, With<Note>>,
-) {
-    for (button, children) in &buttons {
-        let choice = match button.action() {
-            Action::Change(setting) => settings.describe(setting),
-            Action::Erase => erasure.describe().to_string(),
-            _ => continue,
-        };
-        for &child in children {
-            if let Ok(mut note) = notes.get_mut(child) {
-                set_text(&mut note, choice.clone());
-            }
-        }
-    }
+fn show_choices(settings: Res<Settings>, erasure: Res<Erasure>, mut notes: Notes) {
+    notes.show(|action| match action {
+        Action::Change(setting) => Some(settings.describe(setting)),
+        Action::Erase => Some(erasure.describe().to_string()),
+        _ => None,
+    });
 }

@@ -1,42 +1,39 @@
 //! The main menu: the name of the game, and what there is to play.
 
 use super::{
-    Places, When,
+    Places,
+    kit::{Notes, Painter, Row, clock, spawn_dialog},
     name::{self, Name, NameMaterial},
-    places::{Grid, STRIP_GAP},
-    spawn_dialog,
-    widgets::{Button, Note, set_text, spawn_strips},
+    places::{DIALOG, Dialog, Grid, STRIP_GAP},
+    shown::When,
 };
 use crate::{
     Frame,
     game::{Action, Game, SavedGame},
     sim::{SavedSim, TICK_HZ, Variant},
-    window::layout::{Orientation, at, z},
 };
 use bevy::prelude::*;
 
-const CLASSIC_KEY: &str = "Enter";
-
 /// A new way to play gets a row here.
-const ROWS: &[(&str, &str, Action)] = &[
-    ("CLASSIC", CLASSIC_KEY, Action::Choose(Variant::Classic)),
-    ("BLITZ", "1 minute", Action::Choose(Variant::Blitz)),
-    ("ALCHEMY", "2:30", Action::Choose(Variant::Alchemy)),
-    ("SETTINGS", "", Action::ToggleSettings),
+const ROWS: &[Row] = &[
+    Row::new("CLASSIC", Action::Choose(Variant::Classic)).note("Enter"),
+    Row::new("BLITZ", Action::Choose(Variant::Blitz)).note("1 minute"),
+    Row::new("ALCHEMY", Action::Choose(Variant::Alchemy)).note("2:30"),
+    Row::new("SETTINGS", Action::ToggleSettings),
     // A web page has nothing to quit to.
     #[cfg(not(target_arch = "wasm32"))]
-    ("QUIT", "", Action::Quit),
+    Row::new("QUIT", Action::Quit),
 ];
 
 /// How many buttons there are to choose from if there is a saved game.
-pub(super) const CHOICES: usize = 3;
+const CHOICES: usize = 3;
 
 /// Those buttons. How far the saved game is gets shown beside the first.
-fn choices(variant: Variant) -> [(&'static str, &'static str, Action); CHOICES] {
+fn choices(variant: Variant) -> [Row; CHOICES] {
     [
-        ("CONTINUE", "", Action::Play(variant)),
-        ("NEW GAME", "", Action::StartOver(variant)),
-        ("BACK", "Esc", Action::CancelChoice),
+        Row::new("CONTINUE", Action::Play(variant)),
+        Row::new("NEW GAME", Action::StartOver(variant)),
+        Row::new("BACK", Action::CancelChoice).note("Esc"),
     ]
 }
 
@@ -64,6 +61,11 @@ impl Places {
     pub fn title_name(&self) -> Vec2 {
         self.middle - Vec2::Y * NAME_ABOVE
     }
+
+    /// The question whether to go on with a saved game, in the main menu.
+    pub fn choice(&self) -> Dialog {
+        self.dialog(DIALOG, CHOICES)
+    }
 }
 
 pub fn plugin(app: &mut App) {
@@ -81,39 +83,26 @@ fn setup(
     mut materials: ResMut<Assets<NameMaterial>>,
 ) {
     let name = name::build(&mut meshes, &mut materials);
-    for on in Orientation::ALL {
-        let places = Places::of(on);
-        let shown = When::Title.on(on);
-        commands.spawn((shown, Name, name.clone(), at(places.title_name(), z::HUD)));
-        let menu = places.title_menu();
-        spawn_strips(&mut commands, shown, ROWS, &menu);
-        for &(label, _, action) in ROWS {
-            if let Action::Choose(variant) = action {
+    for (on, places) in Places::all() {
+        let mut painter = Painter::new(&mut commands, When::Title.on(on), places.scale);
+        painter.spawn(places.title_name(), (Name, name.clone()));
+        painter.strips(ROWS, &places.title_menu());
+        for row in ROWS {
+            if let Action::Choose(variant) = row.action {
                 let shown = When::Choice(variant).on(on);
-                let (rows, z) = (choices(variant), z::DIALOG + 2.0);
-                spawn_dialog(&mut commands, shown, label, &rows, &places.choice(), z);
+                let rows = choices(variant);
+                spawn_dialog(&mut commands, shown, row.label, &rows, &places.choice());
             }
         }
     }
 }
 
 /// Beside the button to continue, show how far the saved game is.
-fn show_saved_games(
-    saved: Res<SavedGame>,
-    buttons: Query<(&Button, &Children)>,
-    mut notes: Query<&mut Text2d, With<Note>>,
-) {
-    for (button, children) in &buttons {
-        let Action::Play(variant) = button.action() else {
-            continue;
-        };
-        let content = saved.sim(variant).map(progress).unwrap_or_default();
-        for &child in children {
-            if let Ok(mut note) = notes.get_mut(child) {
-                set_text(&mut note, content.clone());
-            }
-        }
-    }
+fn show_saved_games(saved: Res<SavedGame>, mut notes: Notes) {
+    notes.show(|action| match action {
+        Action::Play(variant) => Some(saved.sim(variant).map(progress).unwrap_or_default()),
+        _ => None,
+    });
 }
 
 /// The level of a saved game, or the time it has left.
@@ -122,5 +111,5 @@ fn progress(saved: &SavedSim) -> String {
         return format!("Level {level}");
     }
     let seconds = saved.time_left().unwrap_or(0).div_ceil(TICK_HZ as u32);
-    format!("{}:{:02} left", seconds / 60, seconds % 60)
+    format!("{} left", clock(seconds))
 }

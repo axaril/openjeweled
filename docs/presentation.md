@@ -20,18 +20,33 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 
 | Change | Files to inspect |
 | --- | --- |
-| Panel position, button spacing or touch targets | [`Places` and `Grid`](../src/ui/places.rs), [widgets](../src/ui/widgets.rs) |
+| Panel position, button spacing or touch targets | [`Places` and `Grid`](../src/ui/places.rs), [`Painter`](../src/ui/kit/paint.rs) |
+| Colors and text sizes | [Style](../src/ui/kit/style.rs) |
 | Title options and saved progress | [Title](../src/ui/title.rs), [opening sequence](../src/ui/intro.rs) |
 | Lettering of the name on the title | [Outlines](../src/ui/name.rs), [name shader](../src/ui/name.wesl) |
 | Graphics settings | [Dialog](../src/ui/settings.rs), [settings](../src/settings.rs) |
-| Pause and replay controls | [UI setup](../src/ui/mod.rs), [dialog animation](../src/ui/dialog.rs) |
+| Pause and replay controls | [Menu](../src/ui/menu.rs), [replay](../src/ui/replay.rs), [dialog animation](../src/ui/dialog.rs) |
 | Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
-| Panel borders and the glow around the pointer | [Panel logic](../src/ui/panel.rs), [panel shader](../src/ui/panel.wesl) |
+| Panel borders and the glow around the pointer | [Panel logic](../src/ui/kit/panel.rs), [panel shader](../src/ui/kit/panel.wesl) |
 | Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
 | Gem and cascade counts | [Counts](../src/ui/counts.rs) |
 | Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 
-The UI spawns separate arrangements for both orientations. `Shown` combines an orientation with a `When` condition. A dialog can remain visible while sliding away. Button input checks usability against the current game state. The result of a game is one dialog whose sections unfold: `Unfolding` in [`result.rs`](../src/ui/result.rs) shifts its pieces and stretches its panel around the middle of the view. If a control looks right but misses clicks, compare its transform and hit area with `Places` and verify `Shown::usable`.
+The UI spawns separate arrangements for both orientations. `Shown` combines an orientation with a `When` condition. A dialog can remain visible while sliding away. Button input checks usability against the current game state. If a control looks right but misses clicks, compare its transform and hit area with `Places` and verify `Shown::usable`.
+
+### Building blocks
+
+[`ui/kit`](../src/ui/kit/mod.rs) has what the screens share. It does not know what is on them, apart from drawing the panel of the board and ignoring clicks until the opening is over.
+
+| Block | Use |
+| --- | --- |
+| `Row` | What a button says and does: `Row::new("RESUME", Action::Resume).note("Esc")` |
+| `Painter` | Spawns text, rules, headings, rows and strips that share a `Shown`, a scale and a depth |
+| `spawn_dialog` | A whole dialog with a heading and rows |
+| `Notes` | For a system that keeps the notes at the ends of buttons up to date, by action |
+| `Accordion` | Sections of a dialog that unfold around its middle. Everything on it is a `Member`. |
+
+To add a dialog, add a condition to [`When`](../src/ui/shown.rs) and to `DIALOGS` in [`dialog.rs`](../src/ui/dialog.rs). Then give it a file with its rows, an `impl Places` for its size, and a `spawn_dialog` for each of `Places::all()`. [`menu.rs`](../src/ui/menu.rs) is the shortest example, and [`result.rs`](../src/ui/result.rs) shows an accordion.
 
 The lower bar shows Classic level progress or the remaining fraction of the last minute. It stays full above 60 seconds and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
 

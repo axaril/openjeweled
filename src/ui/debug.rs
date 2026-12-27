@@ -2,22 +2,22 @@
 //! or a group to a column: the dialog grows to fit.
 
 use super::{
-    Places, Shown, When, panel,
+    Places,
+    kit::{MUTED, Painter, Row, panel, set_text},
     places::{GAP, Grid},
-    widgets::{MUTED, set_text, spawn_heading, spawn_rows, text},
+    shown::When,
 };
 use crate::{
     Frame,
     game::{Action, Game},
     sim::{Setup, SpecialKind},
-    window::layout::{Orientation, at, z},
 };
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::prelude::*;
 
 struct Group {
     title: &'static str,
     /// Each with its key, see `setup_for` in `game/controls.rs`.
-    rows: &'static [(&'static str, &'static str, Action)],
+    rows: &'static [Row],
 }
 
 /// What there is to choose from, in two columns.
@@ -26,36 +26,32 @@ const COLUMNS: [&[Group]; 2] = [
         Group {
             title: "MATCHES IN A LINE",
             rows: &[
-                ("FOUR", "4", Action::Prepare(Setup::Line(4))),
-                ("FIVE", "5", Action::Prepare(Setup::Line(5))),
-                ("SIX", "6", Action::Prepare(Setup::Line(6))),
-                ("SEVEN", "7", Action::Prepare(Setup::Line(7))),
-                ("EIGHT", "8", Action::Prepare(Setup::Line(8))),
+                Row::new("FOUR", Action::Prepare(Setup::Line(4))).note("4"),
+                Row::new("FIVE", Action::Prepare(Setup::Line(5))).note("5"),
+                Row::new("SIX", Action::Prepare(Setup::Line(6))).note("6"),
+                Row::new("SEVEN", Action::Prepare(Setup::Line(7))).note("7"),
+                Row::new("EIGHT", Action::Prepare(Setup::Line(8))).note("8"),
             ],
         },
         Group {
             title: "SPECIAL GEMS",
             rows: &[
-                (
-                    "FLAME",
-                    "1",
-                    Action::Prepare(Setup::Special(SpecialKind::Flame)),
-                ),
-                (
+                Row::new("FLAME", Action::Prepare(Setup::Special(SpecialKind::Flame))).note("1"),
+                Row::new(
                     "LIGHTNING",
-                    "2",
                     Action::Prepare(Setup::Special(SpecialKind::Lightning)),
-                ),
-                (
+                )
+                .note("2"),
+                Row::new(
                     "HYPERCUBE",
-                    "3",
                     Action::Prepare(Setup::Special(SpecialKind::Hypercube)),
-                ),
-                (
+                )
+                .note("3"),
+                Row::new(
                     "SUPERNOVA",
-                    "Shift+1",
                     Action::Prepare(Setup::Special(SpecialKind::Supernova)),
-                ),
+                )
+                .note("Shift+1"),
             ],
         },
     ],
@@ -63,25 +59,21 @@ const COLUMNS: [&[Group]; 2] = [
         Group {
             title: "MATCHES IN L, T, +",
             rows: &[
-                ("MULTI-THREE", "Shift+3", Action::Prepare(Setup::Multi(3))),
-                ("MULTI-FOUR", "Shift+4", Action::Prepare(Setup::Multi(4))),
-                ("MULTI-FIVE", "Shift+5", Action::Prepare(Setup::Multi(5))),
-                ("MULTI-SIX", "Shift+6", Action::Prepare(Setup::Multi(6))),
-                ("MULTI-SEVEN", "Shift+7", Action::Prepare(Setup::Multi(7))),
-                ("MULTI-EIGHT", "Shift+8", Action::Prepare(Setup::Multi(8))),
+                Row::new("MULTI-THREE", Action::Prepare(Setup::Multi(3))).note("Shift+3"),
+                Row::new("MULTI-FOUR", Action::Prepare(Setup::Multi(4))).note("Shift+4"),
+                Row::new("MULTI-FIVE", Action::Prepare(Setup::Multi(5))).note("Shift+5"),
+                Row::new("MULTI-SIX", Action::Prepare(Setup::Multi(6))).note("Shift+6"),
+                Row::new("MULTI-SEVEN", Action::Prepare(Setup::Multi(7))).note("Shift+7"),
+                Row::new("MULTI-EIGHT", Action::Prepare(Setup::Multi(8))).note("Shift+8"),
             ],
         },
         Group {
             title: "SCENARIOS",
             rows: &[
-                ("WAIT FOR FOURTH", "9", Action::Prepare(Setup::Waiting(4))),
-                ("WAIT FOR FIFTH", "0", Action::Prepare(Setup::Waiting(5))),
-                (
-                    "WAIT FOR SIX",
-                    "Shift+0",
-                    Action::Prepare(Setup::Waiting(6)),
-                ),
-                ("NO MOVES", "Shift+9", Action::Prepare(Setup::Stuck)),
+                Row::new("WAIT FOR FOURTH", Action::Prepare(Setup::Waiting(4))).note("9"),
+                Row::new("WAIT FOR FIFTH", Action::Prepare(Setup::Waiting(5))).note("0"),
+                Row::new("WAIT FOR SIX", Action::Prepare(Setup::Waiting(6))).note("Shift+0"),
+                Row::new("NO MOVES", Action::Prepare(Setup::Stuck)).note("Shift+9"),
             ],
         },
     ],
@@ -91,6 +83,8 @@ const COLUMNS: [&[Group]; 2] = [
 const SCALE: f32 = 1.2;
 const ROW: Vec2 = Vec2::new(432.0, 64.0);
 const PADDING: f32 = 44.0;
+/// The size of the text at the bottom, before scaling.
+const QUEUE: f32 = 20.0;
 /// How far the rows of a group are below its heading.
 const HEADING: f32 = 28.0;
 /// Between the rows of a group and the next heading, or the button at the bottom.
@@ -154,8 +148,7 @@ impl Places {
     #[cfg_attr(any(not(debug_assertions), target_arch = "wasm32"), allow(dead_code))]
     pub fn debug_button(&self, setup: Setup) -> Option<Vec2> {
         groups(self.middle).into_iter().find_map(|(group, grid)| {
-            let is_it = |row: &(&str, &str, Action)| row.2 == Action::Prepare(setup);
-            Some(grid.middle(group.rows.iter().position(is_it)?))
+            Some(grid.middle(Row::find(group.rows, Action::Prepare(setup))?))
         })
     }
 }
@@ -170,30 +163,20 @@ pub fn plugin(app: &mut App) {
 }
 
 fn setup(mut commands: Commands) {
-    for on in Orientation::ALL {
-        spawn(&mut commands, When::Debug.on(on), &Places::of(on));
+    for (on, places) in Places::all() {
+        let mut painter = Painter::on_dialog(&mut commands, When::Debug.on(on), SCALE);
+        painter.panel(panel::dialog(area(&places)));
+        for (group, grid) in groups(places.middle) {
+            let left = grid.first - ROW / 2.0 - Vec2::Y * HEADING;
+            painter.heading(group.title, left, ROW.x);
+            painter.rows(group.rows, &grid);
+        }
+        let close = close(places.middle);
+        let row = Row::new("CLOSE", Action::ToggleDebug).note("Esc");
+        painter.rows(&[row], &close);
+        let left = close.first - Vec2::X * (1.5 * ROW.x + GAP);
+        painter.text_from(left, "", QUEUE, MUTED).insert(QueueText);
     }
-}
-
-fn spawn(commands: &mut Commands, shown: Shown, places: &Places) {
-    commands.spawn((shown, panel::dialog(area(places))));
-    let z = z::DIALOG + 2.0;
-    for (group, grid) in groups(places.middle) {
-        let left = grid.first - ROW / 2.0 - Vec2::Y * HEADING;
-        spawn_heading(commands, shown, group.title, left, ROW.x, SCALE, z);
-        spawn_rows(commands, shown, group.rows, &grid, z);
-    }
-    let close = close(places.middle);
-    let row = [("CLOSE", "Esc", Action::ToggleDebug)];
-    spawn_rows(commands, shown, &row, &close, z);
-    let left = close.first - Vec2::X * (1.5 * ROW.x + GAP);
-    commands.spawn((
-        shown,
-        QueueText,
-        text("", 20.0 * SCALE, 0.02, MUTED),
-        Anchor::CENTER_LEFT,
-        at(left, z),
-    ));
 }
 
 fn count_queue(game: Res<Game>, mut texts: Query<&mut Text2d, With<QueueText>>) {
@@ -226,9 +209,9 @@ mod tests {
             .chain(kinds.map(Setup::Special))
             .chain([Setup::Stuck])
             .collect();
-        for on in Orientation::ALL {
+        for (_, places) in Places::all() {
             for &setup in &setups {
-                assert!(Places::of(on).debug_button(setup).is_some(), "{setup:?}");
+                assert!(places.debug_button(setup).is_some(), "{setup:?}");
             }
         }
         let buttons: usize = COLUMNS

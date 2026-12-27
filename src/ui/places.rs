@@ -1,6 +1,7 @@
-//! Where everything in the interface is, in landscape and in portrait.
+//! Where everything in the interface is, in landscape and in portrait. Those of a single screen are in its
+//! own file.
 
-use super::{MENU, settings, title, widgets::INSET};
+use super::kit::INSET;
 use crate::window::layout::{
     BAR_ROOM, BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
@@ -19,11 +20,11 @@ pub(super) const STRIP_GAP: f32 = 20.0;
 const BAR_GAP: f32 = 16.0;
 
 /// The widths of a dialog, and of one with longer text, before scaling.
-const DIALOG: f32 = 460.0;
+pub(super) const DIALOG: f32 = 460.0;
 pub(super) const WIDE_DIALOG: f32 = 560.0;
 
 /// The height of a button in a dialog, before scaling.
-pub(super) const DIALOG_ROW: f32 = 72.0;
+const DIALOG_ROW: f32 = 72.0;
 
 /// Where buttons are. They fill one column after another.
 pub struct Grid {
@@ -49,6 +50,15 @@ impl Grid {
         Rect::from_center_size(self.middle(i), self.size)
     }
 
+    /// The middles of the edges above and below a button.
+    pub(super) fn top(&self, i: usize) -> Vec2 {
+        self.middle(i) - Vec2::Y * self.size.y / 2.0
+    }
+
+    pub(super) fn bottom(&self, i: usize) -> Vec2 {
+        self.middle(i) + Vec2::Y * self.size.y / 2.0
+    }
+
     /// For a single button.
     const fn single(middle: Vec2, size: Vec2, scale: f32) -> Self {
         Self {
@@ -67,6 +77,18 @@ pub struct Dialog {
     /// The left end of the heading.
     pub(super) heading: Vec2,
     pub buttons: Grid,
+}
+
+impl Dialog {
+    /// The same dialog with so much more room between its heading and its buttons, around the same middle.
+    pub(super) fn with_room(mut self, room: f32) -> Self {
+        let half = room / 2.0;
+        self.area.min.y -= half;
+        self.area.max.y += half;
+        self.heading.y -= half;
+        self.buttons.first.y += half;
+        self
+    }
 }
 
 /// The area of a strip with its top left corner at `min`.
@@ -111,6 +133,11 @@ pub struct Places {
 }
 
 impl Places {
+    /// For what has to be spawned once for each orientation.
+    pub(super) fn all() -> impl Iterator<Item = (Orientation, Self)> {
+        Orientation::ALL.into_iter().map(|on| (on, Self::of(on)))
+    }
+
     pub const fn of(orientation: Orientation) -> Self {
         match orientation {
             Orientation::Landscape => Self::landscape(),
@@ -205,21 +232,6 @@ impl Places {
         let inset = INSET * self.scale;
         let heading = area.min + Vec2::new(inset, 34.0 * self.scale);
         (heading, area.width() - 2.0 * inset)
-    }
-
-    /// The menu, which pauses the game.
-    pub fn menu(&self) -> Dialog {
-        self.dialog(DIALOG, MENU.len())
-    }
-
-    /// The settings, in the main menu.
-    pub fn settings(&self) -> Dialog {
-        self.dialog(WIDE_DIALOG, settings::ROWS.len())
-    }
-
-    /// The question whether to go on with a saved game, in the main menu.
-    pub fn choice(&self) -> Dialog {
-        self.dialog(DIALOG, title::CHOICES)
     }
 
     /// A dialog of this width with room for so many buttons.

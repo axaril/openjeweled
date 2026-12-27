@@ -3,8 +3,10 @@
 //! rises from below. A click or a key ends it.
 
 use super::{
-    Places, Shown, When,
+    Places,
+    kit::{LONGEST_FRAME, ease_out, overshoot},
     name::{Name, NameMaterial},
+    shown::{Shown, When},
 };
 use crate::{
     Frame,
@@ -71,8 +73,6 @@ const DARKNESS: f32 = 0.7;
 /// begins after so many frames in which all were, but does not wait forever.
 const READY_FRAMES: u32 = 3;
 const PATIENCE: f32 = 6.0;
-/// The most time that a frame counts for, so that a slow one skips nothing.
-pub(super) const LONGEST_FRAME: f32 = 0.04;
 
 /// How far it is.
 #[derive(Resource, Default)]
@@ -147,18 +147,6 @@ impl Intro {
     fn turned(&self, index: usize) -> f32 {
         (index as f32 / COLORS as f32 + SPINS * ease_out(self.part(0.0, BURST))) * TAU
     }
-}
-
-/// Slows down towards the end.
-pub(super) fn ease_out(x: f32) -> f32 {
-    1.0 - (1.0 - x).powi(3)
-}
-
-/// The same, but goes a little too far first.
-fn overshoot(x: f32) -> f32 {
-    const MORE: f32 = 1.4;
-    let left = x - 1.0;
-    1.0 + (MORE + 1.0) * left.powi(3) + MORE * left.powi(2)
 }
 
 /// A gem that comes in, by its number.

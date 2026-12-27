@@ -11,7 +11,7 @@ Begilded builds one executable. [`main.rs`](../src/main.rs) sets up Bevy, a 1280
 | `sim` | Board, random draws, pending effects, score, variant state and tick counter | [`Sim`](../src/sim/mod.rs) and [`Event`](../src/sim/event.rs) |
 | `game` | Bevy resource for the live session, player actions, hints, pause, playback, saves and the leaderboard | [`Game`](../src/game/mod.rs) and [`Session`](../src/game/replay.rs) |
 | `window` | Camera, design coordinates, orientation, pointer and native icon | [Plugin](../src/window/mod.rs) |
-| `ui` | Title, status, buttons, meters, dialogs and visibility | [`When` and `Shown`](../src/ui/mod.rs) |
+| `ui` | Title, status, buttons, meters, dialogs and visibility | [Overview](../src/ui/mod.rs), [`When` and `Shown`](../src/ui/shown.rs) |
 | `graphics` | Board views, gem meshes, materials, background and effects | [Plugin](../src/graphics/mod.rs) |
 | `sound` | Synthesized clips and playback in response to events and actions | [Plugin](../src/sound/mod.rs) |
 | `settings` | The graphics settings of the player | [`Settings`](../src/settings.rs) |
@@ -26,7 +26,7 @@ Two enums answer different questions. [`Variant`](../src/sim/modes/variant.rs) s
 Bevy's `Update` schedule chains four sets in this order.
 
 1. **Read** combines mouse and touch into a [`Pointer`](../src/window/input.rs) in design coordinates.
-2. **Buttons** lets [widgets](../src/ui/widgets.rs) claim a press by clearing `just_pressed`. Buttons and [keyboard shortcuts](../src/game/controls.rs) send `Action` messages.
+2. **Buttons** lets [buttons](../src/ui/kit/button.rs) claim a press by clearing `just_pressed`. Buttons and [keyboard shortcuts](../src/game/controls.rs) send `Action` messages.
 3. **Act** checks for a completed level, routes actions through `direct`, handles `Perform` messages, then processes board gestures and direction keys. A board swap goes through `Session::swap` so accepted attempts enter the replay log.
 4. **Draw** updates the board, interface, effects and sound from game state and messages. Systems within a set only have the ordering their own registrations specify.
 

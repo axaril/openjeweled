@@ -2,11 +2,15 @@
 //! strips for the score, the buttons and the bars. Whatever is on a panel spawns it too, with [`strip`],
 //! [`button`] or [`dialog`]. Those that can be used light up faintly around the pointer as it comes near.
 
-use super::{Shown, When, intro, widgets::approach};
+use super::{accordion::Unfolds, motion::approach};
 use crate::{
     Frame,
     game::{Game, is_not_closing},
     graphics::material::premultiplied_material,
+    ui::{
+        intro,
+        shown::{Shown, When},
+    },
     window::{
         input::Pointer,
         layout::{BOARD, BOARD_SIZE, Orientation, at, to_design, z},
@@ -32,6 +36,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, spawn_board)
         // After everything else has spawned its panels.
         .add_systems(PostStartup, draw)
+        .add_systems(Update, refit.after(Unfolds).in_set(Frame::Draw))
         .add_systems(
             Update,
             glow.run_if(is_not_closing.and_then(intro::is_over))
@@ -40,7 +45,7 @@ pub fn plugin(app: &mut App) {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct PanelMaterial {
+struct PanelMaterial {
     #[uniform(0)]
     look: Look,
 }
@@ -57,7 +62,7 @@ struct Look {
     glow: f32,
 }
 
-premultiplied_material!(PanelMaterial, fragment "ui/panel.wesl");
+premultiplied_material!(PanelMaterial, fragment "ui/kit/panel.wesl");
 
 #[derive(Clone, Copy, PartialEq)]
 enum Style {
@@ -132,7 +137,7 @@ impl Panel {
 }
 
 /// Redraw the panels that have been stretched.
-pub fn refit(
+fn refit(
     mut materials: ResMut<Assets<PanelMaterial>>,
     mut panels: Query<(&Panel, &mut Transform, &MeshMaterial2d<PanelMaterial>), Changed<Panel>>,
 ) {

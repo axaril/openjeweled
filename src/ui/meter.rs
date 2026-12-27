@@ -6,21 +6,21 @@
 //! or has the clock, shrinks during the last minute and turns red for the last seconds.
 
 use super::{
-    Places, Shown, When, panel,
+    Places,
+    kit::{Filling, INK, LETTER, Painter, approach, filling, panel, shadow, text},
+    shown::{Shown, When},
     status::{Field, StatusLabel},
-    widgets::{Filling, INK, LETTER, approach, filling, text},
 };
 use crate::{
     Frame,
     game::Game,
     graphics::{material::premultiplied_material, rehearsal},
-    window::layout::{CELL, Orientation, at, z},
+    window::layout::{CELL, at, z},
 };
 use bevy::{
     asset::embedded_asset,
     prelude::*,
     render::render_resource::{AsBindGroup, ShaderType},
-    sprite::Text2dShadow,
     sprite_render::Material2dPlugin,
 };
 
@@ -79,13 +79,12 @@ fn setup(
 ) {
     // Over the gems and the panels, but behind the text on those.
     let z = z::HUD - 1.0;
-    for on in Orientation::ALL {
-        let places = Places::of(on);
+    for (on, places) in Places::all() {
         let (speeding, playing) = (When::Speeding.on(on), When::InGame.on(on));
         let [above, below] = places.bars;
         let size = places.bar_text;
-        commands.spawn((speeding, panel::strip(above)));
-        commands.spawn((playing, panel::strip(below)));
+        Painter::new(&mut commands, speeding, places.scale).panel(panel::strip(above));
+        Painter::new(&mut commands, playing, places.scale).panel(panel::strip(below));
 
         let room = above.inflate(-GAP);
         let place = at(room.center(), z);
@@ -112,17 +111,14 @@ fn setup(
 
 /// In the middle of a bar, with a shadow to stand out from any filling.
 fn spawn_text(commands: &mut Commands, shown: Shown, field: Field, bar: Rect, size: f32) {
-    let offset = SHADOW * size;
-    commands.spawn((
-        shown,
-        StatusLabel::new(field),
-        text("", size, SPACING, INK),
-        Text2dShadow {
-            offset: Vec2::new(offset, -offset),
-            color: Color::BLACK,
-        },
-        at(bar.center(), z::HUD),
-    ));
+    Painter::new(commands, shown, 1.0).spawn(
+        bar.center(),
+        (
+            StatusLabel::new(field),
+            text("", size, SPACING, INK),
+            shadow(size, SHADOW, 1.0),
+        ),
+    );
 }
 
 fn fill_ignition(
