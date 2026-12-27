@@ -47,7 +47,11 @@ pub enum Mode {
     /// Choosing what to prepare, in the dialog of debug mode.
     Debugging,
     /// The live game waits while this runs.
-    Replaying(Box<Replay>),
+    Replaying {
+        replay: Box<Replay>,
+        /// Whether the live game is over, so that this leads back to the result.
+        is_over: bool,
+    },
     /// The time was up, or there were no moves left, and the result is shown.
     Over,
 }
@@ -81,6 +85,13 @@ struct Recording {
     running: Vec<MoveId>,
 }
 
+/// The move with the most points so far, in a game against the clock.
+struct BestMove {
+    points: u32,
+    /// None if it was not good enough for one, or was made before the game was saved.
+    replay: Option<Replay>,
+}
+
 /// The game in progress, and what the player is doing with it.
 #[derive(Resource)]
 pub struct Game {
@@ -96,6 +107,9 @@ pub struct Game {
     hint_cooldown: f32,
     recording: Option<Recording>,
     offer: Option<Offer>,
+    best_move: BestMove,
+    /// The moves under way that are good enough for a replay, by themselves or together with others.
+    deserving: Vec<MoveId>,
     /// Asked for in debug mode, and done once the board is settled.
     setups: VecDeque<Setup>,
     /// What is unfolded in the result.
@@ -122,6 +136,10 @@ impl Game {
     }
 
     fn with(session: Session, scenery: u64) -> Self {
+        let best_move = BestMove {
+            points: session.sim().stats().best_move,
+            replay: None,
+        };
         Self {
             session,
             scenery,
@@ -132,6 +150,8 @@ impl Game {
             hint_cooldown: 0.0,
             recording: None,
             offer: None,
+            best_move,
+            deserving: Vec::new(),
             setups: VecDeque::new(),
             unfolded: Some(Section::Statistics),
         }
@@ -148,7 +168,7 @@ impl Game {
     /// The board to draw: the live one, or the replay's.
     pub fn visible_sim(&self) -> &Sim {
         match &self.mode {
-            Mode::Replaying(replay) => replay.sim(),
+            Mode::Replaying { replay, .. } => replay.sim(),
             _ => self.session.sim(),
         }
     }
@@ -183,6 +203,14 @@ impl Game {
         matches!(self.mode, Mode::Over)
     }
 
+    /// The same, but also while a replay hides the result.
+    fn has_ended(&self) -> bool {
+        matches!(
+            self.mode,
+            Mode::Over | Mode::Replaying { is_over: true, .. }
+        )
+    }
+
     pub fn is_debugging(&self) -> bool {
         matches!(self.mode, Mode::Debugging)
     }
@@ -198,7 +226,7 @@ impl Game {
     }
 
     pub fn is_replaying(&self) -> bool {
-        matches!(self.mode, Mode::Replaying(_))
+        matches!(self.mode, Mode::Replaying { .. })
     }
 
     /// How fast everything runs. Below 1 in a replay.
@@ -290,6 +318,36 @@ impl Game {
         self.offer.is_some() && self.is_playing()
     }
 
+    /// Whether the result comes with a replay of the best move.
+    pub fn has_best_replay(&self) -> bool {
+        self.best_move.replay.is_some()
+    }
+
+    /// Show the replay that can be had now, if there is one: that of the best move once the game is over,
+    /// or else the one on offer. Both stay, to watch them again.
+    fn start_replay(&mut self) {
+        let is_over = self.is_over();
+        let replay = if is_over {
+            self.best_move.replay.as_ref()
+        } else if self.is_playing() {
+            self.offer.as_ref().map(|offer| &offer.replay)
+        } else {
+            None
+        };
+        if let Some(replay) = replay {
+            let replay = Box::new(replay.clone());
+            self.drop_gestures();
+            self.mode = Mode::Replaying { replay, is_over };
+        }
+    }
+
+    /// Go back to where the replay was started from.
+    fn end_replay(&mut self) {
+        if let Mode::Replaying { is_over, .. } = self.mode {
+            self.mode = if is_over { Mode::Over } else { Mode::Playing };
+        }
+    }
+
     fn drop_gestures(&mut self) {
         self.selected = None;
         self.drag = None;
@@ -328,10 +386,10 @@ impl Game {
             Mode::Title | Mode::Settings | Mode::Paused | Mode::Debugging | Mode::Over => {
                 Vec::new()
             }
-            Mode::Replaying(replay) => {
+            Mode::Replaying { replay, .. } => {
                 let events = replay.step();
                 if replay.is_finished() {
-                    self.mode = Mode::Playing;
+                    self.end_replay();
                 }
                 events
             }
@@ -362,12 +420,16 @@ impl Game {
         self.prepare();
         let events = self.session.step();
         self.run_timers(1.0 / TICK_HZ as f32);
+        self.note_deserving();
         for event in &events {
             match *event {
                 Event::Praised {
                     earns_replay: true, ..
                 } => self.record(),
-                Event::MoveFinished { move_id, .. } => self.finish_recording(move_id),
+                Event::MoveFinished { move_id, points } => {
+                    self.finish_recording(move_id);
+                    self.keep_best(move_id, points);
+                }
                 Event::TimeUp | Event::NoMoves | Event::LevelDone => self.drop_gestures(),
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
@@ -405,6 +467,36 @@ impl Game {
                 until: self.session.sim().next_move_id() + REPLAY_OFFERED,
             });
         }
+    }
+
+    /// Remember which moves are good enough for a replay, as that can only be told while they run.
+    fn note_deserving(&mut self) {
+        let sim = self.session.sim();
+        if sim.deserves_replay() {
+            for id in sim.active_moves() {
+                if !self.deserving.contains(&id) {
+                    self.deserving.push(id);
+                }
+            }
+        }
+    }
+
+    /// Keep the replay of a move that has just finished if it is the best so far. Classic has offers instead.
+    fn keep_best(&mut self, finished: MoveId, points: u32) {
+        let is_deserving = self.deserving.contains(&finished);
+        self.deserving.retain(|id| *id != finished);
+        // The final hurrah is not a move of the player.
+        if self.variant() == Variant::Classic
+            || finished == Sim::HURRAH_ID
+            || points <= self.best_move.points
+        {
+            return;
+        }
+        self.best_move = BestMove {
+            points,
+            // Now, as the session forgets what is long past.
+            replay: is_deserving.then(|| self.session.replay_of(finished)),
+        };
     }
 
     /// Count down the hint, and withdraw it and the replay offer when it is time.

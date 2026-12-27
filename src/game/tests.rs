@@ -418,6 +418,79 @@ fn the_next_level_begins_once_the_last_is_over_and_replays_only_itself() {
     assert_eq!(checked, 5);
 }
 
+/// A game in which only one move is made, which is good enough for a replay.
+fn game_with_a_good_move(variant: Variant) -> Game {
+    let mut game = Game::new(7, variant);
+    game.setups.push_back(Setup::Line(8));
+    while game.hint.is_none() {
+        game.step();
+    }
+    let swap = game.hint.as_ref().unwrap().swap;
+    game.swap(swap.from, swap.to);
+    for _ in 0..20 * TICK_HZ as u32 {
+        game.step();
+    }
+    game
+}
+
+#[test]
+fn the_result_of_a_timed_game_has_a_replay_of_the_best_move() {
+    for variant in [Variant::Blitz, Variant::Alchemy] {
+        let mut game = game_with_a_good_move(variant);
+        game.start_replay();
+        assert!(!game.is_replaying(), "not before the end");
+        while !game.is_over() {
+            game.step();
+        }
+        let (score, best) = (game.score(), game.stats().best_move);
+        let mut saved = SavedGame::default();
+        for is_skipped in [false, true, false] {
+            game.start_replay();
+            assert!(game.is_replaying());
+            saved.keep(&game);
+            assert!(saved.sim(variant).is_none(), "it is still over");
+            let mut points = None;
+            while game.is_replaying() {
+                if is_skipped {
+                    game.end_replay();
+                }
+                for event in game.step() {
+                    assert_ne!(event, Event::GameOver, "it would be entered again");
+                    if let Event::MoveFinished { points: p, .. } = event {
+                        points = Some(p);
+                    }
+                }
+            }
+            assert_eq!(points, (!is_skipped).then_some(best));
+            assert!(game.is_over() && game.score() == score);
+        }
+    }
+    assert!(!game_with_a_good_move(Variant::Classic).has_best_replay());
+}
+
+#[test]
+fn only_a_best_move_that_is_good_enough_has_a_replay() {
+    let mut game = game_with_a_good_move(Variant::Blitz);
+    assert!(game.has_best_replay() && game.deserving.is_empty());
+    let best = game.stats().best_move;
+    // Neither a lesser move nor the final hurrah takes its place.
+    game.keep_best(1, best);
+    game.keep_best(Sim::HURRAH_ID, best + 1);
+    assert!(game.has_best_replay());
+    game.keep_best(1, best + 1);
+    assert!(!game.has_best_replay(), "a better one, but too plain");
+
+    // Going on with a saved game, the best move may have been before.
+    let game = game_with_a_good_move(Variant::Blitz);
+    let mut resumed = Game::resume(&game.save().unwrap(), 0);
+    resumed.deserving.push(1);
+    resumed.keep_best(1, best);
+    assert!(!resumed.has_best_replay());
+    resumed.deserving.push(2);
+    resumed.keep_best(2, best + 1);
+    assert!(resumed.has_best_replay());
+}
+
 #[test]
 fn the_clock_is_slower_during_a_replay_only() {
     let mut app = App::new();
@@ -430,8 +503,12 @@ fn the_clock_is_slower_during_a_replay_only() {
         app.world().resource::<Time<Virtual>>().relative_speed()
     };
     let replay = settled_game().session.replay_of(0);
+    let replaying = Mode::Replaying {
+        replay: Box::new(replay),
+        is_over: false,
+    };
     assert_eq!(speed_in(Mode::Playing), 1.0);
-    assert_eq!(speed_in(Mode::Replaying(Box::new(replay))), REPLAY_SPEED);
+    assert_eq!(speed_in(replaying), REPLAY_SPEED);
     assert_eq!(speed_in(Mode::Playing), 1.0);
 }
 

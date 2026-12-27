@@ -67,4 +67,4 @@ A count that rises is shown anew. Otherwise it fades after 1.6 seconds, even if 
 | --- | --- | --- | --- | --- | --- | --- |
 | [On-screen text](../src/graphics/effects/mod.rs) | Good! | Excellent! | Awesome! | Spectacular! | Extraordinary! | Unbelievable! |
 
-In Classic, **Excellent!** or higher can earn a replay. For example, four successive waves of triples rate 5 and earn Good! Five waves rate 9 and earn Excellent! The [replay offer](sessions.md) waits for the contributing moves to finish.
+In Classic, **Excellent!** or higher can earn a replay. For example, four successive waves of triples rate 5 and earn Good! Five waves rate 9 and earn Excellent! The [replay offer](sessions.md) waits for the contributing moves to finish. In timed games, the same rating decides whether the [best move](sessions.md#replay-of-the-best-move) has a replay.

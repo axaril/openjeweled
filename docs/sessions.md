@@ -2,7 +2,7 @@
 
 [Project guide](README.md) · [Architecture](architecture.md) · [Scoring](scoring.md)
 
-Every variant can resume across sessions. Classic can also temporarily replay a move. Both features use the deterministic [simulation](../src/sim/mod.rs), including its [seeded random generator](../src/sim/rng.rs), but they preserve different moments.
+Every variant can resume across sessions. Classic can also temporarily replay a move, and timed games the best one once they are over. Both features use the deterministic [simulation](../src/sim/mod.rs), including its [seeded random generator](../src/sim/rng.rs), but they preserve different moments.
 
 | | Save | Instant replay |
 | --- | --- | --- |
@@ -57,4 +57,10 @@ Playback runs a separate `Sim`. At tick `t` it applies logged inputs for `t` bef
 
 Press **R** to watch again while the offer remains. A press anywhere or Esc skips playback. Three further accepted swaps expire the offer. Advancing a level resets the session history, but an already constructed replay owns its own data.
 
-For a determinism check, see `replays_reproduce_the_game_exactly` in [the replay tests](../src/game/replay.rs). It compares complete simulation states at the same tick across all three variants, even though only Classic exposes the replay button.
+For a determinism check, see `replays_reproduce_the_game_exactly` in [the replay tests](../src/game/replay.rs). It compares complete simulation states at the same tick across all three variants, even though only Classic offers replays during play.
+
+### Replay of the best move
+
+The result of a timed game has a **Watch Best Move** button, also on **R**, if the move behind the *Best move* statistic was good enough for a replay in Classic. Moves that overlap are rated together. If the best move falls short, there is no button, even if a lesser move would have qualified.
+
+[`Game::keep_best`](../src/game/mod.rs) builds the replay when a move finishes with more points than any before, as the session history may not reach back that far at the end. It stays in memory only: after resuming a saved game, there is no replay unless a new move beats the saved best. `Mode::Replaying` remembers that the game is over, so playback leads back to the result and the finished game is not saved again.

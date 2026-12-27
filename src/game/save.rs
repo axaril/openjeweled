@@ -105,7 +105,7 @@ impl Slot {
     }
 
     fn keep(&mut self, game: &Game) {
-        if game.is_over() {
+        if game.has_ended() {
             if self.sim.take().is_some()
                 && let Some(store) = &self.store
                 && let Err(error) = store.clear()

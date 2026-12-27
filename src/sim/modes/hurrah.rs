@@ -17,7 +17,8 @@ const HURRAH: Cause = Cause {
 };
 
 impl Sim {
-    pub(in crate::sim) const HURRAH_ID: MoveId = HURRAH.move_id;
+    /// Its passes have this in place of the id of a move.
+    pub const HURRAH_ID: MoveId = HURRAH.move_id;
 
     /// Start a pass: give every special gem its countdown, row by row from the top left. The
     /// board must be at rest, and there must be at least one.

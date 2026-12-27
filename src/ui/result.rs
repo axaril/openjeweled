@@ -5,7 +5,7 @@
 //! their top at the same height, so a heading stays under the pointer when its section folds.
 
 use super::{
-    NUMBER_BELOW, Places, Shown, When, panel,
+    NUMBER_BELOW, Places, When, panel,
     places::{DIALOG_ROW, Dialog, Grid, WIDE_DIALOG},
     status::{Field, ScoreText, StatusLabel, with_commas},
     widgets::{ACCENT, INK, MUTED, NUMBER, number, set_text, spawn_heading, spawn_rows, text},
@@ -25,9 +25,6 @@ const LINE: f32 = 40.0;
 const MARGIN: f32 = 12.0;
 /// The size of the text there, before scaling.
 const TEXT: f32 = 22.0;
-/// How many buttons there are, the headings included.
-const ROWS: usize = 4;
-
 /// What is unfolded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -57,17 +54,18 @@ impl Page {
     /// How many of the buttons are above what is unfolded.
     fn rows_above(self) -> usize {
         match self {
-            Self::Folded => ROWS,
-            Self::Statistics(_) => 1,
+            // Nothing is, so any split does.
+            Self::Folded | Self::Statistics(_) => 1,
             Self::Leaderboard => 2,
         }
     }
 
-    fn rows(self) -> [(&'static str, &'static str, Action); ROWS] {
+    /// The buttons, the headings included.
+    fn rows(self, has_replay: bool) -> Vec<(&'static str, &'static str, Action)> {
         let mark = |is_open| if is_open { "-" } else { "+" };
         let statistics = mark(matches!(self, Self::Statistics(_)));
         let leaderboard = mark(self == Self::Leaderboard);
-        [
+        let mut rows = vec![
             (
                 "STATISTICS",
                 statistics,
@@ -78,9 +76,15 @@ impl Page {
                 leaderboard,
                 Action::Unfold(Section::Leaderboard),
             ),
+        ];
+        if has_replay {
+            rows.push(("WATCH BEST MOVE", "R", Action::Replay));
+        }
+        rows.extend([
             ("PLAY AGAIN", "Enter", Action::NewGame),
             ("MAIN MENU", "Esc", Action::MainMenu),
-        ]
+        ]);
+        rows
     }
 
     /// The height of what is unfolded, before scaling.
@@ -92,6 +96,11 @@ impl Page {
         };
         lines as f32 * LINE + 2.0 * MARGIN
     }
+}
+
+/// Whether this is what the result of the game looks like, be it on screen or not.
+pub(super) fn is_current(page: Page, has_replay: bool, game: &Game) -> bool {
+    page == Page::of(game) && has_replay == game.has_best_replay()
 }
 
 /// The lines of the statistics.
@@ -128,8 +137,9 @@ struct Layout {
 }
 
 impl Places {
-    fn result(&self, page: Page) -> Layout {
-        let mut dialog = self.dialog(WIDE_DIALOG, ROWS);
+    fn result(&self, page: Page, has_replay: bool) -> Layout {
+        let rows = page.rows(has_replay).len();
+        let mut dialog = self.dialog(WIDE_DIALOG, rows);
         let tallest = Page::ALL.into_iter().map(Page::height).fold(0.0, f32::max);
         let score = SCORE * self.scale;
         // The tallest page is in the middle.
@@ -153,7 +163,7 @@ impl Places {
         let next = first + count as f32 * pitch;
         Layout {
             above: part(first, count),
-            below: part(next + Vec2::Y * height, ROWS - count),
+            below: part(next + Vec2::Y * height, rows - count),
             content: next - size / 2.0,
             width: size.x,
             dialog,
@@ -162,16 +172,19 @@ impl Places {
 
     /// The panel of the result.
     #[cfg(test)]
-    pub(super) fn result_area(&self, page: Page) -> Rect {
-        self.result(page).dialog.area
+    pub(super) fn result_area(&self, page: Page, has_replay: bool) -> Rect {
+        self.result(page, has_replay).dialog.area
     }
 
     /// The middle of a button of the result.
     // Only the demo needs it.
     #[cfg_attr(any(not(debug_assertions), target_arch = "wasm32"), allow(dead_code))]
-    pub fn result_button(&self, page: Page, action: Action) -> Option<Vec2> {
-        let i = page.rows().iter().position(|row| row.2 == action)?;
-        let layout = self.result(page);
+    pub fn result_button(&self, page: Page, has_replay: bool, action: Action) -> Option<Vec2> {
+        let i = page
+            .rows(has_replay)
+            .iter()
+            .position(|row| row.2 == action)?;
+        let layout = self.result(page, has_replay);
         let count = page.rows_above();
         Some(if i < count {
             layout.above.middle(i)
@@ -201,13 +214,16 @@ fn setup(mut commands: Commands) {
     for on in Orientation::ALL {
         let places = Places::of(on);
         for page in Page::ALL {
-            spawn(&mut commands, When::Result(page).on(on), page, &places);
+            for has_replay in [false, true] {
+                spawn(&mut commands, on, page, has_replay, &places);
+            }
         }
     }
 }
 
-fn spawn(commands: &mut Commands, shown: Shown, page: Page, places: &Places) {
-    let layout = places.result(page);
+fn spawn(commands: &mut Commands, on: Orientation, page: Page, has_replay: bool, places: &Places) {
+    let shown = When::Result { page, has_replay }.on(on);
+    let layout = places.result(page, has_replay);
     let (heading, scale) = (layout.dialog.heading, places.scale);
     let z = z::DIALOG + 2.0;
     commands.spawn((shown, panel::dialog(layout.dialog.area)));
@@ -220,7 +236,7 @@ fn spawn(commands: &mut Commands, shown: Shown, page: Page, places: &Places) {
         number("0", size, at(heading + Vec2::Y * NUMBER_BELOW * scale, z)),
     ));
 
-    let rows = page.rows();
+    let rows = page.rows(has_replay);
     let (above, below) = rows.split_at(page.rows_above());
     spawn_rows(commands, shown, above, &layout.above, z);
     spawn_rows(commands, shown, below, &layout.below, z);
@@ -300,15 +316,18 @@ mod tests {
     fn folding_leaves_the_headings_above_in_place() {
         for on in Orientation::ALL {
             let places = Places::of(on);
-            let middle = |page, section| places.result_button(page, Action::Unfold(section));
-            for page in Page::ALL {
-                let folded = middle(Page::Folded, Section::Statistics);
-                assert_eq!(middle(page, Section::Statistics), folded);
+            for has_replay in [false, true] {
+                let middle =
+                    |page, section| places.result_button(page, has_replay, Action::Unfold(section));
+                for page in Page::ALL {
+                    let folded = middle(Page::Folded, Section::Statistics);
+                    assert_eq!(middle(page, Section::Statistics), folded);
+                }
+                assert_eq!(
+                    middle(Page::Leaderboard, Section::Leaderboard),
+                    middle(Page::Folded, Section::Leaderboard)
+                );
             }
-            assert_eq!(
-                middle(Page::Leaderboard, Section::Leaderboard),
-                middle(Page::Folded, Section::Leaderboard)
-            );
         }
     }
 
@@ -317,10 +336,13 @@ mod tests {
         for on in Orientation::ALL {
             let places = Places::of(on);
             for page in Page::ALL {
-                let area = places.result_area(page);
-                assert!(on.view().contains(area.min) && on.view().contains(area.max));
-                let last = places.result_button(page, Action::MainMenu).unwrap();
-                assert!(area.contains(last));
+                for has_replay in [false, true] {
+                    let area = places.result_area(page, has_replay);
+                    assert!(on.view().contains(area.min) && on.view().contains(area.max));
+                    let button = |action| places.result_button(page, has_replay, action);
+                    assert!(area.contains(button(Action::MainMenu).unwrap()));
+                    assert_eq!(button(Action::Replay).is_some(), has_replay);
+                }
             }
         }
     }

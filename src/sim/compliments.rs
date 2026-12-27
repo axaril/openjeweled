@@ -113,16 +113,26 @@ impl Sim {
         waves.max().unwrap_or(0)
     }
 
+    /// All the moves under way together.
+    fn rating(&self) -> u32 {
+        self.active.iter().map(|m| m.tally.rating()).sum()
+    }
+
+    /// Whether the moves under way are good enough for a replay by now, whatever the way to play.
+    pub fn deserves_replay(&self) -> bool {
+        earned(self.rating()) > REPLAY_TIER
+    }
+
     /// Rate all the moves under way together, and pay a compliment if they have become good enough
     /// for a better one.
     pub(super) fn rate_moves(&mut self, events: &mut Vec<Event>) {
-        let rating = self.active.iter().map(|m| m.tally.rating()).sum();
+        let rating = self.rating();
         let now = earned(rating);
         if now > self.praised {
             let tier = now - 1;
             events.push(Event::Praised {
                 tier,
-                // Not in blitz, where there is no time to watch it.
+                // Not in blitz, where there is no time to watch it. That of the best move comes with the result.
                 earns_replay: tier >= REPLAY_TIER && self.variant() == Variant::Classic,
             });
         }

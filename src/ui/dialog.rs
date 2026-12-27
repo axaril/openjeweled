@@ -37,7 +37,7 @@ impl Dialogs {
 /// The place of a dialog in [`Dialogs`]. All pages of the result move as one.
 fn index(when: When) -> Option<usize> {
     let when = match when {
-        When::Result(_) => When::Over,
+        When::Result { .. } => When::Over,
         other => other,
     };
     DIALOGS.iter().position(|&dialog| dialog == when)
@@ -178,7 +178,7 @@ mod tests {
             let debug = crate::ui::debug::area(&places);
             let areas = [
                 places.menu().area,
-                places.result_area(Page::Folded),
+                places.result_area(Page::Folded, true),
                 places.settings().area,
                 debug,
             ];

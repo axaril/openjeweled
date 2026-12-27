@@ -60,7 +60,11 @@ enum When {
     Menu,
     /// The result of a game, whatever is unfolded, and what is on it for one page.
     Over,
-    Result(result::Page),
+    Result {
+        page: result::Page,
+        /// Whether there is a replay of the best move.
+        has_replay: bool,
+    },
     /// The dialog of debug mode.
     Debug,
 }
@@ -85,7 +89,9 @@ impl When {
             When::Replaying => game.is_replaying(),
             When::Menu => game.is_paused(),
             When::Over => game.is_over(),
-            When::Result(page) => game.is_over() && page == result::Page::of(game),
+            When::Result { page, has_replay } => {
+                game.is_over() && result::is_current(page, has_replay, game)
+            }
             When::Debug => game.is_debugging(),
         }
     }
@@ -197,7 +203,12 @@ fn show_and_hide(
         let is_shown = match dialogs.progress(shown.when) {
             // Also while it goes away.
             Some(progress) => {
-                let is_page = !matches!(shown.when, When::Result(_)) || shown.when.holds(&game);
+                let is_page = match shown.when {
+                    When::Result { page, has_replay } => {
+                        result::is_current(page, has_replay, &game)
+                    }
+                    _ => true,
+                };
                 shown.on == *orientation && progress > 0.0 && is_page
             }
             None => shown.now(&game, *orientation),

@@ -12,6 +12,7 @@ Choose a variant on the [title screen](../src/ui/title.rs). [`Rules`](../src/sim
 | No moves left | Ends play unless the level is complete | Recolor while time remains | Same as Blitz |
 | Resume | Yes | Yes | Yes |
 | Instant replay | Yes | No | No |
+| [Replay of the best move](sessions.md#replay-of-the-best-move), with the result | No | Yes | Yes |
 
 ## Classic
 

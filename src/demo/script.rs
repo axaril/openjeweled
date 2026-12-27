@@ -23,8 +23,10 @@ const ALCHEMY: Spot = |places| places.title_menu().middle(2);
 const SETTINGS: Spot = |places| places.title_menu().middle(3);
 
 /// The middle of a button of the result, with this unfolded.
-fn result_button(places: &Places, page: Page, action: Action) -> Vec2 {
-    places.result_button(page, action).expect("there is one")
+fn result_button(places: &Places, page: Page, has_replay: bool, action: Action) -> Vec2 {
+    places
+        .result_button(page, has_replay, action)
+        .expect("there is one")
 }
 
 /// The middle of the button that prepares `setup`, in the dialog of debug mode.
@@ -48,6 +50,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("intro", intro()),
         ("warps", warps()),
         ("blitz", blitz()),
+        ("best", best()),
         ("speed", speed()),
         ("alchemy", alchemy()),
         ("saved", saved()),
@@ -699,19 +702,63 @@ fn blitz() -> Vec<Step> {
         Resize(450.0, 900.0),
         Wait(0.5),
         Shot("20e-blitz-result-portrait"),
-        Press(|places| {
-            let page = Page::Statistics(Variant::Blitz);
-            result_button(places, page, Action::Unfold(Section::Leaderboard))
-        }),
+        // Where the buttons are depends on whether the best move has a replay.
+        Do(Action::Unfold(Section::Leaderboard)),
         Wait(0.5),
         Shot("20e2-blitz-leaderboard-portrait"),
-        Press(|places| result_button(places, Page::Leaderboard, Action::NewGame)),
+        Do(Action::NewGame),
         Wait(2.0),
         Check("another game of blitz has started", |g| {
             g.is_playing() && g.variant() == Variant::Blitz && g.score() == 0
         }),
         Shot("20f-blitz-portrait"),
         Wait(0.3),
+    ]
+}
+
+/// The replay of the best move, from the result of a game of blitz.
+fn best() -> Vec<Step> {
+    use Step::*;
+    const WATCH: Spot = |places| {
+        let page = Page::Statistics(Variant::Blitz);
+        result_button(places, page, true, Action::Replay)
+    };
+    vec![
+        NewBlitz(7),
+        WaitUntil(|g| g.visible_sim().accepts_moves()),
+        Do(Action::Prepare(Setup::Line(8))),
+        DragHint,
+        Wait(4.0),
+        Speed(8.0),
+        WaitUntil(|g| g.is_over()),
+        Speed(1.0),
+        Wait(1.0),
+        Check("the best move has a replay", |g| g.has_best_replay()),
+        Shot("37a-result"),
+        Press(WATCH),
+        Wait(0.12),
+        Shot("37b-result-sinking"),
+        Wait(1.2),
+        Check("the best move is shown again", |g| g.is_replaying()),
+        Shot("37c-best-move"),
+        WaitUntil(|g| !g.is_replaying()),
+        Wait(1.0),
+        Check("the result is back", |g| g.is_over()),
+        Shot("37d-result-again"),
+        Resize(450.0, 900.0),
+        Wait(0.5),
+        Shot("37e-result-portrait"),
+        Press(WATCH),
+        Wait(0.8),
+        Check("it can be watched again", |g| g.is_replaying()),
+        Click(Vec2::ZERO),
+        Wait(0.8),
+        Check("a click skips to the result", |g| g.is_over()),
+        Do(Action::Unfold(Section::Leaderboard)),
+        Wait(0.5),
+        Shot("37f-leaderboard-portrait"),
+        Resize(1280.0, 720.0),
+        Wait(0.5),
     ]
 }
 
@@ -798,7 +845,7 @@ fn over() -> Vec<Step> {
         Shot("24h-result"),
         Press(|places| {
             let page = Page::Statistics(Variant::Classic);
-            result_button(places, page, Action::Unfold(Section::Leaderboard))
+            result_button(places, page, false, Action::Unfold(Section::Leaderboard))
         }),
         Wait(0.5),
         Check("the leaderboard is unfolded", |g| {
@@ -807,12 +854,12 @@ fn over() -> Vec<Step> {
         Shot("24h2-leaderboard"),
         Press(|places| {
             let action = Action::Unfold(Section::Leaderboard);
-            result_button(places, Page::Leaderboard, action)
+            result_button(places, Page::Leaderboard, false, action)
         }),
         Wait(0.5),
         Check("everything is folded", |g| g.unfolded().is_none()),
         Shot("24h3-folded"),
-        Press(|places| result_button(places, Page::Folded, Action::NewGame)),
+        Press(|places| result_button(places, Page::Folded, false, Action::NewGame)),
         Wait(0.75),
         Shot("24i-next-scene"),
         Wait(2.5),

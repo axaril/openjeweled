@@ -17,6 +17,7 @@ use bevy::prelude::*;
 #[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Hint,
+    /// Watch the replay on offer, or that of the best move once the game is over.
     Replay,
     SkipReplay,
     OpenMenu,
@@ -142,7 +143,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
             Mode::Playing => Some(Action::OpenMenu),
             Mode::Paused => Some(Action::Resume),
             Mode::Debugging => Some(Action::ToggleDebug),
-            Mode::Replaying(_) => Some(Action::SkipReplay),
+            Mode::Replaying { .. } => Some(Action::SkipReplay),
             Mode::Over => Some(Action::MainMenu),
         };
         actions.write_batch(action);
@@ -165,21 +166,8 @@ pub(super) fn handle_actions(
     for Perform(action) in actions.read() {
         match action {
             Action::Hint => game.show_hint(),
-            Action::Replay => {
-                if game.is_playing()
-                    && let Some(offer) = &game.offer
-                {
-                    // The offer stays, to watch it again.
-                    let replay = Box::new(offer.replay.clone());
-                    game.drop_gestures();
-                    game.mode = Mode::Replaying(replay);
-                }
-            }
-            Action::SkipReplay => {
-                if game.is_replaying() {
-                    game.mode = Mode::Playing;
-                }
-            }
+            Action::Replay => game.start_replay(),
+            Action::SkipReplay => game.end_replay(),
             Action::OpenMenu => {
                 game.drop_gestures();
                 game.mode = Mode::Paused;
@@ -236,7 +224,7 @@ fn board_gestures(mut game: ResMut<Game>, mut pointer: ResMut<Pointer>) {
     if pointer.just_pressed && game.is_replaying() {
         // Click anywhere to skip.
         pointer.just_pressed = false;
-        game.mode = Mode::Playing;
+        game.end_replay();
         return;
     }
     if !game.is_playing() {
