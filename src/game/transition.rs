@@ -88,7 +88,7 @@ impl Action {
     pub fn changes_scene(self) -> bool {
         matches!(
             self,
-            Self::Play(_) | Self::NewGame | Self::MainMenu | Self::NextLevel
+            Self::Play(_) | Self::StartOver(_) | Self::NewGame | Self::MainMenu | Self::NextLevel
         )
     }
 }

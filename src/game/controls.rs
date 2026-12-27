@@ -22,8 +22,14 @@ pub enum Action {
     SkipReplay,
     OpenMenu,
     Resume,
+    /// Ask whether to go on with the saved game of this kind. See [`SavedGame::choose`].
+    Choose(Variant),
+    /// Go back from there to the main menu.
+    CancelChoice,
     /// Start a game of this kind, or go on with the one that was saved.
     Play(Variant),
+    /// Start a game of this kind, in place of the one that was saved.
+    StartOver(Variant),
     /// Start another game of the same kind.
     NewGame,
     /// Go back to the main menu. The game is saved, unless it is over.
@@ -107,7 +113,12 @@ fn setup_for(digit: usize, shift: bool) -> Option<Setup> {
     })
 }
 
-fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: MessageWriter<Action>) {
+fn keyboard(
+    keys: Res<ButtonInput<KeyCode>>,
+    game: Res<Game>,
+    saved: Res<SavedGame>,
+    mut actions: MessageWriter<Action>,
+) {
     if keys.any_just_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
         actions.write(Action::Hint);
     }
@@ -130,7 +141,8 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
     }
     if keys.just_pressed(KeyCode::Enter) {
         actions.write_batch(match game.mode {
-            Mode::Title => Some(Action::Play(Variant::Classic)),
+            Mode::Title => Some(saved.choose(Variant::Classic)),
+            Mode::Choosing(variant) => Some(Action::Play(variant)),
             Mode::Over => Some(Action::NewGame),
             _ => None,
         });
@@ -140,6 +152,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, game: Res<Game>, mut actions: Messa
             // Not a way to quit: it is easily pressed once too often.
             Mode::Title => None,
             Mode::Settings => Some(Action::ToggleSettings),
+            Mode::Choosing(_) => Some(Action::CancelChoice),
             Mode::Playing => Some(Action::OpenMenu),
             Mode::Paused => Some(Action::Resume),
             Mode::Debugging => Some(Action::ToggleDebug),
@@ -173,11 +186,22 @@ pub(super) fn handle_actions(
                 game.mode = Mode::Paused;
             }
             Action::Resume => game.mode = Mode::Playing,
+            Action::Choose(variant) => {
+                if matches!(game.mode, Mode::Title) {
+                    game.mode = Mode::Choosing(*variant);
+                }
+            }
+            Action::CancelChoice => {
+                if matches!(game.mode, Mode::Choosing(_)) {
+                    game.mode = Mode::Title;
+                }
+            }
             Action::Play(variant) => {
                 *game = saved
                     .resume(*variant)
                     .unwrap_or_else(|| Game::new(clock_seed(), *variant));
             }
+            Action::StartOver(variant) => *game = Game::new(clock_seed(), *variant),
             Action::NewGame => {
                 *game = Game::new(clock_seed(), game.variant());
             }

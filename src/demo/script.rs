@@ -20,6 +20,10 @@ const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
 const CLASSIC: Spot = |places| places.title_menu().middle(0);
 const BLITZ: Spot = |places| places.title_menu().middle(1);
 const ALCHEMY: Spot = |places| places.title_menu().middle(2);
+/// In the dialog that comes up if there is a saved game.
+const CONTINUE: Spot = |places| places.choice().buttons.middle(0);
+const START_OVER: Spot = |places| places.choice().buttons.middle(1);
+const BACK: Spot = |places| places.choice().buttons.middle(2);
 const SETTINGS: Spot = |places| places.title_menu().middle(3);
 
 /// The middle of a button of the result, with this unfolded.
@@ -568,6 +572,8 @@ fn title() -> Vec<Step> {
         Wait(0.2),
         Shot("19b-title-pointed-at"),
         PointNowhere,
+        // Without a saved game, there is nothing to ask.
+        Forget,
         Press(CLASSIC),
         Wait(2.5),
         Check("a classic game has started", |g| {
@@ -589,6 +595,19 @@ fn title() -> Vec<Step> {
         CheckOrientation(Orientation::Portrait),
         Shot("19e-title-portrait"),
         Press(CLASSIC),
+        Wait(0.7),
+        Check("it asks whether to go on", |g| {
+            g.choosing() == Some(Variant::Classic)
+        }),
+        Shot("19e2-choice-portrait"),
+        Press(BACK),
+        Wait(0.5),
+        Check("nothing was chosen", |g| {
+            g.is_at_title() && g.choosing().is_none()
+        }),
+        Press(CLASSIC),
+        Wait(0.7),
+        Press(CONTINUE),
         WaitUntil(|g| !g.is_at_title()),
         Check("the gems of the saved game are in place", |g| {
             g.is_playing() && g.visible_sim().is_settled()
@@ -607,6 +626,7 @@ fn intro() -> Vec<Step> {
     use Step::*;
     vec![
         Boot,
+        Forget,
         Wait(0.4),
         Shot("22a-intro"),
         Wait(0.3),
@@ -637,7 +657,7 @@ fn warps() -> Vec<Step> {
     use Step::*;
     let shots =
         |names: [&'static str; 8]| names.into_iter().flat_map(|name| [Shot(name), Wait(0.15)]);
-    let mut steps = vec![Do(Action::MainMenu), Wait(2.0)];
+    let mut steps = vec![Do(Action::MainMenu), Wait(2.0), Forget];
     steps.extend([Press(CLASSIC), Wait(0.1)]);
     steps.extend(shots([
         "23a1", "23a2", "23a3", "23a4", "23a5", "23a6", "23a7", "23a8",
@@ -782,6 +802,9 @@ fn saved() -> Vec<Step> {
         Wait(1.0),
         Shot("27b-title"),
         Press(ALCHEMY),
+        Wait(0.7),
+        Shot("27b2-choice"),
+        Press(CONTINUE),
         WaitUntil(|g| !g.is_at_title()),
         Check("alchemy blitz waits with its gems in place", |g| {
             let sim = g.visible_sim();
@@ -799,6 +822,8 @@ fn saved() -> Vec<Step> {
         Do(Action::MainMenu),
         Wait(1.8),
         Press(BLITZ),
+        Wait(0.7),
+        Press(CONTINUE),
         WaitUntil(|g| !g.is_at_title()),
         Check("blitz has its score and less time", |g| {
             g.variant() == Variant::Blitz
@@ -808,6 +833,16 @@ fn saved() -> Vec<Step> {
         }),
         Wait(2.0),
         Check("blitz goes on", |g| g.visible_sim().accepts_moves()),
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Press(BLITZ),
+        Wait(0.7),
+        Press(START_OVER),
+        WaitUntil(|g| !g.is_at_title()),
+        Check("a new game of blitz has started", |g| {
+            g.variant() == Variant::Blitz && g.score() == 0
+        }),
+        Wait(2.0),
     ]
 }
 

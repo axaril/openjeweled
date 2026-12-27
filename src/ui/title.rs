@@ -4,6 +4,7 @@ use super::{
     Places, When,
     name::{self, Name, NameMaterial},
     places::{Grid, STRIP_GAP},
+    spawn_dialog,
     widgets::{Button, Note, set_text, spawn_strips},
 };
 use crate::{
@@ -18,14 +19,26 @@ const CLASSIC_KEY: &str = "Enter";
 
 /// A new way to play gets a row here.
 const ROWS: &[(&str, &str, Action)] = &[
-    ("CLASSIC", CLASSIC_KEY, Action::Play(Variant::Classic)),
-    ("BLITZ", "1 minute", Action::Play(Variant::Blitz)),
-    ("ALCHEMY BLITZ", "2:30", Action::Play(Variant::Alchemy)),
+    ("CLASSIC", CLASSIC_KEY, Action::Choose(Variant::Classic)),
+    ("BLITZ", "1 minute", Action::Choose(Variant::Blitz)),
+    ("ALCHEMY", "2:30", Action::Choose(Variant::Alchemy)),
     ("SETTINGS", "", Action::ToggleSettings),
     // A web page has nothing to quit to.
     #[cfg(not(target_arch = "wasm32"))]
     ("QUIT", "", Action::Quit),
 ];
+
+/// How many buttons there are to choose from if there is a saved game.
+pub(super) const CHOICES: usize = 3;
+
+/// Those buttons. How far the saved game is gets shown beside the first.
+fn choices(variant: Variant) -> [(&'static str, &'static str, Action); CHOICES] {
+    [
+        ("CONTINUE", "", Action::Play(variant)),
+        ("NEW GAME", "", Action::StartOver(variant)),
+        ("BACK", "Esc", Action::CancelChoice),
+    ]
+}
 
 /// The size of a button, before scaling.
 const BUTTON: Vec2 = Vec2::new(460.0, 64.0);
@@ -74,23 +87,27 @@ fn setup(
         commands.spawn((shown, Name, name.clone(), at(places.title_name(), z::HUD)));
         let menu = places.title_menu();
         spawn_strips(&mut commands, shown, ROWS, &menu);
+        for &(label, _, action) in ROWS {
+            if let Action::Choose(variant) = action {
+                let shown = When::Choice(variant).on(on);
+                let (rows, z) = (choices(variant), z::DIALOG + 2.0);
+                spawn_dialog(&mut commands, shown, label, &rows, &places.choice(), z);
+            }
+        }
     }
 }
 
-/// Beside each way to play, show how far the game is that it goes on with, if there is one.
+/// Beside the button to continue, show how far the saved game is.
 fn show_saved_games(
     saved: Res<SavedGame>,
     buttons: Query<(&Button, &Children)>,
     mut notes: Query<&mut Text2d, With<Note>>,
 ) {
     for (button, children) in &buttons {
-        let row = ROWS
-            .iter()
-            .find(|(_, _, action)| *action == button.action());
-        let Some(&(_, usual, Action::Play(variant))) = row else {
+        let Action::Play(variant) = button.action() else {
             continue;
         };
-        let content = saved.sim(variant).map_or(usual.to_string(), progress);
+        let content = saved.sim(variant).map(progress).unwrap_or_default();
         for &child in children {
             if let Ok(mut note) = notes.get_mut(child) {
                 set_text(&mut note, content.clone());

@@ -8,6 +8,7 @@ use super::{
 use crate::{
     Frame,
     game::{Game, Transition},
+    sim::Variant,
     window::layout::{DESIGN, Orientation, at, z},
 };
 use bevy::prelude::*;
@@ -21,7 +22,15 @@ const RISE: f32 = 2000.0;
 const DARKNESS: f32 = 0.55;
 
 /// All of them. Release builds never open that of debug mode.
-const DIALOGS: [When; 4] = [When::Menu, When::Over, When::Settings, When::Debug];
+const DIALOGS: [When; 7] = [
+    When::Menu,
+    When::Over,
+    When::Settings,
+    When::Choice(Variant::Classic),
+    When::Choice(Variant::Blitz),
+    When::Choice(Variant::Alchemy),
+    When::Debug,
+];
 
 /// How far each dialog is on screen, from 0 to 1, in the order of [`DIALOGS`].
 #[derive(Resource, Default)]
@@ -180,6 +189,9 @@ mod tests {
                 places.menu().area,
                 places.result_area(Page::Folded, true),
                 places.settings().area,
+                places.choice().area,
+                places.choice().area,
+                places.choice().area,
                 debug,
             ];
             assert_eq!(areas.len(), DIALOGS.len());

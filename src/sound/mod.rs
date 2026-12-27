@@ -434,6 +434,7 @@ fn is_click(action: Action, game: &Game) -> bool {
     match action {
         Action::Replay => game.is_replaying(),
         Action::SkipReplay | Action::OpenMenu | Action::Resume => true,
+        Action::Choose(_) | Action::CancelChoice | Action::StartOver(_) => true,
         Action::Play(_) | Action::NewGame | Action::MainMenu | Action::Queue(_) => true,
         Action::ToggleSettings | Action::Change(_) | Action::Erase | Action::Unfold(_) => true,
         // Not if they were ignored.

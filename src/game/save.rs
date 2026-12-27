@@ -2,7 +2,7 @@
 //! storage of the browser. What is saved is always a board at rest, see [`SavedSim`].
 
 use crate::{
-    game::Game,
+    game::{Action, Game},
     sim::{OldSavedSim, SavedSim, Variant},
     store::Store,
 };
@@ -71,6 +71,15 @@ impl SavedGame {
     pub fn resume(&self, variant: Variant) -> Option<Game> {
         let slot = &self.0[variant as usize];
         Some(Game::resume(slot.sim.as_ref()?, slot.scenery))
+    }
+
+    /// What choosing this way to play leads to: a new game at once, or a question if there is one to go on with.
+    pub fn choose(&self, variant: Variant) -> Action {
+        if self.sim(variant).is_some() {
+            Action::Choose(variant)
+        } else {
+            Action::Play(variant)
+        }
     }
 
     /// Save the game that is being played, in place of the last of its kind. Does nothing if there is

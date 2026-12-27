@@ -1,6 +1,6 @@
 //! Where everything in the interface is, in landscape and in portrait.
 
-use super::{MENU, settings, widgets::INSET};
+use super::{MENU, settings, title, widgets::INSET};
 use crate::window::layout::{
     BAR_ROOM, BOARD, BOARD_SIZE, FOOTER, HEADER, Orientation, PANEL_GAP, SIDEBAR, VIEW_CENTER,
 };
@@ -215,6 +215,11 @@ impl Places {
     /// The settings, in the main menu.
     pub fn settings(&self) -> Dialog {
         self.dialog(WIDE_DIALOG, settings::ROWS.len())
+    }
+
+    /// The question whether to go on with a saved game, in the main menu.
+    pub fn choice(&self) -> Dialog {
+        self.dialog(DIALOG, title::CHOICES)
     }
 
     /// A dialog of this width with room for so many buttons.

@@ -29,6 +29,7 @@ pub use result::Page;
 
 use crate::{
     game::{Action, Game},
+    sim::Variant,
     window::layout::{Orientation, visible_if, z},
 };
 use bevy::prelude::*;
@@ -43,9 +44,11 @@ const NUMBER_BELOW: f32 = 58.0;
 /// When something is on screen.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum When {
-    /// In the main menu. Visible but not usable behind the settings.
+    /// In the main menu. Visible but not usable behind its dialogs.
     Title,
     Settings,
+    /// The question whether to go on with the saved game of this kind.
+    Choice(Variant),
     /// Visible outside the main menu, but only usable while playing.
     InGame,
     /// The same, but only in games with levels, with a time limit and a multiplier, or with just a time
@@ -78,6 +81,7 @@ impl When {
         match self {
             When::Title => game.is_at_title(),
             When::Settings => game.is_in_settings(),
+            When::Choice(variant) => game.choosing() == Some(variant),
             When::InGame => !game.is_at_title(),
             When::Leveled => !game.is_at_title() && game.level().is_some(),
             When::Multiplied => !game.is_at_title() && game.multiplier().is_some(),
@@ -113,7 +117,7 @@ impl Shown {
     fn usable(self, game: &Game, orientation: Orientation) -> bool {
         let is_covered = match self.when {
             When::InGame => !game.is_playing(),
-            When::Title => game.is_in_settings(),
+            When::Title => game.is_in_settings() || game.choosing().is_some(),
             _ => false,
         };
         self.now(game, orientation) && !is_covered

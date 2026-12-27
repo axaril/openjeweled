@@ -136,6 +136,40 @@ fn the_settings_are_part_of_the_main_menu() {
 }
 
 #[test]
+fn a_saved_game_can_be_gone_on_with_or_replaced() {
+    let variant = Variant::Blitz;
+    let mut saved = SavedGame::default();
+    assert_eq!(saved.choose(variant), Action::Play(variant));
+    let left = Game::new(7, variant);
+    saved.keep(&left);
+    assert_eq!(saved.choose(variant), Action::Choose(variant));
+    let other = Variant::Classic;
+    assert_eq!(saved.choose(other), Action::Play(other));
+
+    let mut app = App::new();
+    app.insert_resource(Game::at_title(1))
+        .insert_resource(saved)
+        .add_message::<Perform>()
+        .add_systems(Update, handle_actions);
+    let mut act = |action| {
+        app.world_mut().write_message(Perform(action));
+        app.update();
+        let game = app.world().resource::<Game>();
+        (game.is_at_title(), game.choosing(), game.save())
+    };
+    let asked = (true, Some(variant), None);
+    assert_eq!(act(Action::Choose(variant)), asked);
+    assert_eq!(act(Action::CancelChoice), (true, None, None));
+    assert_eq!(act(Action::Choose(variant)), asked);
+    assert_eq!(act(Action::Play(variant)), (false, None, left.save()));
+    assert_eq!(act(Action::Choose(variant)), (false, None, left.save()));
+    act(Action::MainMenu);
+    act(Action::Choose(variant));
+    let (is_at_title, _, new) = act(Action::StartOver(variant));
+    assert!(!is_at_title && new.is_some() && new != left.save());
+}
+
+#[test]
 fn blitz_ends_with_a_result_and_can_be_played_again() {
     let mut game = Game::new(7, Variant::Blitz);
     assert_eq!((game.seconds_left(), game.level()), (Some(60), None));

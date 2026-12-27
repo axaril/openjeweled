@@ -3,7 +3,7 @@
 use super::{Shown, intro, panel, places::Grid};
 use crate::{
     Frame,
-    game::{Action, Game, is_not_closing},
+    game::{Action, Game, SavedGame, is_not_closing},
     settings::Settings,
     window::{
         input::{Pointer, is_shift_held},
@@ -351,6 +351,7 @@ pub fn button(action: Action, place: Transform, size: Vec2) -> impl Bundle {
 /// Finds the button under the pointer, and claims the press if there is one.
 fn press_buttons(
     game: Res<Game>,
+    saved: Res<SavedGame>,
     orientation: Res<Orientation>,
     mut pointer: ResMut<Pointer>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -366,6 +367,7 @@ fn press_buttons(
             pointer.just_pressed = false;
             actions.write(match button.action {
                 Action::Prepare(setup) if shift => Action::Queue(setup),
+                Action::Choose(variant) => saved.choose(variant),
                 action => action,
             });
         }

@@ -42,6 +42,8 @@ pub enum Mode {
     Title,
     /// The same, with the dialog for the settings.
     Settings,
+    /// The same, with the question whether to go on with the saved game of this kind.
+    Choosing(Variant),
     Playing,
     Paused,
     /// Choosing what to prepare, in the dialog of debug mode.
@@ -183,12 +185,20 @@ impl Game {
     }
 
     pub fn is_at_title(&self) -> bool {
-        matches!(self.mode, Mode::Title | Mode::Settings)
+        matches!(self.mode, Mode::Title | Mode::Settings | Mode::Choosing(_))
     }
 
     /// Whether the settings are open. They are part of the main menu.
     pub fn is_in_settings(&self) -> bool {
         matches!(self.mode, Mode::Settings)
+    }
+
+    /// The kind of game that may be gone on with, while that is asked. This is part of the main menu, too.
+    pub fn choosing(&self) -> Option<Variant> {
+        match self.mode {
+            Mode::Choosing(variant) => Some(variant),
+            _ => None,
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -383,9 +393,12 @@ impl Game {
     /// Advance what is on screen by one tick.
     fn step(&mut self) -> Vec<Event> {
         match &mut self.mode {
-            Mode::Title | Mode::Settings | Mode::Paused | Mode::Debugging | Mode::Over => {
-                Vec::new()
-            }
+            Mode::Title
+            | Mode::Settings
+            | Mode::Choosing(_)
+            | Mode::Paused
+            | Mode::Debugging
+            | Mode::Over => Vec::new(),
             Mode::Replaying { replay, .. } => {
                 let events = replay.step();
                 if replay.is_finished() {
