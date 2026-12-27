@@ -8,8 +8,8 @@ import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
     vertex_input::{Vertex, decompress_vertex},
 };
-import openjeweled::graphics::material::bolt::{NO_CORNERS, bolt, zigzag, zigzag_along};
-import openjeweled::graphics::material::common::{hash, to_output};
+import begilded::graphics::material::bolt::{NO_CORNERS, bolt, zigzag, zigzag_along};
+import begilded::graphics::material::common::{hash, to_output};
 
 // Must match CELL in layout.rs.
 const CELL: f32 = 128.0;

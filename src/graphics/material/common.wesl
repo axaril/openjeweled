@@ -1,4 +1,4 @@
-// Shared by the other shaders, which import it as `openjeweled::graphics::material::common`.
+// Shared by the other shaders, which import it as `begilded::graphics::material::common`.
 
 @if(TONEMAP_IN_SHADER)
 import bevy_core_pipeline::tonemapping;

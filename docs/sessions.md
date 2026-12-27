@@ -24,10 +24,10 @@ A save taken during a cascade may include points that have yet to appear on scre
 
 | Platform | File or key |
 | --- | --- |
-| Windows | `%APPDATA%\openjeweled\<name>.ron` |
-| macOS | `$HOME/Library/Application Support/openjeweled/<name>.ron` |
-| Other native targets | `$XDG_DATA_HOME/openjeweled/<name>.ron` or `$HOME/.local/share/openjeweled/<name>.ron` |
-| Browser | `localStorage` key `openjeweled.<name>` |
+| Windows | `%APPDATA%\begilded\<name>.ron` |
+| macOS | `$HOME/Library/Application Support/begilded/<name>.ron` |
+| Other native targets | `$XDG_DATA_HOME/begilded/<name>.ron` or `$HOME/.local/share/begilded/<name>.ron` |
+| Browser | `localStorage` key `begilded.<name>` |
 
 `<name>` is `classic`, `blitz` or `alchemy` for a game, `settings` for the [graphics settings](presentation.md#graphics-settings) and `scores` for the leaderboard. [`store.rs`](../src/store.rs) reads and writes them.
 

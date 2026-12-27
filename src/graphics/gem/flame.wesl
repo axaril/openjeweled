@@ -5,9 +5,9 @@
 // Space: as in gem.wesl, 1 unit is half a cell.
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
-import openjeweled::graphics::material::common::{flicker, to_output};
-import openjeweled::graphics::material::fire::{embers, fire, turbulence};
-import openjeweled::graphics::gem::aura::{aura_vertex_within, edge, from_edge};
+import begilded::graphics::material::common::{flicker, to_output};
+import begilded::graphics::material::fire::{embers, fire, turbulence};
+import begilded::graphics::gem::aura::{aura_vertex_within, edge, from_edge};
 
 /// How far the longest flames reach from the gem, at the bottom, at the sides and at the top.
 const REACH_DOWN: f32 = 0.14;

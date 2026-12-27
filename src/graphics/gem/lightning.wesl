@@ -8,9 +8,9 @@
 // Space: as in gem.wesl, 1 unit is half a cell.
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
-import openjeweled::graphics::material::bolt::{crackle, line_light, live_arc, live_ring, slow_ring, tinted};
-import openjeweled::graphics::material::common::{hash, to_output};
-import openjeweled::graphics::gem::aura::{Varyings, aura_vertex_within, edge, from_edge};
+import begilded::graphics::material::bolt::{crackle, line_light, live_arc, live_ring, slow_ring, tinted};
+import begilded::graphics::material::common::{hash, to_output};
+import begilded::graphics::gem::aura::{Varyings, aura_vertex_within, edge, from_edge};
 
 /// The colour of the glow, linear.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> tint: vec4<f32>;

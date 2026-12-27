@@ -10,8 +10,8 @@ fn main() {
     winresource::WindowsResource::new()
         // Must match `RESOURCE` in `src/window/icon.rs`.
         .set_icon_with_id("assets/desktop/icon.ico", "1")
-        .set("ProductName", "Openjeweled")
-        .set("FileDescription", "Openjeweled")
+        .set("ProductName", "Begilded")
+        .set("FileDescription", "Begilded")
         .compile()
         .expect("the icon should compile");
 }

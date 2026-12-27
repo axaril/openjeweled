@@ -1,4 +1,4 @@
-// Shared by flame.wesl and lightning.wesl, which import it as `openjeweled::graphics::gem::aura`: what
+// Shared by flame.wesl and lightning.wesl, which import it as `begilded::graphics::gem::aura`: what
 // surrounds a special gem and follows its silhouette.
 //
 // Space: as in gem.wesl, 1 unit is half a cell.

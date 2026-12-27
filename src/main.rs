@@ -36,7 +36,7 @@ fn main() -> AppExit {
         DefaultPlugins
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Openjeweled".into(),
+                    title: "Begilded".into(),
                     resolution: (1280, 720).into(),
                     fit_canvas_to_parent: true,
                     ..default()

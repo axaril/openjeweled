@@ -9,8 +9,8 @@ import bevy_sprite_render::mesh2d::{
     vertex_input::{Vertex, decompress_vertex},
     view_bindings::globals,
 };
-import openjeweled::graphics::material::bolt::{crackle, electric, live_line};
-import openjeweled::graphics::material::common::{flicker, hash, to_output};
+import begilded::graphics::material::bolt::{crackle, electric, live_line};
+import begilded::graphics::material::common::{flicker, hash, to_output};
 
 // Must match MAX_FACETS and MAX_LIGHTS in graphics/gem/mod.rs.
 const MAX_FACETS: u32 = 32u;

@@ -1,8 +1,8 @@
 [package]
-name = "openjeweled"
+name = "begilded"
 version = "0.1.0"
 edition = "2024"
-description = "Openjeweled, a live match-3 prototype"
+description = "Begilded, a live match-3 prototype"
 
 # Only the parts of Bevy that are used, as the rest would still end up in the program. The
 # collections `default_app` and `2d_bevy_render` add animation, gizmos, post-processing, states

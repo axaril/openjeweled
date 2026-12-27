@@ -29,7 +29,7 @@ mod files {
                 folder("XDG_DATA_HOME").or_else(|| Some(folder("HOME")?.join(".local/share")))
             };
             let file = format!("{name}.ron");
-            Some(Self(data?.join("openjeweled").join(file)))
+            Some(Self(data?.join("begilded").join(file)))
         }
 
         pub fn read(&self) -> Option<String> {
@@ -65,7 +65,7 @@ mod browser {
 
     impl Store {
         pub fn open(name: &str) -> Option<Self> {
-            storage().map(|_| Self(format!("openjeweled.{name}")))
+            storage().map(|_| Self(format!("begilded.{name}")))
         }
 
         pub fn read(&self) -> Option<String> {

@@ -10,9 +10,9 @@
 // the long sides of the strip, HALF_WIDTH in strike.rs, farther out by the rows to the side.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::graphics::material::bolt::{bolt, zigzag};
-import openjeweled::graphics::material::common::{cover, hash, noise, to_output};
-import openjeweled::graphics::effects::specials::burst::{Varyings, burst_vertex};
+import begilded::graphics::material::bolt::{bolt, zigzag};
+import begilded::graphics::material::common::{cover, hash, noise, to_output};
+import begilded::graphics::effects::specials::burst::{Varyings, burst_vertex};
 
 // Must match CELL in layout.rs.
 const CELL: f32 = 128.0;

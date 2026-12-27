@@ -1,10 +1,10 @@
-// Shared by the effects that are played once, which import it as `openjeweled::graphics::effects::specials::burst`.
+// Shared by the effects that are played once, which import it as `begilded::graphics::effects::specials::burst`.
 
 import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
     vertex_input::{Vertex, decompress_vertex},
 };
-import openjeweled::graphics::material::common::noise;
+import begilded::graphics::material::common::noise;
 
 /// Width of the soft edge of a shape.
 const EDGE: f32 = 0.02;

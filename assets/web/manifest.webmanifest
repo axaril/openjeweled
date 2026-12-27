@@ -1,6 +1,6 @@
 {
-  "name": "Openjeweled",
-  "short_name": "Openjeweled",
+  "name": "Begilded",
+  "short_name": "Begilded",
   "description": "A live match-3 game",
   "start_url": "./",
   "scope": "./",

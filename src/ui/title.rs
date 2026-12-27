@@ -91,7 +91,7 @@ fn setup(
         commands.spawn((
             shown,
             Name,
-            text("OPENJEWELED", NAME, 0.12, INK),
+            text("BEGILDED", NAME, 0.12, INK),
             at(places.middle - Vec2::Y * NAME_ABOVE, z::HUD),
         ));
         for (index, (mesh, material)) in looks.iter().enumerate() {

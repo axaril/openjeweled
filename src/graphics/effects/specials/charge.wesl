@@ -7,9 +7,9 @@
 // quad, HALF_SIZE in charge.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::graphics::material::bolt::{CORE, line_light, live_ring, radial_bolt, slow_ring, tinted};
-import openjeweled::graphics::material::common::{hash, to_output};
-import openjeweled::graphics::effects::specials::burst::{TAU, Varyings, burst_vertex, corona};
+import begilded::graphics::material::bolt::{CORE, line_light, live_ring, radial_bolt, slow_ring, tinted};
+import begilded::graphics::material::common::{hash, to_output};
+import begilded::graphics::effects::specials::burst::{TAU, Varyings, burst_vertex, corona};
 
 /// The colour of the glow, linear.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> tint: vec4<f32>;

@@ -46,21 +46,21 @@ In a debug build, press **G** to open the [setup dialog](../src/ui/debug.rs). Sh
 
 ## Capture a desktop demo
 
-The [demo driver](../src/demo/mod.rs) runs a native debug window with scripted pointer input, state checks and screenshots. It uses in-memory save slots and starts muted. Set `OPENJEWELED_DEMO` to an existing output folder. This PowerShell example runs the basic interaction checks in portrait.
+The [demo driver](../src/demo/mod.rs) runs a native debug window with scripted pointer input, state checks and screenshots. It uses in-memory save slots and starts muted. Set `BEGILDED_DEMO` to an existing output folder. This PowerShell example runs the basic interaction checks in portrait.
 
 ```powershell
 $folder = New-Item -ItemType Directory -Force -Path ./target/demo
-$env:OPENJEWELED_DEMO = $folder.FullName
-$env:OPENJEWELED_DEMO_PART = 'basics'
-$env:OPENJEWELED_DEMO_SIZE = '450x900'
+$env:BEGILDED_DEMO = $folder.FullName
+$env:BEGILDED_DEMO_PART = 'basics'
+$env:BEGILDED_DEMO_SIZE = '450x900'
 try {
     cargo run --locked
 } finally {
-    Remove-Item Env:OPENJEWELED_DEMO, Env:OPENJEWELED_DEMO_PART, Env:OPENJEWELED_DEMO_SIZE
+    Remove-Item Env:BEGILDED_DEMO, Env:BEGILDED_DEMO_PART, Env:BEGILDED_DEMO_SIZE
 }
 ```
 
-Leave `OPENJEWELED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
+Leave `BEGILDED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
 
 ## Web build
 

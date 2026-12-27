@@ -1,6 +1,6 @@
-// Lightning, shared by the other shaders, which import it as `openjeweled::graphics::material::bolt`.
+// Lightning, shared by the other shaders, which import it as `begilded::graphics::material::bolt`.
 
-import openjeweled::graphics::material::common::{hash, hash_pair, noise};
+import begilded::graphics::material::common::{hash, hash_pair, noise};
 
 const CORE: vec3<f32> = vec3<f32>(0.90, 0.97, 1.0);
 

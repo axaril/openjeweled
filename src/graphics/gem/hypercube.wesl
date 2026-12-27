@@ -5,8 +5,8 @@
 // Space: as in gem.wesl, 1 unit is half a cell, x right, y up, z towards the player.
 
 import bevy_sprite_render::mesh2d::{vertex_input::Vertex, view_bindings::globals};
-import openjeweled::graphics::material::common::{cover, to_output};
-import openjeweled::graphics::gem::aura::{Varyings, aura_vertex, edge, from_gem};
+import begilded::graphics::material::common::{cover, to_output};
+import begilded::graphics::gem::aura::{Varyings, aura_vertex, edge, from_gem};
 
 // Must match FACES and PARTS in hypercube.rs.
 const FACES: u32 = 24u;

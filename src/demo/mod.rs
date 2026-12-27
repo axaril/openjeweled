@@ -1,13 +1,13 @@
 //! A self-playing run that saves screenshots, for checking the game without a person. Only in debug
 //! builds for desktop.
 //!
-//! Set `OPENJEWELED_DEMO` to an existing folder. It drives the real pointer, so clicks,
+//! Set `BEGILDED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `OPENJEWELED_DEMO_PART` to `basics`, `flames`, `lightning`, `nova`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
+//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning`, `nova`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `speed`, `alchemy`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
-//! Set `OPENJEWELED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
+//! Set `BEGILDED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
 //!
 //! Where nothing is checked or saved for a while, time passes [`HURRY`] times as fast.
 //!
@@ -187,17 +187,17 @@ impl Demo {
 }
 
 pub fn plugin(app: &mut App) {
-    let Some(folder) = std::env::var_os("OPENJEWELED_DEMO") else {
+    let Some(folder) = std::env::var_os("BEGILDED_DEMO") else {
         return;
     };
-    let part = std::env::var("OPENJEWELED_DEMO_PART").ok();
+    let part = std::env::var("BEGILDED_DEMO_PART").ok();
     let steps = script::steps(part.as_deref());
     assert!(steps.len() > 2, "no such part of the demo: {part:?}");
-    if let Ok(size) = std::env::var("OPENJEWELED_DEMO_SIZE") {
+    if let Ok(size) = std::env::var("BEGILDED_DEMO_SIZE") {
         let (width, height) = size
             .split_once('x')
             .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-            .expect("OPENJEWELED_DEMO_SIZE should look like 450x900");
+            .expect("BEGILDED_DEMO_SIZE should look like 450x900");
         let world = app.world_mut();
         for mut window in world.query::<&mut Window>().iter_mut(world) {
             window.resolution.set(width, height);

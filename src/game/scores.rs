@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn scores_are_there_again_in_the_next_session() {
         let folder =
-            std::env::temp_dir().join(format!("openjeweled-scores-{}", std::process::id()));
+            std::env::temp_dir().join(format!("begilded-scores-{}", std::process::id()));
         let session = || Leaderboard::load(Some(Store(folder.join("scores.ron"))));
         session().enter(Variant::Blitz, 300);
         session().enter(Variant::Alchemy, 500);

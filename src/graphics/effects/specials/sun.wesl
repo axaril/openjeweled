@@ -6,8 +6,8 @@
 // quad, HALF_SIZE in sun.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::graphics::material::common::{noise, to_output};
-import openjeweled::graphics::effects::specials::burst::{Varyings, burst_vertex};
+import begilded::graphics::material::common::{noise, to_output};
+import begilded::graphics::effects::specials::burst::{Varyings, burst_vertex};
 
 /// In seconds: how long all of it takes, and when it bursts.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> timing: vec4<f32>;

@@ -4,7 +4,7 @@
 // Space: 1 unit is a cell, with y down, from the top left corner of the board.
 
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::globals};
-import openjeweled::graphics::material::common::{hash, noise, over, to_output};
+import begilded::graphics::material::common::{hash, noise, over, to_output};
 
 /// Tiles in a row, as `SIZE` in sim/mod.rs.
 const SIZE: i32 = 8;

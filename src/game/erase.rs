@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn a_second_press_erases_everything() {
-        let folder = std::env::temp_dir().join(format!("openjeweled-erase-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("begilded-erase-{}", std::process::id()));
         let open = |name: &str| Some(Store(folder.join(name)));
         // One that cannot be used goes as well.
         fs::create_dir_all(&folder).unwrap();

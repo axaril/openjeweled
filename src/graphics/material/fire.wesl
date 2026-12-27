@@ -1,8 +1,8 @@
-// The fire of the flame gems and of the ignition meter, which import it as `openjeweled::graphics::material::fire`.
+// The fire of the flame gems and of the ignition meter, which import it as `begilded::graphics::material::fire`.
 //
 // Space: 1 unit is half a cell.
 
-import openjeweled::graphics::material::common::{hash, noise};
+import begilded::graphics::material::common::{hash, noise};
 
 /// How many embers there are in a unit, about, and the part of them that is lit.
 const EMBERS: f32 = 4.2;

@@ -8,7 +8,7 @@ import bevy_sprite_render::mesh2d::{
     functions as mesh_functions,
     view_bindings::{globals, view},
 };
-import openjeweled::graphics::material::common::to_output;
+import begilded::graphics::material::common::to_output;
 
 // Must match the constants in linework.rs.
 const LINE: f32 = 0.0;

@@ -2,7 +2,7 @@
 
 [Project guide](README.md) · [Game rules](rules.md) · [Saves and replays](sessions.md)
 
-Openjeweled builds one executable. [`main.rs`](../src/main.rs) sets up Bevy, a 1280 × 720 initial window, the ordered frame systems and the application plugins. The board can run independently in a Rust test with a seed, a variant and calls to `Sim::step`.
+Begilded builds one executable. [`main.rs`](../src/main.rs) sets up Bevy, a 1280 × 720 initial window, the ordered frame systems and the application plugins. The board can run independently in a Rust test with a seed, a variant and calls to `Sim::step`.
 
 ## Ownership
 

@@ -6,8 +6,8 @@
 // quad, HALF_SIZE in unfold.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::graphics::material::common::{noise, to_output};
-import openjeweled::graphics::effects::specials::burst::{Varyings, burst_vertex, corona, flash};
+import begilded::graphics::material::common::{noise, to_output};
+import begilded::graphics::effects::specials::burst::{Varyings, burst_vertex, corona, flash};
 
 /// When it flashes, as a part of the whole.
 const CATCH: f32 = 0.14;

@@ -6,8 +6,8 @@
 // quad, HALF_SIZE in flare.rs.
 
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::graphics::material::common::{hash, to_output};
-import openjeweled::graphics::effects::specials::burst::{TAU, Varyings, burst_vertex};
+import begilded::graphics::material::common::{hash, to_output};
+import begilded::graphics::effects::specials::burst::{TAU, Varyings, burst_vertex};
 
 /// How far the ring is from the middle, how thick, how far its glow gets, and how bright it is.
 const RING: f32 = 0.72;

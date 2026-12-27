@@ -7,7 +7,7 @@
 // Space: 1 unit is half the height of the picture, with the origin in its middle and y down.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import openjeweled::graphics::material::common::{hash, noise};
+import begilded::graphics::material::common::{hash, noise};
 
 const TAU: f32 = 6.2831853;
 

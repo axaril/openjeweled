@@ -6,7 +6,7 @@
 // Once a new page and all of its files are saved, whatever it does not use is deleted.
 
 // Other projects on the same GitHub Pages domain share the caches, so the name must be our own.
-const CACHE = "openjeweled";
+const CACHE = "begilded";
 const PAGE = self.registration.scope;
 // In milliseconds. After this the saved page is used, if there is one.
 const PATIENCE = 3000;

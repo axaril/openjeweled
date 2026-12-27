@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn a_game_is_there_again_in_the_next_session() {
-        let folder = std::env::temp_dir().join(format!("openjeweled-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("begilded-test-{}", std::process::id()));
         let session = || SavedGame::load(|name| Some(Store(folder.join("deeper").join(name))));
         let new_sim = |seed, variant| Sim::new(seed, variant).save().unwrap();
         for variant in Variant::ALL {

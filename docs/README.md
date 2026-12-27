@@ -1,6 +1,6 @@
-# Openjeweled project guide
+# Begilded project guide
 
-Openjeweled is a live match-3 game written in Rust with Bevy. You can start a second swap while the first move is still clearing gems elsewhere. That overlap explains several design choices, from tracking the cause of each empty cell to recording the exact tick of each replay input.
+Begilded is a live match-3 game written in Rust with Bevy. You can start a second swap while the first move is still clearing gems elsewhere. That overlap explains several design choices, from tracking the cause of each empty cell to recording the exact tick of each replay input.
 
 ## Find a topic
 

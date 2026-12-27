@@ -7,8 +7,8 @@
 
 import bevy_render::color_operations::srgb_to_linear;
 import bevy_sprite_render::mesh2d::vertex_input::Vertex;
-import openjeweled::graphics::material::common::{hash, noise, to_output};
-import openjeweled::graphics::effects::specials::burst::{TAU, Varyings, burst_vertex, over};
+import begilded::graphics::material::common::{hash, noise, to_output};
+import begilded::graphics::effects::specials::burst::{TAU, Varyings, burst_vertex, over};
 
 /// How far the fire gets, about. An explosion clears 1.5 cells each way.
 const FIRE: f32 = 1.95;
