@@ -2,7 +2,7 @@
 //! `shown` says when, and `dialog` moves the dialogs in and out.
 //!
 //! Each of the others is a part of the screen. Beside the board, or above and below it, `status` has the
-//! score, level and buttons, `counts` what the moves under way add up to, `meter` the bars and `replay`
+//! score, level and buttons, `counts` what the moves under way add up to, `meter` the bars, `poker` all that a game of that has and `replay`
 //! the replay controls. `title` is the main menu, which `intro` opens. Of the dialogs, `menu` pauses the game,
 //! `result` has its result, and there are `settings` and `debug`.
 //!
@@ -19,6 +19,7 @@ mod menu;
 mod meter;
 mod name;
 mod places;
+mod poker;
 mod replay;
 mod result;
 mod settings;
@@ -40,6 +41,7 @@ pub fn plugin(app: &mut App) {
         menu::plugin,
         meter::plugin,
         name::plugin,
+        poker::plugin,
         replay::plugin,
         result::plugin,
         settings::plugin,

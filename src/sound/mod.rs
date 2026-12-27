@@ -389,6 +389,27 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),
             Event::BoardGilded { multiplier, .. } => sounds.push(multiplier_sound(*multiplier)),
+            Event::HandSettled {
+                rank,
+                has_skull,
+                skulls,
+                ..
+            } => {
+                // The higher the hand, the higher the sound.
+                sounds.push(if *has_skull {
+                    Sound::Reject
+                } else {
+                    speed_sound(*rank as u32 + 1)
+                });
+                if *skulls < 0 {
+                    sounds.push(Sound::MakeLightning);
+                } else if *skulls > 0 {
+                    sounds.push(Sound::Zap);
+                }
+            }
+            Event::CoinFlipped => sounds.push(Sound::Shuffle),
+            Event::CoinLanded { is_clover: true } => sounds.push(Sound::LevelUp),
+            Event::CoinLanded { is_clover: false } => sounds.push(Sound::Blast),
             Event::LevelDone | Event::MoveFinished { .. } | Event::GameOver => {}
         }
     }

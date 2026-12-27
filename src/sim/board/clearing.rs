@@ -6,8 +6,8 @@ use super::{
     matching::{crossing, earned_specials, match_groups},
 };
 use crate::sim::{
-    CUBE_CHARGE, Cause, Ending, Event, GemState, Match, MoveId, Pos, Sim, SpecialKind, positions,
-    specials::explosions::Detonation,
+    CUBE_CHARGE, Card, Cause, Ending, Event, GemState, Match, MoveId, Pos, Sim, SpecialKind,
+    positions, specials::explosions::Detonation,
 };
 
 /// The matches that were cleared on one tick.
@@ -19,6 +19,8 @@ struct Cleared {
     created: Vec<Pos>,
     /// The moves that made a match by their swap, and where.
     quick: Vec<(MoveId, Pos)>,
+    /// The cards that swaps have earned in poker.
+    cards: Vec<(MoveId, Card)>,
 }
 
 impl Sim {
@@ -50,8 +52,12 @@ impl Sim {
         let mut going_off = self.burn_fuses(events);
         let mut groups = match_groups(&self.colors_at_rest());
         self.postpone_matches(&mut groups);
-        let cleared = self.clear_matches(groups, &mut going_off, events);
+        let mut cleared = self.clear_matches(groups, &mut going_off, events);
         self.set_off(&going_off, &cleared, events);
+        // A hypercube that was swapped has a partner.
+        let cubes = going_off.iter().filter(|gem| gem.partner.is_some());
+        (cleared.cards).extend(cubes.map(|cube| (cube.cause.move_id, Card::of_color(cube.color))));
+        self.deal(cleared.cards);
         // Only now, so that the match that ignites blazing speed does not explode itself.
         for (id, at) in cleared.quick {
             self.credit_speed(id, at, events);
@@ -99,6 +105,7 @@ impl Sim {
             if let Some(id) = swap_behind {
                 let at = matched.origin;
                 cleared.quick.push((id, at));
+                cleared.cards.push((id, Card::of_match(&matched)));
                 if self.is_blazing() && !going_off.iter().any(|other| other.at == at) {
                     // The swapped gem explodes as a flame gem does.
                     going_off.push(Detonation {

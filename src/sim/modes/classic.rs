@@ -93,7 +93,7 @@ impl Sim {
                 let needed = progress_needed(classic.level);
                 Some((classic.progress as f32 / needed as f32).min(1.0))
             }
-            Rules::Timed { .. } => None,
+            Rules::Poker(_) | Rules::Timed { .. } => None,
         }
     }
 

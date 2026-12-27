@@ -1161,7 +1161,7 @@ fn a_level_ends_once_its_progress_is_made() {
     };
     let state = |sim: &Sim| match sim.rules {
         variant::Rules::Classic(classic) => (classic.level, classic.progress),
-        variant::Rules::Timed { .. } => unreachable!(),
+        _ => unreachable!(),
     };
     for (before, after) in [(0, 50), (4_699, 4_749)] {
         let (mut sim, is_done) = play(before);
@@ -2159,7 +2159,7 @@ fn stats_agree_with_the_events_of_a_game() {
         }
         let running = sim.active.iter().filter(|m| m.id != Sim::HURRAH_ID);
         best = running.map(|m| m.points).fold(best, u32::max);
-        assert!(best > 0);
+        assert_eq!(best > 0, variant != Variant::Poker);
         assert_eq!(sim.stats().best_move, best);
         let counted = sim.stats().detonated(SpecialKind::Flame);
         assert!((flames - blasts..=flames).contains(&counted));

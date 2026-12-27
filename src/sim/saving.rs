@@ -1,7 +1,7 @@
 //! What is left of a game once everything on the board has come to rest, to go on from later.
 
 use super::{
-    COLORS, Metal, Rng, SIZE, Sim, SpecialKind, Stats, Variant,
+    COLORS, Metal, Poker, Rng, SIZE, Sim, SpecialKind, Stats, Variant,
     modes::{
         alchemy::{Alchemy, MOST_TIME},
         blitz::{BLITZ_TIME, Blitz},
@@ -39,6 +39,7 @@ enum SavedRules {
         /// Towards the next level.
         progress: u32,
     },
+    Poker(Poker),
     Timed {
         /// In ticks.
         time_left: u32,
@@ -83,6 +84,7 @@ impl SavedSim {
     pub fn variant(&self) -> Variant {
         match self.rules {
             SavedRules::Classic { .. } => Variant::Classic,
+            SavedRules::Poker(_) => Variant::Poker,
             SavedRules::Timed { alchemy: None, .. } => Variant::Blitz,
             SavedRules::Timed {
                 alchemy: Some(_), ..
@@ -94,14 +96,22 @@ impl SavedSim {
     pub fn level(&self) -> Option<u32> {
         match self.rules {
             SavedRules::Classic { level, .. } => Some(level),
-            SavedRules::Timed { .. } => None,
+            SavedRules::Poker(_) | SavedRules::Timed { .. } => None,
+        }
+    }
+
+    /// How many hands of poker have been played.
+    pub fn hands(&self) -> Option<u32> {
+        match &self.rules {
+            SavedRules::Poker(poker) => Some(poker.hands()),
+            _ => None,
         }
     }
 
     /// In ticks, if there is a limit.
     pub fn time_left(&self) -> Option<u32> {
         match self.rules {
-            SavedRules::Classic { .. } => None,
+            SavedRules::Classic { .. } | SavedRules::Poker(_) => None,
             SavedRules::Timed { time_left, .. } => Some(time_left),
         }
     }
@@ -113,6 +123,7 @@ impl SavedSim {
                 SavedRules::Classic { level, progress } => {
                     *level >= 1 && *progress < progress_needed(*level)
                 }
+                SavedRules::Poker(poker) => poker.is_sound(),
                 SavedRules::Timed {
                     time_left,
                     speed,
@@ -144,6 +155,7 @@ impl SavedRules {
                 level: classic.level,
                 progress: classic.progress,
             },
+            Rules::Poker(poker) => Self::Poker(poker.saved()),
             Rules::Timed { blitz, alchemy } => Self::Timed {
                 time_left: blitz.time_left(),
                 speed: blitz.speed.saved(),
@@ -158,6 +170,7 @@ impl SavedRules {
     fn restore(&self) -> Rules {
         match self {
             Self::Classic { level, progress } => Rules::Classic(Classic::new(*level, *progress)),
+            Self::Poker(poker) => Rules::Poker(*poker),
             Self::Timed {
                 time_left,
                 speed,
@@ -184,14 +197,14 @@ impl Sim {
     pub fn save(&self) -> Option<SavedSim> {
         let mut sim = self.clone();
         for _ in 0..PATIENCE {
-            if sim.is_idle() {
+            if sim.is_idle() && !sim.is_settling_hand() {
                 break;
             }
             sim.step();
         }
         // A level that is done is not kept, but the next one is.
         sim.next_level();
-        if !sim.is_idle() {
+        if !sim.is_idle() || sim.is_settling_hand() {
             return None;
         }
         let mut gems = [[(0, None); SIZE]; SIZE];

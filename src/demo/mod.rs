@@ -4,7 +4,7 @@
 //! Set `BEGILDED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning`, `nova`, `counts`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `best`, `speed`, `alchemy`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
+//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning`, `nova`, `counts`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `best`, `speed`, `alchemy`, `poker`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `BEGILDED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -93,6 +93,8 @@ enum Step {
     NewBlitz(u64),
     /// The same for alchemy blitz.
     NewAlchemy(u64),
+    /// The same for poker.
+    NewPoker(u64),
     /// Keep swapping until this holds.
     PlayUntil(fn(&Game) -> bool),
     /// Keep swapping until there is a swap that causes such an event, and make it.
@@ -303,6 +305,7 @@ fn run(
         Step::NewAlchemy(seed) => {
             commands.insert_resource(Game::new(seed, Variant::Alchemy));
         }
+        Step::NewPoker(seed) => commands.insert_resource(Game::new(seed, Variant::Poker)),
         Step::ClickSpecial => {
             if let Some((p, _)) = sim.gems().find(|(_, gem)| gem.special.is_some()) {
                 demo.click(pos_center(p));

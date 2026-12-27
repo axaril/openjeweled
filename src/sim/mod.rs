@@ -26,7 +26,12 @@ pub use board::{
 };
 pub use compliments::COMPLIMENT_TIERS;
 pub use event::*;
-pub use modes::{alchemy::Metal, speed::TOP_STREAK, variant::Variant};
+pub use modes::{
+    alchemy::Metal,
+    poker::{Card, HAND, Poker, Rank},
+    speed::TOP_STREAK,
+    variant::Variant,
+};
 pub use saving::{OldSavedSim, SavedSim};
 pub use setup::Setup;
 pub use specials::{

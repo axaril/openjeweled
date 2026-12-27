@@ -91,6 +91,17 @@ fn spawn(
                 multiplier,
                 reward,
             } => stage.show_gilding(*from, *multiplier, *reward),
+            Event::HandSettled {
+                rank,
+                points,
+                has_skull,
+                ..
+            } => stage.show_hand(*rank, *points, *has_skull),
+            Event::CoinLanded { is_clover } => {
+                stage.announce_above(if *is_clover { "Safe!" } else { "Game over" }, 1.6);
+            }
+            // `ui/poker.rs` spins it.
+            Event::CoinFlipped => {}
             // Shown with the points of its match.
             Event::SpeedBonus { .. } => {}
             // `graphics/board/tiles.rs` turns them.

@@ -19,6 +19,7 @@ The default development build enables debug controls and the desktop demo. Relea
 | Live board and variant behavior | `cargo test --locked sim::tests` | [Simulation fixtures](../src/sim/tests.rs) |
 | Score calculations | `cargo test --locked sim::scoring` | [Award tests](../src/sim/scoring.rs) |
 | Speed, ignition and streaks | `cargo test --locked sim::modes::speed` | [Speed tests](../src/sim/modes/speed.rs) |
+| Hands, skulls and the coin | `cargo test --locked sim::modes::poker` | [Poker tests](../src/sim/modes/poker.rs) |
 | Controls and screen states | `cargo test --locked game::tests` | [Game tests](../src/game/tests.rs) |
 | Replay determinism | `cargo test --locked replays_reproduce_the_game_exactly` | [Replay tests](../src/game/replay.rs) |
 | Save validation and round trips | `cargo test --locked game::save` | [Save tests](../src/game/save.rs) |
@@ -60,7 +61,7 @@ try {
 }
 ```
 
-Leave `BEGILDED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `counts` for the gem and cascade counts, `turn` for orientation, `level` for Classic progression and `alchemy` for tiles. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
+Leave `BEGILDED_DEMO_PART` unset for the full script. [`script::steps`](../src/demo/script.rs) lists the parts, including `nova` for Supernovas, `counts` for the gem and cascade counts, `turn` for orientation, `level` for Classic progression `alchemy` for tiles and `poker` for its hands and the coin. The script checks for broken shader pipelines before exiting. A failed demo returns a failure exit code.
 
 ## Web build
 

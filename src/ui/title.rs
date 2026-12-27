@@ -17,6 +17,7 @@ use bevy::prelude::*;
 /// A new way to play gets a row here.
 const ROWS: &[Row] = &[
     Row::new("CLASSIC", Action::Choose(Variant::Classic)).note("Enter"),
+    Row::new("POKER", Action::Choose(Variant::Poker)).note("Hands"),
     Row::new("BLITZ", Action::Choose(Variant::Blitz)).note("1 minute"),
     Row::new("ALCHEMY", Action::Choose(Variant::Alchemy)).note("2:30"),
     Row::new("SETTINGS", Action::ToggleSettings),
@@ -105,10 +106,13 @@ fn show_saved_games(saved: Res<SavedGame>, mut notes: Notes) {
     });
 }
 
-/// The level of a saved game, or the time it has left.
+/// The level of a saved game, how many hands were played, or the time it has left.
 fn progress(saved: &SavedSim) -> String {
     if let Some(level) = saved.level() {
         return format!("Level {level}");
+    }
+    if let Some(hands) = saved.hands() {
+        return format!("Hand {}", hands + 1);
     }
     let seconds = saved.time_left().unwrap_or(0).div_ceil(TICK_HZ as u32);
     format!("{} left", clock(seconds))

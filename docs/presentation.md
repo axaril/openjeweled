@@ -14,7 +14,7 @@ The board and interface share one 2D camera. Most layout work starts in [`window
 
 Each cell spans 128 design units. The board is 1,024 units square, with its top left at `(688, 46)`. For example, the center of row 0, column 0 is `(752, 110)`. [`cell_at`](../src/game/mod.rs) subtracts the board origin, divides by the cell size, floors and checks bounds.
 
-`Orientation::best_for` chooses the arrangement that fits the larger board in the window. Landscape wins ties. The camera fits a 1920 × 1224 minimum view in landscape, including margins for the bars and replay button. Portrait frames the same board with status above and controls below. Changing orientation moves the camera and changes which UI entities are visible. The board coordinates stay fixed.
+`Orientation::best_for` chooses the arrangement that fits the larger board in the window. Landscape wins ties. The camera fits a 1920 × 1224 minimum view in landscape, including margins for the bars and replay button. Portrait frames the same board with status above and controls below. `Headroom` adds 160 units above for Poker, which has more to show. Changing orientation moves the camera and changes which UI entities are visible. The board coordinates stay fixed.
 
 ## Changing the interface
 
@@ -29,6 +29,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
 | Panel borders and the glow around the pointer | [Panel logic](../src/ui/kit/panel.rs), [panel shader](../src/ui/kit/panel.wesl) |
 | Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
+| Everything in Poker | [Poker](../src/ui/poker.rs) |
 | Gem and cascade counts | [Counts](../src/ui/counts.rs) |
 | Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 
@@ -48,7 +49,7 @@ The UI spawns separate arrangements for both orientations. `Shown` combines an o
 
 To add a dialog, add a condition to [`When`](../src/ui/shown.rs) and to `DIALOGS` in [`dialog.rs`](../src/ui/dialog.rs). Then give it a file with its rows, an `impl Places` for its size, and a `spawn_dialog` for each of `Places::all()`. [`menu.rs`](../src/ui/menu.rs) is the shortest example, and [`result.rs`](../src/ui/result.rs) shows an accordion.
 
-The lower bar shows Classic level progress or the remaining fraction of the last minute. It stays full above 60 seconds and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
+Poker has neither of the bars along the board. The lower bar shows Classic level progress or the remaining fraction of the last minute. It stays full above 60 seconds and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
 
 ## From board state to pixels
 
@@ -94,7 +95,7 @@ The [music player](../src/sound/music/mod.rs) streams the [main menu](../src/sou
 
 The menu theme starts on the title screen once the opening ends or is skipped, fades as the screen closes and starts from the beginning on return. The in-game pause menu suspends the current game music.
 
-Classic starts as the board appears. Its opening lasts about 26 seconds. The complete first pass lasts 9 minutes 36 seconds, moving through 112, 104 and 122 BPM before returning to 112. Level changes keep the current musical position. Starting a new game restarts the intro. Blitz and Alchemy Blitz both start Speed at GO.
+Classic starts as the board appears. Its opening lasts about 26 seconds. The complete first pass lasts 9 minutes 36 seconds, moving through 112, 104 and 122 BPM before returning to 112. Level changes keep the current musical position. Starting a new game restarts the intro. Poker plays the Classic music. Blitz and Alchemy Blitz both start Speed at GO.
 
 | Cue | Tracker orders | Timing |
 | --- | --- | --- |

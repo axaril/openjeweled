@@ -4,7 +4,7 @@ use super::{Spot, Step};
 use crate::{
     game::{Action, Game, Section},
     graphics::background::Backdrop,
-    sim::{Event, Gem, Metal, Pos, Setup, SpecialKind, Variant, positions},
+    sim::{Event, Gem, Metal, Pos, Rank, Setup, SpecialKind, Variant, positions},
     ui::Places,
     window::layout::{Orientation, cell_center, pos_center},
 };
@@ -18,13 +18,14 @@ const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
 const CLASSIC: Spot = |places| places.title_menu().middle(0);
-const BLITZ: Spot = |places| places.title_menu().middle(1);
-const ALCHEMY: Spot = |places| places.title_menu().middle(2);
+const BLITZ: Spot = |places| places.title_menu().middle(2);
+const POKER: Spot = |places| places.title_menu().middle(1);
+const ALCHEMY: Spot = |places| places.title_menu().middle(3);
 /// In the dialog that comes up if there is a saved game.
 const CONTINUE: Spot = |places| places.choice().buttons.middle(0);
 const START_OVER: Spot = |places| places.choice().buttons.middle(1);
 const BACK: Spot = |places| places.choice().buttons.middle(2);
-const SETTINGS: Spot = |places| places.title_menu().middle(3);
+const SETTINGS: Spot = |places| places.title_menu().middle(4);
 
 /// The middle of a button of the result, with this unfolded.
 fn result_button(
@@ -63,6 +64,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("best", best()),
         ("speed", speed()),
         ("alchemy", alchemy()),
+        ("poker", poker()),
         ("saved", saved()),
         ("over", over()),
         ("level", level()),
@@ -783,6 +785,62 @@ fn best() -> Vec<Step> {
         Do(Action::Unfold(Section::Leaderboard)),
         Wait(0.5),
         Shot("37f-leaderboard-portrait"),
+        Resize(1280.0, 720.0),
+        Wait(0.5),
+    ]
+}
+
+/// Hands of poker until a skull ends the game, in both orientations.
+fn poker() -> Vec<Step> {
+    use Step::*;
+    vec![
+        Do(Action::MainMenu),
+        Wait(1.8),
+        Shot("38-title"),
+        Forget,
+        Press(POKER),
+        WaitUntil(|g| g.variant() == Variant::Poker && !g.is_at_title()),
+        NewPoker(7),
+        Wait(2.5),
+        Shot("38a-poker"),
+        Do(Action::Prepare(Setup::Line(5))),
+        Wait(0.2),
+        DragHint,
+        Wait(2.0),
+        Do(Action::Prepare(Setup::Multi(4))),
+        Wait(0.2),
+        DragHint,
+        Wait(2.0),
+        DragSwap,
+        Wait(1.0),
+        Check("swaps deal cards", |g| {
+            let poker = g.visible_sim().poker();
+            poker.is_some_and(|poker| poker.cards()[2].is_some())
+        }),
+        Check("matches do not score", |g| g.score() == 0),
+        Shot("38b-cards"),
+        PlayUntil(|g| g.visible_sim().is_settling_hand()),
+        Wait(0.4),
+        Shot("38c-hand"),
+        Check("the hand has scored", |g| g.score() >= 2_500),
+        Resize(450.0, 900.0),
+        PlayUntil(|g| {
+            let poker = g.visible_sim().poker();
+            poker.is_some_and(|poker| poker.has_skull(Rank::Spectrum))
+        }),
+        Wait(2.0),
+        Shot("38d-skulls-portrait"),
+        PlayUntil(|g| g.visible_sim().poker().is_some_and(|p| p.coin().is_some())),
+        Shot("38e-coin-portrait"),
+        Resize(1280.0, 720.0),
+        Wait(2.0),
+        Shot("38f-coin-lies"),
+        PlayUntil(|g| g.is_over()),
+        Wait(1.0),
+        Shot("38g-result"),
+        Resize(450.0, 900.0),
+        Wait(0.5),
+        Shot("38h-result-portrait"),
         Resize(1280.0, 720.0),
         Wait(0.5),
     ]

@@ -41,6 +41,7 @@ An explosion that triggers another special lets that special score its own deton
 | Variant | Match and explosion awards | Speed bonus |
 | --- | --- | --- |
 | Classic | Base × level | None |
+| Poker | None. Only [hands](modes.md#poker) score. | None |
 | Blitz | Base × 5 | Listed bonus |
 | Alchemy Blitz | Base × 5 × board multiplier | Listed bonus × board multiplier |
 
@@ -50,7 +51,7 @@ An explosion that triggers another special lets that special score its own deton
 
 ## Gem and cascade counts
 
-While moves run, [two counts](../src/ui/counts.rs) can come up below the score, or inside its strip in portrait. Both use the same tallies as the compliments.
+While moves run, [two counts](../src/ui/counts.rs) can come up below the score, or inside its strip in portrait. Both use the same tallies as the compliments. Poker leaves them out.
 
 | Count | Appears at | Meaning |
 | --- | --- | --- |

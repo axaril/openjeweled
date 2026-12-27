@@ -285,6 +285,11 @@ impl Game {
         self.session.sim().level_progress()
     }
 
+    /// See [`Sim::favor`].
+    fn favor(&mut self) {
+        self.session.favor();
+    }
+
     /// Whether the picture should change to the next level now. Not while a replay or a dialog is up.
     fn awaits_next_level(&self) -> bool {
         self.is_playing() && self.session.sim().is_level_over()
@@ -412,10 +417,11 @@ impl Game {
 
     /// Prepare the next thing asked for in debug mode, and point out how to use it.
     fn prepare(&mut self) {
-        // Those asked for as a level ends are for the next one, and those before the start wait for it.
+        // Those asked for as a level ends are for the next one, as are those during the end of a hand, and those before the start wait for it.
         if self.session.sim().is_settled()
             && !self.session.sim().is_starting()
             && !self.session.sim().is_level_done()
+            && !self.session.sim().is_settling_hand()
             && let Some(setup) = self.setups.pop_front()
             && let Some(swap) = self.session.prepare(setup)
         {
@@ -443,7 +449,9 @@ impl Game {
                     self.finish_recording(move_id);
                     self.keep_best(move_id, points);
                 }
-                Event::TimeUp | Event::NoMoves | Event::LevelDone => self.drop_gestures(),
+                Event::TimeUp | Event::NoMoves | Event::LevelDone | Event::HandSettled { .. } => {
+                    self.drop_gestures()
+                }
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
             }

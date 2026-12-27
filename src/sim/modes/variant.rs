@@ -7,6 +7,7 @@ use super::{
     alchemy::{ALCHEMY_TIME, Alchemy},
     blitz::{BLITZ_TIME, Blitz},
     classic::Classic,
+    poker::Poker,
 };
 use crate::sim::{Event, Metal, Pos, Sim};
 
@@ -15,6 +16,8 @@ use crate::sim::{Event, Metal, Pos, Sim};
 pub enum Variant {
     /// Goes on through the levels until there is no move left.
     Classic,
+    /// The best hands of five cards, one for each swap, until a skull ends it.
+    Poker,
     /// As many points as possible in a minute.
     Blitz,
     /// Blitz, but turning the whole board to gold earns more time and a higher multiplier.
@@ -22,13 +25,14 @@ pub enum Variant {
 }
 
 impl Variant {
-    pub const ALL: [Self; 3] = [Self::Classic, Self::Blitz, Self::Alchemy];
+    pub const ALL: [Self; 4] = [Self::Classic, Self::Poker, Self::Blitz, Self::Alchemy];
 }
 
 /// A way to play, with the state that only it needs.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::sim) enum Rules {
     Classic(Classic),
+    Poker(Poker),
     Timed {
         blitz: Blitz,
         alchemy: Option<Alchemy>,
@@ -39,6 +43,7 @@ impl Rules {
     pub(in crate::sim) fn new(variant: Variant) -> Self {
         match variant {
             Variant::Classic => Self::Classic(Classic::new(1, 0)),
+            Variant::Poker => Self::Poker(Poker::default()),
             Variant::Blitz => Self::Timed {
                 blitz: Blitz::new(BLITZ_TIME),
                 alchemy: None,
@@ -53,14 +58,14 @@ impl Rules {
     /// The clock and the speed bonus, if it is a game against the clock.
     pub(in crate::sim) fn blitz(&self) -> Option<&Blitz> {
         match self {
-            Self::Classic(_) => None,
+            Self::Classic(_) | Self::Poker(_) => None,
             Self::Timed { blitz, .. } => Some(blitz),
         }
     }
 
     pub(in crate::sim) fn blitz_mut(&mut self) -> Option<&mut Blitz> {
         match self {
-            Self::Classic(_) => None,
+            Self::Classic(_) | Self::Poker(_) => None,
             Self::Timed { blitz, .. } => Some(blitz),
         }
     }
@@ -70,6 +75,7 @@ impl Sim {
     pub fn variant(&self) -> Variant {
         match self.rules {
             Rules::Classic(_) => Variant::Classic,
+            Rules::Poker(_) => Variant::Poker,
             Rules::Timed { alchemy: None, .. } => Variant::Blitz,
             Rules::Timed {
                 alchemy: Some(_), ..
@@ -81,13 +87,13 @@ impl Sim {
     pub fn level(&self) -> Option<u32> {
         match &self.rules {
             Rules::Classic(classic) => Some(classic.level),
-            Rules::Timed { .. } => None,
+            Rules::Poker(_) | Rules::Timed { .. } => None,
         }
     }
 
     fn alchemy(&self) -> Option<&Alchemy> {
         match &self.rules {
-            Rules::Classic(_) => None,
+            Rules::Classic(_) | Rules::Poker(_) => None,
             Rules::Timed { alchemy, .. } => alchemy.as_ref(),
         }
     }
@@ -112,10 +118,12 @@ impl Sim {
         self.rules.blitz().is_some_and(|blitz| !blitz.has_started())
     }
 
-    /// Whether the player may swap gems: not before the start, nor once the game is ending.
+    /// Whether the player may swap gems: not before the start, nor while a hand of poker is
+    /// settled, nor once the game is ending.
     pub fn accepts_moves(&self) -> bool {
         match &self.rules {
             Rules::Classic(classic) => !classic.is_stuck() && !classic.is_done(),
+            Rules::Poker(poker) => poker.accepts_moves(),
             Rules::Timed { blitz, .. } => blitz.has_started() && !blitz.is_time_up(),
         }
     }
@@ -127,6 +135,14 @@ impl Sim {
             Rules::Classic(mut classic) => {
                 self.step_classic(&mut classic, events);
                 self.rules = Rules::Classic(classic);
+            }
+            Rules::Poker(mut poker) => {
+                self.step_poker(&mut poker, events);
+                self.rules = Rules::Poker(poker);
+                if !poker.is_lost() && self.lacks_moves() {
+                    self.draw_board();
+                    events.push(Event::Shuffled);
+                }
             }
             Rules::Timed {
                 mut blitz,

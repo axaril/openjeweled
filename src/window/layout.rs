@@ -32,6 +32,8 @@ pub const BAR_ROOM: f32 = 84.0;
 /// In portrait, the room above the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
+/// In portrait, how much more room there is above the panels in poker, which has more to show.
+pub const POKER_HEADROOM: f32 = 160.0;
 /// In portrait, the least room at the sides. In points of the screen, unlike the rest, so that it is as small
 /// on every phone.
 const SIDE: f32 = 3.0;
@@ -46,12 +48,16 @@ pub enum Orientation {
     Portrait,
 }
 
+/// How much more room the game on screen needs above the board in portrait.
+#[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+pub struct Headroom(pub f32);
+
 impl Orientation {
     pub const ALL: [Self; 2] = [Self::Landscape, Self::Portrait];
 
     /// The one that shows the board larger in a window of this size.
-    fn best_for(window: Vec2) -> Self {
-        let scale = |orientation: Self| (window / orientation.view().size()).min_element();
+    fn best_for(window: Vec2, headroom: f32) -> Self {
+        let scale = |orientation: Self| (window / orientation.view(headroom).size()).min_element();
         if scale(Self::Portrait) > scale(Self::Landscape) {
             Self::Portrait
         } else {
@@ -60,8 +66,8 @@ impl Orientation {
     }
 
     /// [`Self::view`] with room at the sides, of `side` points in a window of this size.
-    fn view_with_sides(self, window: Vec2, side: f32) -> Rect {
-        let view = self.view();
+    fn view_with_sides(self, window: Vec2, side: f32, headroom: f32) -> Rect {
+        let view = self.view(headroom);
         match self {
             Self::Landscape => view,
             Self::Portrait => {
@@ -72,11 +78,12 @@ impl Orientation {
     }
 
     /// The area that is always visible, in design space, without the room at the sides.
-    pub fn view(self) -> Rect {
+    /// See [`Headroom`].
+    pub fn view(self, headroom: f32) -> Rect {
         match self {
             Self::Landscape => Rect::from_center_size(VIEW_CENTER, VIEW),
             Self::Portrait => Rect::from_corners(
-                BOARD - Vec2::new(0.0, BAR_ROOM + HEADER + MARGIN),
+                BOARD - Vec2::new(0.0, BAR_ROOM + HEADER + headroom + MARGIN),
                 BOARD + BOARD_SIZE + Vec2::new(0.0, BAR_ROOM + FOOTER + BELOW),
             ),
         }
@@ -130,6 +137,7 @@ pub fn visible_if(is_shown: bool) -> Visibility {
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::BLACK))
         .init_resource::<Orientation>()
+        .init_resource::<Headroom>()
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, fit_window);
 }
@@ -160,6 +168,7 @@ fn page_scale(pixels_per_point: f32) -> f32 {
 /// Choose the orientation, and fit its view in the window. The background fills what is left.
 fn fit_window(
     window: Single<&Window>,
+    headroom: Res<Headroom>,
     mut orientation: ResMut<Orientation>,
     camera: Single<(&mut Projection, &mut Transform), With<MainCamera>>,
     mut shown: Local<Option<Rect>>,
@@ -169,9 +178,9 @@ fn fit_window(
     if size.min_element() <= 0.0 {
         return;
     }
-    let best = Orientation::best_for(size);
+    let best = Orientation::best_for(size, headroom.0);
     orientation.set_if_neq(best);
-    let view = best.view_with_sides(size, SIDE * page_scale(window.scale_factor()));
+    let view = best.view_with_sides(size, SIDE * page_scale(window.scale_factor()), headroom.0);
     if *shown == Some(view) {
         return;
     }
@@ -193,8 +202,10 @@ mod tests {
     #[test]
     fn a_narrow_window_has_a_small_margin_at_the_sides() {
         for window in [Vec2::new(390.0, 844.0), Vec2::new(320.0, 568.0)] {
-            assert_eq!(Orientation::best_for(window), Orientation::Portrait);
-            let view = Orientation::Portrait.view_with_sides(window, SIDE).size();
+            assert_eq!(Orientation::best_for(window, 0.0), Orientation::Portrait);
+            let view = Orientation::Portrait
+                .view_with_sides(window, SIDE, 0.0)
+                .size();
             // It is the width that decides the scale.
             let scale = window.x / view.x;
             assert!(scale < window.y / view.y, "{window}");
@@ -213,7 +224,7 @@ mod tests {
             (768.0, 1024.0, Orientation::Portrait),
         ] {
             let window = Vec2::new(width, height);
-            assert_eq!(Orientation::best_for(window), expected, "{window}");
+            assert_eq!(Orientation::best_for(window, 0.0), expected, "{window}");
         }
     }
 }

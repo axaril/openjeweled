@@ -82,10 +82,18 @@ fn statistics(variant: Variant) -> Vec<(&'static str, Field)> {
         ),
         ("HYPERCUBES DETONATED", detonated(SpecialKind::Hypercube)),
         ("SUPERNOVAS DETONATED", detonated(SpecialKind::Supernova)),
-        ("BEST MOVE", Field::BestMove),
     ];
+    if variant != Variant::Poker {
+        lines.push(("BEST MOVE", Field::BestMove));
+    }
     match variant {
         Variant::Classic => lines.push(("BEST LEVEL", Field::Level)),
+        Variant::Poker => lines.extend([
+            ("HANDS PLAYED", Field::Hands),
+            ("BEST HAND", Field::BestHand),
+            ("SKULLS BUSTED", Field::Busted),
+            ("COINS FLIPPED", Field::Flips),
+        ]),
         Variant::Blitz => {}
         Variant::Alchemy => lines.push(("BEST MULTIPLIER", Field::BestMultiplier)),
     }
@@ -199,7 +207,11 @@ fn spawn(commands: &mut Commands, on: Orientation, places: &Places, has_replay: 
         match section {
             Section::Statistics => {
                 // The lines that all have come first, and then those that only one has.
-                let shared = statistics(Variant::Blitz);
+                let mut shared = statistics(Variant::Blitz);
+                shared.retain(|&(name, _)| {
+                    let has_it = |variant| statistics(variant).iter().any(|line| line.0 == name);
+                    Variant::ALL.into_iter().all(has_it)
+                });
                 for (i, &(name, field)) in shared.iter().enumerate() {
                     lines.spawn(&mut painter, i, name, (), StatusLabel::new(field));
                 }
@@ -315,7 +327,7 @@ mod tests {
                 for has_replay in [false, true] {
                     let area = places.result_area(has_replay, unfolded, variant);
                     assert!((area.center() - places.middle).length() < 0.01);
-                    assert!(on.view().contains(area.min) && on.view().contains(area.max));
+                    assert!(on.view(0.0).contains(area.min) && on.view(0.0).contains(area.max));
                     let button =
                         |action| places.result_button(has_replay, unfolded, variant, action);
                     assert!(area.contains(button(Action::MainMenu).unwrap()));

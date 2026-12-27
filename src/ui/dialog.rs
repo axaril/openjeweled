@@ -26,11 +26,12 @@ const RISE: f32 = 2000.0;
 const DARKNESS: f32 = 0.55;
 
 /// All of them. Release builds never open that of debug mode.
-const DIALOGS: [When; 7] = [
+const DIALOGS: [When; 8] = [
     When::Menu,
     When::Over,
     When::Settings,
     When::Choice(Variant::Classic),
+    When::Choice(Variant::Poker),
     When::Choice(Variant::Blitz),
     When::Choice(Variant::Alchemy),
     When::Debug,
@@ -194,6 +195,7 @@ mod tests {
                 places.menu().area,
                 places.result_area(true, Some(Section::Leaderboard), Variant::Classic),
                 places.settings().area,
+                places.choice().area,
                 places.choice().area,
                 places.choice().area,
                 places.choice().area,

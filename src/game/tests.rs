@@ -289,7 +289,7 @@ fn debug_setups_wait_for_the_start() {
 
 #[test]
 fn only_classic_offers_replays() {
-    for variant in [Variant::Classic, Variant::Blitz, Variant::Alchemy] {
+    for variant in Variant::ALL {
         let mut game = Game::new(5, variant);
         let mut is_offered = false;
         for tick in 0..60 * TICK_HZ as u32 {

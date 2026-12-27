@@ -12,7 +12,7 @@ use crate::{
     Frame,
     game::{Action, Game},
     graphics::effects::GOLDEN,
-    sim::SpecialKind,
+    sim::{Rank, SpecialKind},
     window::layout::z,
 };
 use bevy::prelude::*;
@@ -69,6 +69,15 @@ pub enum Field {
     Detonated(SpecialKind),
     BestMove,
     BestMultiplier,
+    Hands,
+    BestHand,
+    Busted,
+    Flips,
+    /// And these for poker: which hand it is, how full the bars are in percent, and the odds of the coin.
+    Hand,
+    Eliminator,
+    Threat,
+    Odds,
 }
 
 /// Each layout keeps its own last value so new labels always get initialized.
@@ -94,6 +103,22 @@ impl Field {
             Self::Detonated(kind) => Some(game.stats().detonated(kind)),
             Self::BestMove => Some(game.stats().best_move),
             Self::BestMultiplier => game.multiplier(),
+            _ => {
+                let poker = game.visible_sim().poker()?;
+                match self {
+                    Self::Hands => Some(poker.hands()),
+                    Self::BestHand => poker.best().map(|rank| rank as u32),
+                    Self::Busted => Some(poker.busted()),
+                    Self::Flips => Some(poker.flips()),
+                    // One that is full counts as played already.
+                    Self::Hand if poker.is_full() => Some(poker.hands().max(1)),
+                    Self::Hand => Some(poker.hands() + 1),
+                    Self::Eliminator => Some(poker.eliminator()),
+                    Self::Threat => Some((poker.threat() * 100.0) as u32),
+                    Self::Odds => Some(poker.odds()),
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -106,6 +131,15 @@ impl Field {
             Self::Multiplier => value.to_string(),
             Self::Detonated(_) | Self::BestMove => with_commas(value),
             Self::BestMultiplier => format!("x{value}"),
+            Self::Hands | Self::Busted | Self::Flips => with_commas(value),
+            Self::BestHand => Rank::ALL[value as usize].name().to_string(),
+            Self::Hand => format!("#{value}"),
+            Self::Eliminator | Self::Threat => format!("{value}%"),
+            Self::Odds => match value {
+                0 => "NONE".to_string(),
+                1 => "CERTAIN".to_string(),
+                _ => format!("1 IN {value}"),
+            },
         }
     }
 }
@@ -148,7 +182,7 @@ fn setup(mut commands: Commands) {
 }
 
 /// The score, with the level or the multiplier in a lighter square at the end of its strip.
-fn spawn_score(painter: &mut Painter, places: &Places, badge: Option<(Field, Color)>) {
+pub fn spawn_score(painter: &mut Painter, places: &Places, badge: Option<(Field, Color)>) {
     let (area, scale) = (places.score, places.scale);
     let (left, mut width) = places.inside(area);
     painter.panel(panel::strip(area));

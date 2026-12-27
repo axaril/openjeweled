@@ -52,6 +52,7 @@ struct Slot {
 fn name(variant: Variant) -> &'static str {
     match variant {
         Variant::Classic => "classic",
+        Variant::Poker => "poker",
         Variant::Blitz => "blitz",
         Variant::Alchemy => "alchemy",
     }
@@ -367,7 +368,7 @@ mod tests {
             for _ in 0..2 {
                 session().keep(&over);
                 let left = Variant::ALL.map(|variant| session().sim(variant).is_some());
-                assert_eq!(left, [0, 1, 2].map(|index| index > done));
+                assert_eq!(left, [0, 1, 2, 3].map(|index| index > done));
             }
         }
         std::fs::remove_dir_all(folder).unwrap();

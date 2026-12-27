@@ -11,7 +11,7 @@ use crate::{
     game::Game,
     graphics::gem::{self, GEM_COLORS},
     sim::{
-        Blasted, COLORS, CUBE_CHARGE, EVERY_COLOR, Explosion, Leap, Match, Pos, SpecialKind,
+        Blasted, COLORS, CUBE_CHARGE, EVERY_COLOR, Explosion, Leap, Match, Pos, Rank, SpecialKind,
         seconds, strike_end, strike_reach,
     },
     window::layout::{BOARD, BOARD_SIZE, CELL, at, cell_center, pos_center, z},
@@ -195,11 +195,25 @@ impl Stage<'_, '_> {
         if left > 0 {
             text += &format!("\n+{}:{:02}", left / 60, left % 60);
         }
+        self.announce_above(&text, 2.4);
+    }
+
+    /// A hand of poker is full.
+    pub(super) fn show_hand(&mut self, rank: Rank, points: u32, has_skull: bool) {
+        let text = if has_skull {
+            format!("{}\nSkull!", rank.name())
+        } else {
+            format!("{}\n+{points}", rank.name())
+        };
+        self.announce_above(&text, 1.6);
+    }
+
+    /// Show golden text above the middle of the board, where there may be a compliment.
+    pub(super) fn announce_above(&mut self, text: &str, life: f32) {
         self.commands.spawn((
             popup(text, 80.0, GOLDEN, 4.0),
-            // Above the middle, where there may be a compliment.
             at(BOARD + BOARD_SIZE * Vec2::new(0.5, 0.25), z::POPUPS + 1.0),
-            Fading::new(2.4).popping(),
+            Fading::new(life).popping(),
         ));
     }
 
@@ -247,7 +261,11 @@ impl Stage<'_, '_> {
         }
     }
 
+    /// Shows nothing in poker, where matches have none.
     fn show_points(&mut self, points: u32, depth: u32, middle: Vec2, color: Color) {
+        if points == 0 {
+            return;
+        }
         let size = 52.0 + 6.0 * depth.min(6) as f32;
         self.commands.spawn((
             popup(points.to_string(), size, color, 3.0),

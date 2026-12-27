@@ -1,5 +1,5 @@
 //! How many gems the moves under way have cleared, and how many cascades they have made. Each comes up
-//! beside the board once it is high enough, is renewed as it goes up, and fades away.
+//! beside the board once it is high enough, except in poker, where there is no room for them, is renewed as it goes up, and fades away.
 
 use super::{
     Places,
@@ -113,7 +113,7 @@ pub fn plugin(app: &mut App) {
 fn setup(mut commands: Commands) {
     for (on, places) in Places::all() {
         let size = places.count_text;
-        let mut painter = Painter::new(&mut commands, When::InGame.on(on), places.scale);
+        let mut painter = Painter::new(&mut commands, When::Progressing.on(on), places.scale);
         for (kind, right) in Kind::ALL.into_iter().zip(places.counts) {
             painter.spawn(
                 right,

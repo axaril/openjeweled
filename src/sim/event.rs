@@ -1,6 +1,6 @@
 //! What the simulation reports: matches, explosions and finished moves, and their causes.
 
-use super::{CUBE_CHARGE, EVERY_COLOR, GEM_CHARGE, Pos};
+use super::{CUBE_CHARGE, EVERY_COLOR, GEM_CHARGE, Pos, Rank};
 use serde::{Deserialize, Serialize};
 
 /// Numbers the accepted swaps of a game, from 0.
@@ -182,6 +182,22 @@ pub enum Event {
         /// How much time it has added, in ticks. Less than it earns if the clock is nearly full, and
         /// none once the time is up.
         reward: u32,
+    },
+    /// The fifth card of a hand of poker has been dealt.
+    HandSettled {
+        rank: Rank,
+        /// None if it `has_skull`.
+        points: u32,
+        /// Whether it is covered by a skull, so that the coin will be flipped.
+        has_skull: bool,
+        /// How many skulls there are more than before, or fewer.
+        skulls: i32,
+    },
+    /// The coin is flipped for a hand under a skull.
+    CoinFlipped,
+    /// It has come to rest. The game is over unless it is a clover.
+    CoinLanded {
+        is_clover: bool,
     },
     /// The opening drop is over in a game against the clock: moves can be made, and the time runs.
     Started,

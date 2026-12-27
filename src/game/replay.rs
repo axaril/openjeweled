@@ -63,6 +63,11 @@ impl Session {
         accepted
     }
 
+    /// See [`Sim::favor`]. Not a part of replays, which poker does not have.
+    pub fn favor(&mut self) {
+        self.sim.favor();
+    }
+
     /// See [`Sim::prepare`].
     pub fn prepare(&mut self, setup: Setup) -> Option<Swap> {
         // Also if it leads to no swap, as the board may have changed.
@@ -210,7 +215,8 @@ mod tests {
         let classic = (0..5).map(|seed| (seed, Variant::Classic));
         let blitz = (0..5).map(|seed| (seed, Variant::Blitz));
         let alchemy = (0..5).map(|seed| (seed, Variant::Alchemy));
-        for game in classic.chain(blitz).chain(alchemy) {
+        let poker = (0..5).map(|seed| (seed, Variant::Poker));
+        for game in classic.chain(poker).chain(blitz).chain(alchemy) {
             // Fast enough that moves overlap.
             play(game, 40_000, 40, |session, event| {
                 let &Event::MoveFinished { move_id, .. } = event else {

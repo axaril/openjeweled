@@ -23,6 +23,9 @@ pub enum When {
     Leveled,
     Multiplied,
     Timed,
+    /// In poker, which has all it keeps track of in one place, and in all other games.
+    Poker,
+    Progressing,
     /// With a speed bonus, and so with the bar for it.
     Speeding,
     ReplayOffered,
@@ -57,6 +60,8 @@ impl When {
             When::Timed => {
                 !game.is_at_title() && game.seconds_left().is_some() && game.multiplier().is_none()
             }
+            When::Poker => !game.is_at_title() && game.visible_sim().poker().is_some(),
+            When::Progressing => !game.is_at_title() && game.visible_sim().poker().is_none(),
             When::Speeding => !game.is_at_title() && game.visible_sim().speed_bonus() > 0,
             When::ReplayOffered => game.replay_offered(),
             When::Replaying => game.is_replaying(),

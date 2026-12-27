@@ -67,8 +67,8 @@ fn clock(sim: &Sim) -> Option<u32> {
     if sim.is_starting() {
         return None;
     }
-    // Classic also blocks swaps between levels, but only a stuck board ends it.
-    if sim.accepts_moves() || sim.is_level_done() {
+    // Classic also blocks swaps between levels, but only a stuck board ends it. Poker does between hands.
+    if sim.accepts_moves() || sim.is_level_done() || sim.is_settling_hand() {
         Some(sim.time_left().unwrap_or(UNTIMED))
     } else {
         Some(FINISHED)

@@ -2,6 +2,7 @@
 
 use super::{Game, SavedGame, SimEvent, save};
 use crate::{
+    Frame,
     sim::{Event, Variant},
     store::Store,
 };
@@ -18,14 +19,18 @@ pub const PLACES: usize = 10;
 #[serde(default)]
 struct Scores {
     classic: Vec<u32>,
+    poker: Vec<u32>,
     blitz: Vec<u32>,
     alchemy: Vec<u32>,
+    /// Whether a coin was ever flipped in poker. The first flip of all goes well.
+    has_flipped: bool,
 }
 
 impl Scores {
     fn of(&self, variant: Variant) -> &Vec<u32> {
         match variant {
             Variant::Classic => &self.classic,
+            Variant::Poker => &self.poker,
             Variant::Blitz => &self.blitz,
             Variant::Alchemy => &self.alchemy,
         }
@@ -34,6 +39,7 @@ impl Scores {
     fn of_mut(&mut self, variant: Variant) -> &mut Vec<u32> {
         match variant {
             Variant::Classic => &mut self.classic,
+            Variant::Poker => &mut self.poker,
             Variant::Blitz => &mut self.blitz,
             Variant::Alchemy => &mut self.alchemy,
         }
@@ -101,6 +107,18 @@ impl Leaderboard {
         }
         list.insert(place, score);
         list.truncate(PLACES);
+        self.write();
+    }
+
+    /// Remember that a coin was flipped.
+    fn note_flip(&mut self) {
+        if !self.scores.has_flipped {
+            self.scores.has_flipped = true;
+            self.write();
+        }
+    }
+
+    fn write(&self) {
         if let Some(store) = &self.store
             && let Err(error) = ron::to_string(&self.scores)
                 .map_err(|error| error.to_string())
@@ -113,7 +131,19 @@ impl Leaderboard {
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(Leaderboard::load(Store::open(NAME)))
+        .add_systems(Update, favor.after(Frame::Act).before(Frame::Draw))
         .add_systems(Last, enter.before(save::keep));
+}
+
+/// The first coin that is ever flipped comes up with a clover.
+fn favor(mut game: ResMut<Game>, leaderboard: Res<Leaderboard>) {
+    let is_new = |game: &Game| {
+        let poker = game.visible_sim().poker();
+        poker.is_some_and(|poker| poker.flips() == 0 && poker.odds() != 1)
+    };
+    if !leaderboard.scores.has_flipped && is_new(&game) {
+        game.favor();
+    }
 }
 
 /// Enter each game once, as it ends. The saved game goes at the same time, or going on with it would
@@ -124,8 +154,15 @@ fn enter(
     mut leaderboard: ResMut<Leaderboard>,
     mut saved: ResMut<SavedGame>,
 ) {
-    let ends = events.read().filter(|event| event.0 == Event::GameOver);
-    if ends.count() > 0 && game.is_over() {
+    let mut has_ended = false;
+    for SimEvent(event) in events.read() {
+        match event {
+            Event::GameOver => has_ended = true,
+            Event::CoinFlipped => leaderboard.note_flip(),
+            _ => {}
+        }
+    }
+    if has_ended && game.is_over() {
         leaderboard.enter(game.variant(), game.score());
         saved.keep(&game);
     }

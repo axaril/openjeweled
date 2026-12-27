@@ -7,7 +7,7 @@ Begilded is a live match-3 game written in Rust with Bevy. You can start a secon
 | Guide | Questions it answers |
 | --- | --- |
 | [Game rules](rules.md) | Which swaps work? How do falling gems, specials and cascades interact? |
-| [Game modes](modes.md) | What changes between Classic, Blitz and Alchemy Blitz? When does the clock stop? |
+| [Game modes](modes.md) | What changes between Classic, Poker, Blitz and Alchemy Blitz? When does the clock stop? |
 | [Scoring](scoring.md) | How much is a match worth? Which multipliers apply? What earns an instant replay? |
 | [Architecture](architecture.md) | Who owns the board? How does a press become a simulation event? |
 | [Saves and replays](sessions.md) | What survives a restart? How can a replay show an earlier board without changing the score? |

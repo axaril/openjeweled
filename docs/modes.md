@@ -2,7 +2,7 @@
 
 [Project guide](README.md) · [Game rules](rules.md) · [Scoring](scoring.md)
 
-Choose a variant on the [title screen](../src/ui/title.rs). [`Rules`](../src/sim/modes/variant.rs) holds either Classic state or a shared timed game with optional Alchemy tiles.
+Choose a variant on the [title screen](../src/ui/title.rs). [`Rules`](../src/sim/modes/variant.rs) holds Classic state, Poker state, or a shared timed game with optional Alchemy tiles. The table leaves out [Poker](#poker), which scores by hands instead of matches.
 
 | | Classic | Blitz | Alchemy Blitz |
 | --- | --- | --- | --- |
@@ -21,6 +21,37 @@ Choose a variant on the [title screen](../src/ui/title.rs). [`Rules`](../src/sim
 Reaching the target immediately closes input. Cascades still score at the old level. When the board is idle, `LevelDone` begins a 0.75-second display period. The game then requests `NextLevel` and [shuffles](../src/sim/board/shuffle.rs) behind the transition. The shuffle moves existing gems, preserving colors and specials, and tries to leave several moves in the lower half. The score carries forward and progress resets to zero.
 
 Completion takes precedence over running out of moves. Otherwise an idle board without a move triggers `NoMoves`, followed by `GameOver` after about two seconds.
+
+## Poker
+
+In [Poker](../src/sim/modes/poker.rs) each swap that matches deals one card, and five cards make a hand. Only hands score. The game has no clock and ends when the skull coin comes up with a skull. A settled board without a move gets new colors.
+
+| Swap | Card |
+| --- | --- |
+| One match | Its color |
+| Two matches of different colors at once | Either color |
+| A match that makes a Hypercube, or two Hypercubes | Wild |
+| A Hypercube and a gem | The color of the gem |
+
+Cascades deal nothing. The fifth card settles the hand at once as the best that its cards allow. The board takes no swaps while the hand is shown, for 1.6 seconds. If another swap was still under way, its card goes to the next hand.
+
+| Hand | Points | Skull eliminator | Countdown cost |
+| --- | --- | --- | --- |
+| Pair | 2,500 | 10% | 0.50 |
+| Spectrum, five colors | 5,000 | 15% | 0.45 |
+| Two Pair | 7,500 | 20% | 0.30 |
+| Three of a Kind | 10,000 | 35% | 0.25 |
+| Full House | 15,000 | 50% | 0.20 |
+| Four of a Kind | 30,000 | 75% | 0.10 |
+| Flush | 50,000 | 100% | 0 |
+
+A card adds 100 points for each Flame that its match made and 250 for each Lightning or Supernova.
+
+**Skulls.** Each hand costs `cost × (1 + 0.1 × hands played before)`. When these add up to 1, a skull covers the lowest hand that is still free, up to Four of a Kind, and the countdown starts over. The length of 1 is a choice of this version, as the [notes on the original](../old_assets/poker.md) do not give it. While there is a skull, hands that score fill the eliminator. A full one removes the highest skull and starts over at 0.
+
+**The coin.** A hand under a skull scores nothing, and a coin is flipped. A clover keeps the game going, and the skulls stay. The first flip of a game has a chance of 1 in 2, the second 1 in 3, and the third none. The first flip ever goes well, which is stored with the [leaderboard](sessions.md#statistics-and-leaderboard).
+
+[`ui/poker.rs`](../src/ui/poker.rs) shows all of this beside the board, or above it in portrait.
 
 ## Blitz and Alchemy Blitz
 

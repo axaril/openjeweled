@@ -28,6 +28,8 @@ pub(super) struct ActiveMove {
     /// How many matches it has made, those at the same time included.
     pub(super) matches: u32,
     pub(super) tally: Tally,
+    /// Whether it has been dealt its card, in poker.
+    pub(super) has_card: bool,
 }
 
 impl ActiveMove {
@@ -37,6 +39,7 @@ impl ActiveMove {
             points: 0,
             matches: 0,
             tally: Tally::default(),
+            has_card: false,
         }
     }
 }
@@ -56,13 +59,14 @@ impl Sim {
 
     /// Add base points to the score and to the move that earned them. Returns how many there are once
     /// they are multiplied: by the level in classic, by the same for all in blitz,
-    /// and in alchemy blitz also by its multiplier.
+    /// and in alchemy blitz also by its multiplier. In poker only hands score.
     pub(super) fn award(&mut self, points: u32, cause: Cause) -> u32 {
         let points = match &mut self.rules {
             Rules::Classic(classic) => {
                 classic.progress += points;
                 points * classic.level
             }
+            Rules::Poker(_) => 0,
             Rules::Timed { alchemy, .. } => {
                 points * BLITZ_FACTOR * alchemy.as_ref().map_or(1, Alchemy::multiplier)
             }

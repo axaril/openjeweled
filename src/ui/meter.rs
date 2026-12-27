@@ -3,7 +3,7 @@
 //! Above it is that of the speed bonus in blitz, which says how high the bonus is. Once that is at its highest
 //! it is the ignition meter, filled with cut amber by `meter.wesl`. During blazing speed it burns as a flame
 //! gem does, and shows how much of that is left. Below it is the progress: it grows towards the next level,
-//! or has the clock, shrinks during the last minute and turns red for the last seconds.
+//! or has the clock, shrinks during the last minute and turns red for the last seconds. Poker has neither.
 
 use super::{
     Places,
@@ -80,7 +80,7 @@ fn setup(
     // Over the gems and the panels, but behind the text on those.
     let z = z::HUD - 1.0;
     for (on, places) in Places::all() {
-        let (speeding, playing) = (When::Speeding.on(on), When::InGame.on(on));
+        let (speeding, playing) = (When::Speeding.on(on), When::Progressing.on(on));
         let [above, below] = places.bars;
         let size = places.bar_text;
         Painter::new(&mut commands, speeding, places.scale).panel(panel::strip(above));
