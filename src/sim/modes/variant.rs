@@ -1,7 +1,11 @@
 //! The list of the ways to play, and how the simulation reaches the rules of the one that is played.
 
 use super::{
-    ModeRules, Stage, SwapOutcome, alchemy::Alchemy, blitz::Blitz, classic::Classic, poker::Poker,
+    ModeRules, Stage, SwapOutcome,
+    alchemy::Alchemy,
+    blitz::{BLITZ_TIME, Blitz},
+    classic::Classic,
+    poker::Poker,
     timed::Timed,
 };
 use crate::sim::{Event, Sim, saving::SavedRules};
@@ -55,14 +59,16 @@ impl Rules {
                 alchemy,
                 combo,
             } => {
-                let timed = Timed::restore(*time_left, *speed);
+                let timed = |full| Timed::restore(*time_left, full, *speed);
                 match alchemy {
                     None => Self::Blitz(Blitz {
-                        timed,
+                        timed: timed(BLITZ_TIME),
                         // Games from before there was one start at x1.
                         combo: combo.unwrap_or_default(),
                     }),
-                    Some(alchemy) => Self::Alchemy(Alchemy::restore(timed, alchemy)),
+                    Some(alchemy) => {
+                        Self::Alchemy(Alchemy::restore(timed(alchemy.full_time), alchemy))
+                    }
                 }
             }
         }

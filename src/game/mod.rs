@@ -312,10 +312,10 @@ impl Game {
         Some(ticks.div_ceil(TICK_HZ as u32))
     }
 
-    /// How much is left of the last minute, from 0 to 1, if there is a time limit. 1 before that.
-    pub fn last_minute(&self) -> Option<f32> {
-        let ticks = self.session.sim().time_left()?;
-        Some((ticks as f32 / (60.0 * TICK_HZ as f32)).min(1.0))
+    /// How much is left of the time there was at the start, or when some was last added, from 0 to 1, if there is
+    /// a time limit.
+    pub fn time_part(&self) -> Option<f32> {
+        self.session.sim().time_part()
     }
 
     /// Whether the player can do anything on the board. Not while a lightning gem or a hypercube goes off.

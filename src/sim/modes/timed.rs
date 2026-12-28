@@ -23,6 +23,8 @@ pub(in crate::sim) struct Timed {
     /// Ticks until the start, once the opening drop has come to rest.
     until_go: u32,
     left: u32,
+    /// How much was left at the start, or when time was last added. The clock is full at this.
+    full: u32,
     /// Ticks until the final hurrah may begin, once the time is up.
     until_hurrah: u32,
     /// Ticks since everything has come to rest for good after the time was up.
@@ -37,6 +39,7 @@ impl Timed {
             has_started: false,
             until_go: GO_AFTER,
             left: time,
+            full: time,
             until_hurrah: HURRAH_AFTER,
             rested: 0,
             speed: Speed::default(),
@@ -44,9 +47,10 @@ impl Timed {
     }
 
     /// Go on with a saved game. It has a start of its own, unless the time was up already: then only its
-    /// ending is left.
-    pub(in crate::sim) fn restore(time: u32, speed: Speed) -> Self {
+    /// ending is left. The clock is full at `full`, or at `time` if that is more.
+    pub(in crate::sim) fn restore(time: u32, full: u32, speed: Speed) -> Self {
         let timed = Self {
+            full: full.max(time),
             speed,
             ..Self::new(time)
         };
@@ -70,8 +74,16 @@ impl Timed {
         self.left
     }
 
+    pub(in crate::sim) fn full_time(&self) -> u32 {
+        self.full
+    }
+
+    /// The clock is full again with what is left now.
     pub(in crate::sim) fn add_time(&mut self, ticks: u32) {
-        self.left += ticks;
+        if ticks > 0 {
+            self.left += ticks;
+            self.full = self.left;
+        }
     }
 
     /// Whether the time is up. Blazing speed that is left at 0 is played out first.
@@ -81,7 +93,7 @@ impl Timed {
 
     /// Whether there can be such a game with no more than `most` ticks left.
     pub(in crate::sim) fn is_sound(&self, most: u32) -> bool {
-        self.left <= most && self.speed.is_sound()
+        self.left <= most && self.full <= most && self.speed.is_sound()
     }
 
     /// Start on the next tick, if the board is at rest.
@@ -185,6 +197,13 @@ impl Sim {
     /// In ticks, if there is a limit. Blazing speed may go on for a while at 0.
     pub fn time_left(&self) -> Option<u32> {
         self.rules.time_left()
+    }
+
+    /// How much is left of the time there was at the start, or when some was last added, from 0 to 1.
+    pub fn time_part(&self) -> Option<f32> {
+        let timed = self.rules.mode().timed()?;
+        let part = timed.time_left() as f32 / timed.full_time().max(1) as f32;
+        Some(part.min(1.0))
     }
 }
 

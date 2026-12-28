@@ -49,7 +49,7 @@ The UI spawns separate arrangements for both orientations. `Shown` combines an o
 
 To add a dialog, add a condition to [`When`](../src/ui/shown.rs) and to `GENERAL` in [`dialog.rs`](../src/ui/dialog.rs). Then give it a file with its rows, an `impl Places` for its size, and a `spawn_dialog` for each of `Places::all()`. [`menu.rs`](../src/ui/menu.rs) is the shortest example, and [`result.rs`](../src/ui/result.rs) shows an accordion.
 
-Poker has neither of the bars along the board. The lower bar shows Classic level progress or the remaining fraction of the last minute. It stays full above 60 seconds and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
+Poker has neither of the bars along the board. The lower bar shows Classic level progress or how much is left of the time on the clock. That bar is full at the start and whenever Alchemy Blitz earns time, drains from there, and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
 
 ## From board state to pixels
 

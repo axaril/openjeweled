@@ -76,6 +76,9 @@ pub(in crate::sim) struct SavedAlchemy {
     tiles: [[Metal; SIZE]; SIZE],
     /// How many have been turned to gold.
     boards: u32,
+    /// How much time the clock is full at, in ticks. Games from before this was saved have it full at what is left.
+    #[serde(default)]
+    pub(in crate::sim) full_time: u32,
 }
 
 impl Alchemy {
@@ -206,6 +209,7 @@ impl ModeRules for Alchemy {
             alchemy: Some(SavedAlchemy {
                 tiles: self.tiles,
                 boards: self.boards,
+                full_time: self.timed.full_time(),
             }),
             combo: None,
         }
@@ -456,6 +460,12 @@ mod tests {
                 }
             };
             assert_eq!(sim.time_left(), Some(expected));
+            // The bar is full with the new time, and drains from there.
+            let full = (expected + 1) as f32;
+            assert_eq!(sim.time_part(), Some(expected as f32 / full));
+            let restored = Sim::restore(&sim.save().unwrap());
+            let left = restored.time_left().unwrap() as f32;
+            assert_eq!(restored.time_part(), Some(left / full));
             assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
             state = sim.rules;
         }

@@ -3,7 +3,7 @@
 //! Above it is that of the speed bonus in blitz, which says how high the bonus is. Once that is at its highest
 //! it is the ignition meter, filled with cut amber by `meter.wesl`. During blazing speed it burns as a flame
 //! gem does, and shows how much of that is left. Below it is the progress: it grows towards the next level,
-//! or has the clock, shrinks during the last minute and turns red for the last seconds. Not every way to play has
+//! or has the clock, shrinks from the time at the start, or when some was last added, and turns red for the last seconds. Not every way to play has
 //! it: `ModeInfo::progress` says how full it is.
 
 use super::{
