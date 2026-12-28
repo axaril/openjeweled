@@ -47,7 +47,7 @@ An explosion that triggers another special lets that special score its own deton
 
 **Classic example.** A move makes two triples and then a five. The base sum is `50 + 100 + 600 = 750`. At level 3, this adds **2,250 points** and **750 level progress**. The two triples count separately even if they happened on the same tick.
 
-**Alchemy example.** At board multiplier ×2, a first triple that starts a speed streak pays `50 × 5 × 2 = 500` plus `200 × 2 = 400`. The score increases by **900**. With no further matches or explosions, `MoveFinished` reports **500** because [`credit_speed`](../src/sim/modes/speed.rs) adds the bonus directly to the score. The listed bonus rises by 100 per qualifying swap from 200 to 1,000.
+**Alchemy example.** At board multiplier ×2, a first triple that starts a speed streak pays `50 × 5 × 2 = 500` plus `200 × 2 = 400`. The score increases by **900**. With no further matches or explosions, `MoveFinished` reports **500** because [`credit_swaps`](../src/sim/modes/timed.rs) adds the bonus directly to the score. The listed bonus rises by 100 per qualifying swap from 200 to 1,000.
 
 ## Gem and cascade counts
 

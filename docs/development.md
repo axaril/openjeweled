@@ -16,7 +16,8 @@ The default development build enables debug controls and the desktop demo. Relea
 
 | Area | Command | Where to look |
 | --- | --- | --- |
-| Live board and variant behavior | `cargo test --locked sim::tests` | [Simulation fixtures](../src/sim/tests.rs) |
+| Live board | `cargo test --locked sim::tests` | [Simulation fixtures](../src/sim/tests.rs) |
+| Each variant, and what all must do | `cargo test --locked sim::modes` | [Shared checks](../src/sim/modes/tests.rs) |
 | Score calculations | `cargo test --locked sim::scoring` | [Award tests](../src/sim/scoring.rs) |
 | Speed, ignition and streaks | `cargo test --locked sim::modes::speed` | [Speed tests](../src/sim/modes/speed.rs) |
 | Hands, skulls and the coin | `cargo test --locked sim::modes::poker` | [Poker tests](../src/sim/modes/poker.rs) |

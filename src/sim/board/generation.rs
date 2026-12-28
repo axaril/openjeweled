@@ -38,7 +38,7 @@ impl Sim {
 
     /// Whether the board will do once everything has landed.
     fn accepts_batch(&self, batch: Batch, attempt: u32) -> bool {
-        if batch == Batch::Refill && self.may_run_out_of_moves() {
+        if batch == Batch::Refill && !self.rules.mode().always_leaves_a_move() {
             return true;
         }
         let landed = self.colors_where(|p| self.gem(p).is_some_and(|gem| !gem.is_doomed()));
@@ -51,10 +51,5 @@ impl Sim {
             } else {
                 has_move(&landed)
             }
-    }
-
-    /// Whether new gems may leave no move: in classic, from the second level on.
-    fn may_run_out_of_moves(&self) -> bool {
-        self.level().is_some_and(|level| level > 1)
     }
 }

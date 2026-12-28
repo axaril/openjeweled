@@ -2,7 +2,7 @@
 //! hand pays and which of them are under a skull, the skull eliminator, the countdown to the next skull and
 //! the odds of the coin. The coin itself is flipped over the board.
 
-use super::{
+use crate::ui::{
     Places,
     kit::{
         ACCENT, Filling, INK, MUTED, NOTE, Painter, approach, filling, panel, set_text, text,
@@ -16,8 +16,8 @@ use crate::{
     Frame,
     game::Game,
     graphics::{effects::GOLDEN, gem},
-    sim::{COLORS, Card, HAND, Poker, Rank},
-    window::layout::{BOARD, BOARD_SIZE, Headroom, Orientation, POKER_HEADROOM, at, visible_if, z},
+    sim::{COLORS, Card, HAND, Poker, Rank, Variant},
+    window::layout::{BOARD, BOARD_SIZE, Orientation, at, visible_if, z},
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -25,6 +25,50 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use std::f32::consts::{PI, TAU};
+
+/// In portrait, how much more room there is above the panels than in other games.
+pub const HEADROOM: f32 = 160.0;
+
+/// For the result.
+pub const HANDS: Field = Field::new(|game| Some(poker(game)?.hands()), with_commas);
+pub const BEST_HAND: Field = Field::new(
+    |game| poker(game)?.best().map(|rank| rank as u32),
+    |rank| Rank::ALL[rank as usize].name().to_string(),
+);
+pub const BUSTED: Field = Field::new(|game| Some(poker(game)?.busted()), with_commas);
+pub const FLIPS: Field = Field::new(|game| Some(poker(game)?.flips()), with_commas);
+
+/// Which hand it is. One that is full counts as played already.
+const HAND_NUMBER: Field = Field::new(
+    |game| {
+        let poker = poker(game)?;
+        Some(if poker.is_full() {
+            poker.hands().max(1)
+        } else {
+            poker.hands() + 1
+        })
+    },
+    |number| format!("#{number}"),
+);
+/// How full the bars are, in percent.
+const ELIMINATOR: Field = Field::new(|game| Some(poker(game)?.eliminator()), percent);
+const THREAT: Field = Field::new(|game| Some((poker(game)?.threat() * 100.0) as u32), percent);
+const ODDS: Field = Field::new(
+    |game| Some(poker(game)?.odds()),
+    |odds| match odds {
+        0 => "NONE".to_string(),
+        1 => "CERTAIN".to_string(),
+        _ => format!("1 IN {odds}"),
+    },
+);
+
+fn poker(game: &Game) -> Option<&Poker> {
+    game.visible_sim().poker()
+}
+
+fn percent(value: u32) -> String {
+    format!("{value}%")
+}
 
 /// What is under a skull, and the bar that fills up to the next one.
 const DANGER: Color = Color::srgb(0.95, 0.36, 0.30);
@@ -189,11 +233,10 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup).add_systems(
         Update,
         (
-            make_room,
             (show_cards, show_bonuses, mark_hands, fill_bars, flip_coin)
-                .run_if(|game: Res<Game>| game.visible_sim().poker().is_some()),
+                .run_if(|game: Res<Game>| poker(&game).is_some()),
             // Gone with the game.
-            hide_coin.run_if(|game: Res<Game>| game.visible_sim().poker().is_none()),
+            hide_coin.run_if(|game: Res<Game>| poker(&game).is_none()),
         )
             .in_set(Frame::Draw),
     );
@@ -211,7 +254,7 @@ fn setup(
     // Not those of the board, which are cut off at its top and lit by its special gems.
     let gems = gem::build(&mut meshes, &mut materials, 1e6);
     for (on, places) in Places::all() {
-        let shown = When::Poker.on(on);
+        let shown = When::Playing(Variant::Poker).on(on);
         let table = Table::of(on, &places);
         if on == Orientation::Landscape {
             spawn_score(
@@ -271,7 +314,7 @@ fn spawn_hand(
 ) {
     painter.label("HAND", table.heading);
     let right = table.heading + Vec2::X * table.width;
-    let number = StatusLabel::new(Field::Hand);
+    let number = StatusLabel::new(HAND_NUMBER);
     painter.text_to(right, "", NOTE, INK).insert(number);
     let size = table.card_size;
     for slot in 0..HAND {
@@ -330,14 +373,14 @@ fn spawn_rows(painter: &mut Painter, table: &Table, skull: &Handle<Image>) {
     }
     let last = ROWS - 1;
     painter.text_from(name_at(last), "CLOVER ODDS", NOTE, MUTED);
-    let odds = StatusLabel::new(Field::Odds);
+    let odds = StatusLabel::new(ODDS);
     painter.text_to(end(last), "", NOTE, INK).insert(odds);
 }
 
 fn spawn_bars(painter: &mut Painter, table: &Table) {
     let kinds = [
-        ("SKULL ELIMINATOR", Bar::Eliminator, Field::Eliminator),
-        ("NEXT SKULL", Bar::Threat, Field::Threat),
+        ("SKULL ELIMINATOR", Bar::Eliminator, ELIMINATOR),
+        ("NEXT SKULL", Bar::Threat, THREAT),
     ];
     for ((title, bar, field), area) in kinds.into_iter().zip(table.bars) {
         let label = area.min - Vec2::Y * 15.0 * table.scale;
@@ -352,18 +395,8 @@ fn spawn_bars(painter: &mut Painter, table: &Table) {
     }
 }
 
-/// In portrait there is more above the board than in other games.
-fn make_room(game: Res<Game>, mut room: ResMut<Headroom>) {
-    let needed = if When::Poker.holds(&game) {
-        POKER_HEADROOM
-    } else {
-        0.0
-    };
-    room.set_if_neq(Headroom(needed));
-}
-
 fn card_in(game: &Game, slot: usize) -> Option<Card> {
-    game.visible_sim().poker()?.cards()[slot]
+    poker(game)?.cards()[slot]
 }
 
 /// Where the gem in this place of so many is on a card, from its middle, and its size. Both are relative to
@@ -437,13 +470,13 @@ fn mark_hands(
     game: Res<Game>,
     mut entries: Query<(&Entry, Option<&mut TextColor>, Option<&mut Sprite>)>,
 ) {
-    let Some(poker) = game.visible_sim().poker() else {
+    let Some(poker) = poker(&game) else {
         return;
     };
     let standing = poker.standing();
     for (entry, text, sprite) in &mut entries {
-        match entry {
-            &Entry::Text(rank, usual) => {
+        match *entry {
+            Entry::Text(rank, usual) => {
                 let color = match (standing == Some(rank), poker.has_skull(rank)) {
                     (true, false) => GOLDEN,
                     (true, true) => DANGER,
@@ -454,7 +487,7 @@ fn mark_hands(
                     text.set_if_neq(TextColor(color));
                 }
             }
-            &Entry::Skull(rank) => {
+            Entry::Skull(rank) => {
                 let color = if poker.has_skull(rank) {
                     DANGER
                 } else {
@@ -476,7 +509,7 @@ fn fill_bars(
     mut shown: Local<[f32; 2]>,
     mut bars: Query<(&Bar, &Filling, &mut Sprite)>,
 ) {
-    let Some(poker) = game.visible_sim().poker() else {
+    let Some(poker) = poker(&game) else {
         return;
     };
     let targets = [poker.eliminator() as f32 / 100.0, poker.threat()];
@@ -507,7 +540,7 @@ fn flip_coin(
     coin: Single<(&mut Sprite, &mut Transform, &mut Visibility), With<CoinSide>>,
 ) {
     let (mut sprite, mut place, mut visibility) = coin.into_inner();
-    let now = game.visible_sim().poker().and_then(Poker::coin);
+    let now = poker(&game).and_then(Poker::coin);
     // The result has the middle of the screen for itself.
     let now = now.filter(|_| !game.is_over());
     visibility.set_if_neq(visible_if(now.is_some()));
@@ -582,7 +615,7 @@ mod tests {
         for (on, places) in Places::all() {
             let table = Table::of(on, &places);
             let board = Rect::from_corners(BOARD, BOARD + BOARD_SIZE);
-            let view = on.view(POKER_HEADROOM);
+            let view = on.view(HEADROOM);
             for panel in &table.panels {
                 assert!(view.contains(panel.min) && view.contains(panel.max));
                 assert!(panel.intersect(board).is_empty(), "{on:?}");

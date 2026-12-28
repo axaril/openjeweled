@@ -100,7 +100,7 @@ fn spawn(
             Event::CoinLanded { is_clover } => {
                 stage.announce_above(if *is_clover { "Safe!" } else { "Game over" }, 1.6);
             }
-            // `ui/poker.rs` spins it.
+            // `ui/modes/poker.rs` spins it.
             Event::CoinFlipped => {}
             // Shown with the points of its match.
             Event::SpeedBonus { .. } => {}

@@ -212,11 +212,8 @@ mod tests {
     #[test]
     fn replays_reproduce_the_game_exactly() {
         let mut checked = 0;
-        let classic = (0..5).map(|seed| (seed, Variant::Classic));
-        let blitz = (0..5).map(|seed| (seed, Variant::Blitz));
-        let alchemy = (0..5).map(|seed| (seed, Variant::Alchemy));
-        let poker = (0..5).map(|seed| (seed, Variant::Poker));
-        for game in classic.chain(poker).chain(blitz).chain(alchemy) {
+        let games = Variant::ALL.map(|variant| (0..5).map(move |seed| (seed, variant)));
+        for game in games.into_iter().flatten() {
             // Fast enough that moves overlap.
             play(game, 40_000, 40, |session, event| {
                 let &Event::MoveFinished { move_id, .. } = event else {

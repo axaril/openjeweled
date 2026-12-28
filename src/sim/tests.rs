@@ -1,3 +1,6 @@
+//! The rules that all ways to play share, and what the tests of the others are built from. Those of a single way to
+//! play are in its own file in `modes`, and `modes/tests.rs` puts all of them to the same tests.
+
 use super::{
     board::{
         gem::{self, CLEAR_TICKS, SWAP_TICKS},
@@ -7,16 +10,12 @@ use super::{
             moves_in,
         },
     },
-    modes::{
-        alchemy, blitz,
-        classic::{Classic, progress_needed},
-        variant,
-    },
+    modes::{timed::Timed, variant::Rules},
     *,
 };
 
 /// Build a settled board from rows of colour digits.
-fn board(rows: [&str; SIZE]) -> Sim {
+pub(super) fn board(rows: [&str; SIZE]) -> Sim {
     let mut sim = Sim::new(1, Variant::Classic);
     for p in positions() {
         let color = rows[p.row].as_bytes()[p.col] - b'0';
@@ -27,19 +26,24 @@ fn board(rows: [&str; SIZE]) -> Sim {
     sim
 }
 
+pub(super) fn timed(sim: &mut Sim) -> &mut Timed {
+    let timed = sim.rules.mode_mut().timed_mut();
+    timed.expect("it is a game against the clock")
+}
+
 /// Make it a game against the clock that has just started. The board must be at rest.
-fn start(sim: &mut Sim, variant: Variant) {
-    sim.rules = variant::Rules::new(variant);
-    sim.rules.blitz_mut().unwrap().skip_wait();
+pub(super) fn start(sim: &mut Sim, variant: Variant) {
+    sim.rules = Rules::new(variant);
+    timed(sim).skip_wait();
     assert_eq!(sim.step(), [Event::Started]);
 }
 
 /// No matches; swapping (7,2) with (6,2) makes 0 0 0 along the bottom.
-const PLAIN: [&str; SIZE] = [
+pub(super) const PLAIN: [&str; SIZE] = [
     "12345612", "34561234", "56123456", "12345612", "34561234", "56123456", "12045612", "00561234",
 ];
 
-fn settle(sim: &mut Sim) -> Vec<Event> {
+pub(super) fn settle(sim: &mut Sim) -> Vec<Event> {
     let mut events = Vec::new();
     for _ in 0..20_000 {
         events.extend(sim.step());
@@ -50,7 +54,7 @@ fn settle(sim: &mut Sim) -> Vec<Event> {
     panic!("board never settled");
 }
 
-fn matches(events: &[Event]) -> Vec<&Match> {
+pub(super) fn matches(events: &[Event]) -> Vec<&Match> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -60,7 +64,7 @@ fn matches(events: &[Event]) -> Vec<&Match> {
         .collect()
 }
 
-fn swap(a: (usize, usize), b: (usize, usize)) -> Swap {
+pub(super) fn swap(a: (usize, usize), b: (usize, usize)) -> Swap {
     Swap {
         from: Pos::new(a.0, a.1),
         to: Pos::new(b.0, b.1),
@@ -79,7 +83,7 @@ fn new_boards_settle_without_matching() {
 }
 
 /// The colours of the whole board, whether it has landed or not.
-fn colors(sim: &Sim) -> Colors {
+pub(super) fn colors(sim: &Sim) -> Colors {
     sim.colors_where(|_| true)
 }
 
@@ -113,34 +117,6 @@ fn special_moves_are_four_in_a_line_or_crossing_lines() {
         &[(4, 0), (4, 1), (3, 2), (5, 2), (6, 2)],
         (4, 2)
     )));
-}
-
-/// The top two rows are new, and nothing below them can be matched.
-#[test]
-fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
-    let new: Vec<Pos> = positions().filter(|p| p.row < 2).collect();
-    let refills = |rules| {
-        let mut sim = Sim::new(1, Variant::Classic);
-        sim.rules = rules;
-        let boards: Vec<Colors> = (0..500)
-            .map(|_| {
-                for p in positions() {
-                    sim.gem_mut(p).unwrap().color = (p.col + 2 * p.row) % COLORS;
-                }
-                let before = colors(&sim);
-                assert!(!has_move(&before));
-                sim.draw_colors(&new, Batch::Refill);
-                let after = colors(&sim);
-                assert_eq!(before[2..], after[2..], "only new gems change");
-                after
-            })
-            .collect();
-        assert!(boards.iter().any(has_match), "cascades may go on");
-        boards.iter().filter(|board| !has_move(board)).count()
-    };
-    assert_eq!(refills(variant::Rules::new(Variant::Classic)), 0);
-    assert_eq!(refills(variant::Rules::new(Variant::Blitz)), 0);
-    assert!(refills(variant::Rules::Classic(Classic::new(2, 0))) > 0);
 }
 
 #[test]
@@ -228,7 +204,7 @@ const FOUR: [&str; SIZE] = [
     "12345612", "34561234", "56123456", "12345612", "34561234", "56023456", "00405612", "34561234",
 ];
 
-fn explosions(events: &[Event]) -> Vec<&Explosion> {
+pub(super) fn explosions(events: &[Event]) -> Vec<&Explosion> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -238,11 +214,11 @@ fn explosions(events: &[Event]) -> Vec<&Explosion> {
         .collect()
 }
 
-fn make_flame(sim: &mut Sim, row: usize, col: usize) {
+pub(super) fn make_flame(sim: &mut Sim, row: usize, col: usize) {
     make_special(sim, row, col, SpecialKind::Flame);
 }
 
-fn make_special(sim: &mut Sim, row: usize, col: usize, kind: SpecialKind) {
+pub(super) fn make_special(sim: &mut Sim, row: usize, col: usize, kind: SpecialKind) {
     sim.gem_mut(Pos::new(row, col)).unwrap().special = Some(kind);
 }
 
@@ -1129,66 +1105,6 @@ fn match_order_is_horizontal_then_vertical_by_start_cell() {
     assert_eq!(runs, [(1, 4), (2, 3), (3, 6)]);
 }
 
-#[test]
-fn levels() {
-    for (level, needed) in [
-        (1, 2_500),
-        (2, 3_250),
-        (4, 4_750),
-        (20, 16_750),
-        (100, 76_750),
-    ] {
-        assert_eq!(progress_needed(level), needed);
-    }
-}
-
-#[test]
-fn a_level_ends_once_its_progress_is_made() {
-    // The first match on level 4, which is worth 50, after this much progress. Then all that follows.
-    let play = |progress| {
-        let mut sim = board(PLAIN);
-        sim.rules = variant::Rules::Classic(Classic::new(4, progress));
-        assert!(sim.swap(swap((6, 2), (7, 2))));
-        loop {
-            let events = sim.step();
-            if let [first] = matches(&events)[..] {
-                assert_eq!((first.points, sim.score), (200, 200), "times the level");
-                let is_done = sim.is_level_done();
-                assert_ne!(sim.accepts_moves(), is_done);
-                return (sim, is_done);
-            }
-        }
-    };
-    let state = |sim: &Sim| match sim.rules {
-        variant::Rules::Classic(classic) => (classic.level, classic.progress),
-        _ => unreachable!(),
-    };
-    for (before, after) in [(0, 50), (4_699, 4_749)] {
-        let (mut sim, is_done) = play(before);
-        assert!(!is_done && !sim.next_level());
-        assert_eq!(state(&sim), (4, after), "progress is not multiplied");
-    }
-    for progress in [4_700, 4_740] {
-        let (mut sim, is_done) = play(progress);
-        assert!(is_done && !sim.next_level(), "the match has yet to clear");
-        let later = settle(&mut sim);
-        assert!(!sim.is_level_over(), "it is shown for a moment");
-        let done = later.iter().filter(|e| **e == Event::LevelDone).count();
-        assert!(done == 1 && later.last() == Some(&Event::LevelDone));
-        // It waits for as long as it takes.
-        let waiting: Vec<Event> = (0..1_000).flat_map(|_| sim.step()).collect();
-        assert!(waiting.is_empty() && sim.is_level_over());
-        assert!(sim.available_moves().is_empty() && sim.save().unwrap().level() == Some(5));
-        let score = sim.score;
-        let saved = sim.save();
-        assert!(sim.next_level() && !sim.next_level());
-        assert_eq!(state(&sim), (5, 0), "nothing is carried over");
-        assert_eq!((sim.score, sim.save()), (score, saved));
-        assert!(sim.accepts_moves() && sim.has_low_moves());
-        assert!((0..1_000).all(|_| sim.step().is_empty()), "nothing matches");
-    }
-}
-
 /// Swap constantly, including mid-cascade, and check the board stays coherent.
 #[test]
 fn frantic_play_keeps_the_board_intact() {
@@ -1204,7 +1120,7 @@ fn frantic_play_keeps_the_board_intact() {
                 assert!(sim.next_level());
                 levels += 1;
             }
-            if !sim.accepts_moves() && !sim.is_level_done() {
+            if !sim.accepts_moves() && sim.stage() != Stage::Interlude {
                 // The game has ended without a move left.
                 break;
             }
@@ -1254,475 +1170,14 @@ fn frantic_play_keeps_the_board_intact() {
     assert!(exploded > 100 && struck > 10 && cubes > 0);
 }
 
-/// Play a game of blitz, making a move whenever there is one, and return all that happened.
-fn play_blitz(sim: &mut Sim) -> Vec<Event> {
-    let mut events = Vec::new();
-    while !events.contains(&Event::GameOver) {
-        assert!(sim.tick < 200_000, "never over");
-        if let Some(swap) = sim.suggest_move() {
-            assert!(sim.swap(swap));
-        }
-        events.extend(sim.step());
-    }
-    events
-}
-
-#[test]
-fn blitz_lasts_a_minute_once_the_gems_have_dropped() {
-    let mut sim = Sim::new(3, Variant::Blitz);
-    let mut settled = None;
-    let start = loop {
-        assert_eq!(sim.time_left(), Some(blitz::BLITZ_TIME));
-        // Not even with gems that have landed already.
-        assert!(sim.is_starting() && !sim.accepts_moves());
-        assert!(sim.available_moves().is_empty());
-        assert!(!sim.swap(swap((7, 0), (7, 1))));
-        let has_started = sim.step().contains(&Event::Started);
-        if settled.is_none() && sim.is_settled() {
-            settled = Some(sim.tick);
-        }
-        if has_started {
-            break sim.tick;
-        }
-    };
-    assert_eq!(start - settled.unwrap(), u64::from(blitz::GO_AFTER));
-    assert!(!sim.is_starting() && sim.accepts_moves());
-    while !sim.step().contains(&Event::TimeUp) {}
-    assert_eq!(sim.tick - start, 60 * 120);
-    assert!(!sim.accepts_moves() && sim.available_moves().is_empty());
-}
-
-#[test]
-fn blitz_counts_what_the_last_moves_set_off() {
-    let mut scored_late = false;
-    for seed in 0..20 {
-        let mut sim = Sim::new(seed, Variant::Blitz);
-        let events = play_blitz(&mut sim);
-        let time_up = events.iter().position(|e| *e == Event::TimeUp).unwrap();
-        let points = |events: &[Event]| -> u32 {
-            let finished = events.iter().filter_map(|e| match e {
-                Event::MoveFinished { points, .. } | Event::SpeedBonus { points, .. } => {
-                    Some(*points)
-                }
-                _ => None,
-            });
-            finished.sum()
-        };
-        assert_eq!(points(&events), sim.score, "every move is finished");
-        assert!(events.contains(&Event::BlazingSpeed), "was quick enough");
-        assert!(!events[time_up..].contains(&Event::Shuffled));
-        scored_late |= points(&events[time_up..]) > 0;
-        // It is over only once.
-        assert!((0..1_000).all(|_| sim.step().is_empty()));
-    }
-    assert!(scored_late);
-}
-
-#[test]
-fn classic_has_no_time_limit() {
-    let mut sim = Sim::new(3, Variant::Classic);
-    for _ in 0..2 * blitz::BLITZ_TIME {
-        let events = sim.step();
-        assert!(!events.contains(&Event::TimeUp) && !events.contains(&Event::GameOver));
-    }
-    assert!(sim.time_left().is_none() && sim.accepts_moves());
-}
-
-/// Prepared, as few boards get there by themselves. In blitz new gems take their place.
-#[test]
-fn classic_is_over_when_there_is_no_move_left() {
-    for seed in 0..COLORS as u64 * 3 {
-        for variant in [Variant::Classic, Variant::Blitz, Variant::Alchemy] {
-            let mut sim = Sim::new(seed, variant);
-            settle(&mut sim);
-            while !sim.accepts_moves() {
-                sim.step();
-            }
-            assert!(
-                sim.prepare(Setup::Special(SpecialKind::Hypercube))
-                    .is_some()
-            );
-            assert!(sim.prepare(Setup::Stuck).is_none());
-            assert!(!has_match(&colors(&sim)) && !has_move(&colors(&sim)));
-            let first = sim.step();
-            if variant != Variant::Classic {
-                assert_eq!(first, [Event::Shuffled]);
-                assert!(sim.suggest_move().is_some());
-                continue;
-            }
-            assert_eq!(first, [Event::NoMoves]);
-            assert!(!sim.accepts_moves() && !sim.swap(swap((0, 0), (0, 1))));
-            assert!(sim.prepare(Setup::Line(4)).is_none());
-            let later: Vec<Event> = (0..1000).flat_map(|_| sim.step()).collect();
-            assert_eq!(later, [Event::GameOver], "once, and nothing after it");
-        }
-    }
-}
-
-/// Moves are made at random, not always the best, until each game ends by itself.
-#[test]
-fn games_of_classic_end_only_without_a_move() {
-    let mut ended = 0;
-    for seed in 0..20 {
-        let mut sim = Sim::new(seed, Variant::Classic);
-        for _ in 0..60_000 {
-            sim.next_level();
-            if sim.is_settled()
-                && let Some(swap) = sim.suggest_move()
-            {
-                sim.swap(swap);
-            }
-            let events = sim.step();
-            assert!(!events.contains(&Event::Shuffled));
-            if events.contains(&Event::NoMoves) {
-                assert!(sim.is_idle() && !has_move(&colors(&sim)) && !sim.has_hypercube());
-                assert!(
-                    sim.level() > Some(1),
-                    "the first level always leaves a move"
-                );
-                ended += 1;
-                break;
-            }
-        }
-    }
-    assert!(ended > 0);
-}
-
-#[test]
-fn the_ignition_meter_quickens_clears_but_not_their_shrinking() {
-    let ticks_until_gone = |ending: Ending, is_ablaze: bool| {
-        let mut sim = blitz_board(is_ablaze);
-        let at = Pos::new(0, 0);
-        let cause = Cause {
-            move_id: 0,
-            depth: 0,
-        };
-        sim.gem_mut(at).unwrap().state = GemState::Clearing {
-            ticks: 0.0,
-            cause,
-            ending,
-        };
-        let mut ticks = 0;
-        while sim.gem(at).is_some() {
-            sim.advance_clears();
-            ticks += 1;
-        }
-        ticks
-    };
-    for (ending, quick) in [
-        // Only the swell: 7.5 / 1.65 + 22.5, rounded up.
-        (Ending::Shrinks, 28),
-        // All of it: 30 / 1.65, rounded up.
-        (Ending::Joins(0), 19),
-        (Ending::Breaks, CLEAR_TICKS),
-        (Ending::Burns, CLEAR_TICKS),
-    ] {
-        assert_eq!(ticks_until_gone(ending, false), CLEAR_TICKS, "{ending:?}");
-        assert_eq!(ticks_until_gone(ending, true), quick, "{ending:?}");
-    }
-}
-
-#[test]
-fn blazing_speed_quickens_swaps_and_has_them_explode() {
-    // How long the swap takes, and what the first match brings with it.
-    let play = |is_ablaze: bool| {
-        let mut sim = board(PLAIN);
-        start(&mut sim, Variant::Blitz);
-        if is_ablaze {
-            sim.set_ablaze();
-        }
-        assert!(sim.swap(swap((7, 2), (6, 2))));
-        let start = sim.tick;
-        loop {
-            let events = sim.step();
-            if !matches(&events).is_empty() {
-                return (sim.tick - start, events, sim);
-            }
-        }
-    };
-    let explosions = |events: &[Event]| -> Vec<Explosion> {
-        let exploded = events.iter().filter_map(|e| match e {
-            Event::Exploded(e) => Some(e.clone()),
-            _ => None,
-        });
-        exploded.collect()
-    };
-    let (usual, events, _) = play(false);
-    assert_eq!(usual, u64::from(SWAP_TICKS));
-    assert!(explosions(&events).is_empty());
-
-    let (quick, events, mut sim) = play(true);
-    assert_eq!(quick, 15, "24 / 1.65, rounded up");
-    let [explosion] = &explosions(&events)[..] else {
-        panic!("one explosion")
-    };
-    assert_eq!(explosion.kind, SpecialKind::Flame);
-    assert_eq!((explosion.y, explosion.col), (7.0, 2), "at the swapped gem");
-    // The three above, and the one to the right. Those to the left are in the match.
-    assert_eq!(explosion.gems.len(), 4);
-    // Nothing for going off, as it is no flame gem.
-    assert_eq!(explosion.points, 4 * 20 * 5);
-    // Cascades do not explode by themselves, and it leaves no flame gem.
-    assert!(sim.gems().all(|(_, gem)| gem.special.is_none()));
-    let later = settle(&mut sim);
-    let has_special = matches(&later).iter().any(|m| !m.specials.is_empty());
-    assert!(has_special || explosions(&later).is_empty());
-}
-
-#[test]
-fn classic_has_no_speed_bonus() {
-    let mut sim = Sim::new(5, Variant::Classic);
-    for _ in 0..20_000 {
-        if let Some(swap) = sim.suggest_move() {
-            sim.swap(swap);
-        }
-        let events = sim.step();
-        assert!(!events.iter().any(|e| matches!(e, Event::SpeedBonus { .. })));
-    }
-    assert!(sim.speed_bonus() == 0 && sim.ignition().is_none() && !sim.is_blazing());
-}
-
 /// A game of blitz with this board, during blazing speed or not.
-fn blitz_board(is_ablaze: bool) -> Sim {
+pub(super) fn blitz_board(is_ablaze: bool) -> Sim {
     let mut sim = board(PLAIN);
     start(&mut sim, Variant::Blitz);
     if is_ablaze {
         sim.set_ablaze();
     }
     sim
-}
-
-#[test]
-fn blitz_stands_still_during_matches_except_for_the_time_during_blazing_speed() {
-    let specials = [
-        None,
-        Some(SpecialKind::Lightning),
-        Some(SpecialKind::Hypercube),
-    ];
-    for (special, is_ablaze) in specials
-        .into_iter()
-        .flat_map(|special| [(special, false), (special, true)])
-    {
-        let mut sim = blitz_board(is_ablaze);
-        sim.gem_mut(Pos::new(6, 2)).unwrap().special = special;
-        assert!(sim.swap(swap((7, 2), (6, 2))));
-        let mut frozen = 0;
-        while !(sim.is_settled() && sim.active.is_empty()) {
-            let (time, meter) = (sim.time_left(), sim.ignition());
-            sim.step();
-            let is_busy = sim.hold > 0
-                || !sim.waiting.is_empty()
-                || sim.gems().any(|(_, gem)| gem.is_doomed());
-            let what = format!("{special:?}, ablaze: {is_ablaze}, busy: {is_busy}");
-            if sim.is_blazing() {
-                assert_ne!(sim.time_left(), time, "{what}");
-                assert_eq!(sim.ignition() == meter, is_busy, "{what}");
-            } else if !is_ablaze {
-                assert_eq!(sim.time_left() == time, is_busy, "{what}");
-            }
-            frozen += u32::from(is_busy);
-        }
-        // With lightning, for all of it.
-        assert!(frozen > if special.is_some() { 120 } else { 1 });
-    }
-}
-
-#[test]
-fn blazing_speed_is_played_out_when_the_time_is_up() {
-    for is_ablaze in [false, true] {
-        let mut sim = blitz_board(is_ablaze);
-        let blitz = sim.rules.blitz_mut().unwrap();
-        blitz.set_time_left(120);
-        let start = sim.tick;
-        while !sim.step().contains(&Event::TimeUp) {
-            assert!(sim.accepts_moves());
-            if sim.tick - start == 240 {
-                assert_eq!(sim.time_left(), Some(0));
-                assert!(sim.swap(swap((7, 2), (6, 2))), "still playing");
-            }
-        }
-        // A second, or eight of blazing speed, which stands still during the matches.
-        let lasted = sim.tick - start;
-        if is_ablaze {
-            assert!(lasted > 8 * 120, "{lasted}");
-        } else {
-            assert_eq!(lasted, 120);
-        }
-        assert!(!sim.accepts_moves() && !sim.is_blazing());
-    }
-}
-
-/// A game of blitz with these special gems, whose time is up on the next tick.
-fn blitz_ending(specials: &[(usize, usize, SpecialKind)]) -> Sim {
-    let mut sim = blitz_board(false);
-    for &(row, col, kind) in specials {
-        make_special(&mut sim, row, col, kind);
-    }
-    let blitz = sim.rules.blitz_mut().unwrap();
-    blitz.set_time_left(1);
-    assert!(sim.step().contains(&Event::TimeUp));
-    sim
-}
-
-/// What explodes until the game is over, each with the ticks since now.
-fn step_to_the_end(sim: &mut Sim) -> Vec<(u64, Explosion)> {
-    let start = sim.tick;
-    let mut found = Vec::new();
-    while sim.tick - start < 50_000 {
-        let events = sim.step();
-        let at = sim.tick - start;
-        found.extend(explosions(&events).into_iter().map(|e| (at, e.clone())));
-        if events.contains(&Event::GameOver) {
-            return found;
-        }
-    }
-    panic!("never over");
-}
-
-#[test]
-fn the_final_hurrah_sets_off_special_gems_row_by_row() {
-    use SpecialKind::Flame;
-    // Far enough apart, and the lower ones are in columns where nothing has moved before.
-    let mut sim = blitz_ending(&[(7, 7, Flame), (0, 1, Flame), (0, 4, Flame), (4, 7, Flame)]);
-    let found = step_to_the_end(&mut sim);
-    let places: Vec<_> = found.iter().take(4).map(|(_, e)| (e.y, e.col)).collect();
-    assert_eq!(places, [(0.0, 1), (0.0, 4), (4.0, 7), (7.0, 7)]);
-    // 1.25 s, and then 0.25 s for each. A fuse burns out on the next tick.
-    let times: Vec<_> = found.iter().take(4).map(|(at, _)| *at).collect();
-    assert_eq!(times, [181, 211, 241, 271]);
-}
-
-#[test]
-fn the_final_hurrah_goes_on_until_no_special_gems_are_left() {
-    let mut had_another_pass = false;
-    for seed in 0..40 {
-        let mut sim = blitz_ending(&[
-            (1, 1, SpecialKind::Lightning),
-            (3, 5, SpecialKind::Hypercube),
-            (6, 2, SpecialKind::Flame),
-        ]);
-        sim.rng = Rng::new(seed);
-        let (next_move, mut passes, mut is_over) = (sim.next_move, 0, false);
-        let mut points = 0;
-        while !is_over {
-            assert!(sim.tick < 50_000, "never over");
-            for event in sim.step() {
-                match event {
-                    Event::MoveFinished { points: more, .. } => {
-                        passes += 1;
-                        points += more;
-                    }
-                    Event::GameOver => is_over = true,
-                    _ => {}
-                }
-            }
-        }
-        assert!(sim.gems().all(|(_, gem)| gem.special.is_none()));
-        assert_eq!(points, sim.score, "every point belongs to a pass");
-        assert_eq!(sim.next_move, next_move, "none of them is a player's move");
-        had_another_pass |= passes > 1;
-    }
-    assert!(had_another_pass);
-}
-
-#[test]
-fn a_hypercube_in_the_final_hurrah_goes_off_with_a_gem_beside_it() {
-    use SpecialKind::Hypercube;
-    let mut colors = std::collections::HashSet::new();
-    for seed in 0..20 {
-        let mut sim = blitz_ending(&[(0, 0, Hypercube), (0, 1, Hypercube)]);
-        sim.rng = Rng::new(seed);
-        let below = sim.gem(Pos::new(1, 0)).unwrap().color;
-        let (_, first) = step_to_the_end(&mut sim).swap_remove(0);
-        assert_eq!((first.col, first.color), (0, below), "not the other one");
-
-        let mut sim = blitz_ending(&[(4, 4, Hypercube)]);
-        sim.rng = Rng::new(seed);
-        let beside: Vec<_> = Pos::new(4, 4)
-            .neighbors()
-            .map(|p| sim.gem(p).unwrap().color)
-            .collect();
-        let (_, first) = step_to_the_end(&mut sim).swap_remove(0);
-        assert!(beside.contains(&first.color));
-        colors.insert(first.color);
-    }
-    assert!(colors.len() > 1, "always the same");
-
-    // Only with another if there is nothing else.
-    let mut sim = blitz_ending(&[(0, 0, Hypercube), (0, 1, Hypercube), (1, 0, Hypercube)]);
-    let (_, first) = step_to_the_end(&mut sim).swap_remove(0);
-    assert_eq!((first.col, first.color), (0, EVERY_COLOR));
-}
-
-#[test]
-fn the_board_protects_the_streak() {
-    use modes::speed::Protection;
-    let sim = blitz_board(false);
-    assert_eq!(sim.protection(), Protection::None);
-
-    // A swap does not, whether it matches or not.
-    let mut wasted = sim.clone();
-    assert!(wasted.swap(swap((0, 0), (0, 1))));
-    while !wasted.is_settled() {
-        assert_eq!(wasted.protection(), Protection::None);
-        wasted.step();
-    }
-
-    // Matching and falling pause it, until all has landed.
-    let mut plain = sim.clone();
-    assert!(plain.swap(swap((7, 2), (6, 2))));
-    while matches(&plain.step()).is_empty() {
-        assert_eq!(plain.protection(), Protection::None);
-    }
-    while !plain.is_settled() {
-        assert_eq!(plain.protection(), Protection::Pause);
-        plain.step();
-    }
-    assert_eq!(plain.protection(), Protection::None);
-
-    // Lightning refreshes it for as long as it holds up the board.
-    for kind in [SpecialKind::Lightning, SpecialKind::Hypercube] {
-        let mut sim = sim.clone();
-        sim.gem_mut(Pos::new(6, 2)).unwrap().special = Some(kind);
-        assert!(sim.swap(swap((7, 2), (6, 2))));
-        let mut refreshed = 0;
-        while refreshed == 0 || sim.is_detonating() {
-            sim.step();
-            refreshed += u32::from(sim.protection() == Protection::Refresh);
-            assert_eq!(
-                sim.protection() == Protection::Refresh,
-                sim.is_detonating(),
-                "{kind:?}"
-            );
-        }
-        assert!(refreshed > 120);
-        assert_eq!(sim.protection(), Protection::Pause, "now gems fall");
-    }
-}
-
-#[test]
-fn a_swap_that_makes_two_matches_charges_the_meter_twice() {
-    let mut double = PLAIN;
-    // The same swap also brings a third 5 here.
-    double[6] = "55045612";
-    let [once, twice] = [PLAIN, double].map(|rows| {
-        let mut sim = board(rows);
-        start(&mut sim, Variant::Blitz);
-        sim.unlock_meter();
-        assert!(sim.swap(swap((7, 2), (6, 2))));
-        loop {
-            let events = sim.step();
-            let matched = matches(&events).len();
-            if matched > 0 {
-                let is_bonus = |e: &&Event| matches!(e, Event::SpeedBonus { .. });
-                assert_eq!(events.iter().filter(is_bonus).count(), 1);
-                return (matched, sim.ignition().unwrap());
-            }
-        }
-    });
-    assert_eq!((once.0, twice.0), (1, 2));
-    assert!(once.1 > 0.0);
-    assert_eq!(twice.1, 2.0 * once.1);
 }
 
 /// What the only move under way has done, once its first match or explosion has come.
@@ -1778,331 +1233,6 @@ fn moves_keep_a_tally_of_what_they_do() {
         ..none
     };
     assert_eq!(tally_at_first(&mut sim), all);
-}
-
-/// A game of alchemy blitz with this board, whose clock has started.
-fn alchemy_board() -> Sim {
-    let mut sim = board(PLAIN);
-    start(&mut sim, Variant::Alchemy);
-    sim
-}
-
-fn alchemy(sim: &mut Sim) -> &mut alchemy::Alchemy {
-    match &mut sim.rules {
-        variant::Rules::Timed {
-            alchemy: Some(alchemy),
-            ..
-        } => alchemy,
-        _ => panic!("it is alchemy blitz"),
-    }
-}
-
-/// Step until something has turned tiles, and return the events of that tick.
-fn step_to_flip(sim: &mut Sim) -> Vec<Event> {
-    for _ in 0..1_000 {
-        let events = sim.step();
-        if events.iter().any(|e| matches!(e, Event::Flipped { .. })) {
-            return events;
-        }
-    }
-    panic!("nothing has turned");
-}
-
-fn tiles_of(sim: &Sim, metal: Metal) -> Vec<Pos> {
-    positions()
-        .filter(|p| sim.metal(*p) == Some(metal))
-        .collect()
-}
-
-#[test]
-fn a_match_flips_the_row_it_is_in_up_to_gold() {
-    let mut sim = alchemy_board();
-    assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
-    // One tile is ahead, and one is done.
-    alchemy(&mut sim).tiles[7][5] = Metal::Lead;
-    alchemy(&mut sim).tiles[7][6] = Metal::Gold;
-    assert!(sim.swap(swap((7, 2), (6, 2))));
-    let events = step_to_flip(&mut sim);
-    let flipped = events.iter().find_map(|e| match e {
-        Event::Flipped {
-            tiles, makes_gold, ..
-        } => Some((tiles.len(), *makes_gold)),
-        _ => None,
-    });
-    assert_eq!(flipped, Some((7, true)));
-    assert_eq!(tiles_of(&sim, Metal::Lead).len(), 6);
-    assert!(tiles_of(&sim, Metal::Lead).iter().all(|p| p.row == 7));
-    let gold = [Pos::new(7, 5), Pos::new(7, 6)];
-    assert_eq!(tiles_of(&sim, Metal::Gold), gold);
-}
-
-#[test]
-fn crossing_lines_flip_a_row_and_a_column_once() {
-    let mut sim = alchemy_board();
-    // A T: the row 4 from 2 to 4, and the column 3 from 4 to 6.
-    let cells = [(4, 2), (4, 3), (4, 4), (5, 3), (6, 3)].map(|(row, col)| Pos::new(row, col));
-    let cause = Cause {
-        move_id: 0,
-        depth: 0,
-    };
-    let matched = sim.clear_match(0, cells.to_vec(), cause);
-    sim.apply_variant(&mut vec![Event::Matched(matched)]);
-    let lead = tiles_of(&sim, Metal::Lead);
-    assert_eq!(lead.len(), 15);
-    assert!(lead.iter().all(|p| p.row == 4 || p.col == 3));
-    assert!(tiles_of(&sim, Metal::Gold).is_empty());
-}
-
-#[test]
-fn what_special_gems_destroy_flips_its_tile() {
-    // The flame gem lands at the end of the bottom row, so the row above it is hit.
-    let mut sim = alchemy_board();
-    make_flame(&mut sim, 6, 2);
-    assert!(sim.swap(swap((7, 2), (6, 2))));
-    step_to_flip(&mut sim);
-    let above: Vec<Pos> = (1..4).map(|col| Pos::new(6, col)).collect();
-    let lead = tiles_of(&sim, Metal::Lead);
-    assert_eq!(lead.len(), 7 + 3, "{lead:?}");
-    assert!(above.iter().all(|p| lead.contains(p)));
-    // The gem beside the match is in its row, and then the flame gem destroys it as well.
-    assert_eq!(tiles_of(&sim, Metal::Gold), [Pos::new(7, 3)]);
-
-    // Lightning destroys the row that the match has turned already, and a column.
-    let mut sim = alchemy_board();
-    make_special(&mut sim, 6, 2, SpecialKind::Lightning);
-    assert!(sim.swap(swap((7, 2), (6, 2))));
-    step_to_flip(&mut sim);
-    while sim.is_detonating() {
-        sim.step();
-    }
-    let gold = tiles_of(&sim, Metal::Gold);
-    assert!((0..8).all(|col| gold.contains(&Pos::new(7, col))));
-    assert!((0..7).all(|row| sim.metal(Pos::new(row, 2)) == Some(Metal::Lead)));
-}
-
-/// The board is gold but for the bottom row, which is lead.
-fn gild_all_but_the_bottom(sim: &mut Sim) {
-    alchemy(sim).tiles = [[Metal::Gold; SIZE]; SIZE];
-    alchemy(sim).tiles[7] = [Metal::Lead; SIZE];
-}
-
-#[test]
-fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
-    let mut multiplier = 1;
-    let mut earned = Vec::new();
-    let mut state = alchemy_board().rules;
-    for _ in 0..5 {
-        let mut sim = alchemy_board();
-        sim.rules = state;
-        gild_all_but_the_bottom(&mut sim);
-        // Far from full, so that all of the reward fits.
-        sim.rules.blitz_mut().unwrap().set_time_left(60 * 120);
-        assert!(sim.swap(swap((7, 2), (6, 2))));
-        // The match itself still scores as before.
-        let events = step_to_flip(&mut sim);
-        assert_eq!(matches(&events)[0].points, 250 * multiplier);
-        let expected = loop {
-            let before = sim.time_left().unwrap();
-            let events = sim.step();
-            let gilded = events.iter().find_map(|e| match e {
-                Event::BoardGilded {
-                    multiplier, reward, ..
-                } => Some((*multiplier, *reward)),
-                _ => None,
-            });
-            if let Some((now, reward)) = gilded {
-                multiplier += 1;
-                assert_eq!((now, sim.multiplier()), (multiplier, Some(multiplier)));
-                earned.push(reward / 120);
-                // The clock goes on at once.
-                break before + reward - 1;
-            }
-        };
-        assert_eq!(sim.time_left(), Some(expected));
-        assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
-        state = sim.rules;
-    }
-    assert_eq!(earned, [105, 60, 30, 25, 20]);
-}
-
-#[test]
-fn a_board_is_not_complete_until_special_gems_have_gone_off() {
-    for kind in [SpecialKind::Flame, SpecialKind::Lightning] {
-        let mut sim = alchemy_board();
-        gild_all_but_the_bottom(&mut sim);
-        make_special(&mut sim, 6, 2, kind);
-        assert!(sim.swap(swap((7, 2), (6, 2))));
-        step_to_flip(&mut sim);
-        let time = sim.time_left();
-        let mut held = 0;
-        // All gold already, and stays so for as long as the clock stands still.
-        while sim.is_matching() {
-            assert_eq!(tiles_of(&sim, Metal::Gold).len(), 64);
-            assert_eq!((sim.multiplier(), sim.time_left()), (Some(1), time));
-            let events = sim.step();
-            let is_gilded = events
-                .iter()
-                .any(|e| matches!(e, Event::BoardGilded { .. }));
-            assert_eq!(is_gilded, !sim.is_matching());
-            held += 1;
-        }
-        assert!(held > if kind.strikes() { 120 } else { 10 }, "{held}");
-        assert_eq!(sim.multiplier(), Some(2));
-        // Nothing of what went off before has turned a tile of the new board.
-        assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
-    }
-}
-
-#[test]
-fn two_hypercubes_leave_nothing_turned_on_the_next_board() {
-    for (row, col) in [(0, 0), (3, 3), (4, 4), (7, 6)] {
-        let mut sim = alchemy_board();
-        for p in positions() {
-            let is_top = p.row < SIZE / 2;
-            alchemy(&mut sim).tiles[p.row][p.col] = if is_top { Metal::Gold } else { Metal::Lead };
-        }
-        make_special(&mut sim, row, col, SpecialKind::Hypercube);
-        make_special(&mut sim, row, col + 1, SpecialKind::Hypercube);
-        assert!(sim.swap(swap((row, col), (row, col + 1))));
-        let mut last_struck = 0;
-        let gilded = loop {
-            let events = sim.step();
-            if events.iter().any(|e| matches!(e, Event::Struck(_))) {
-                last_struck = sim.tick;
-            }
-            if events
-                .iter()
-                .any(|e| matches!(e, Event::BoardGilded { .. }))
-            {
-                break sim.tick;
-            }
-            assert!(sim.tick < 5_000);
-        };
-        assert!(gilded > last_struck);
-        assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
-        for _ in 0..240 {
-            let events = sim.step();
-            assert!(!events.iter().any(|e| matches!(e, Event::Struck(_))));
-            if events.iter().any(|e| matches!(e, Event::Matched(_))) {
-                break;
-            }
-            assert_eq!(tiles_of(&sim, Metal::Base).len(), 64);
-        }
-    }
-}
-
-#[test]
-fn the_clock_never_shows_more_than_five_minutes() {
-    let mut sim = alchemy_board();
-    gild_all_but_the_bottom(&mut sim);
-    // The first board earns 1:45, but there is only room for 1:00.
-    sim.rules.blitz_mut().unwrap().set_time_left(4 * 60 * 120);
-    assert!(sim.swap(swap((7, 2), (6, 2))));
-    let reward = loop {
-        let before = sim.time_left().unwrap();
-        let events = sim.step();
-        if let Some(Event::BoardGilded { reward, .. }) = events
-            .iter()
-            .find(|e| matches!(e, Event::BoardGilded { .. }))
-        {
-            assert_eq!(before + reward, 5 * 60 * 120);
-            break *reward;
-        }
-    };
-    // The clock goes on at once.
-    assert_eq!(sim.time_left(), Some(5 * 60 * 120 - 1));
-    assert!((60 * 120..62 * 120).contains(&reward), "{reward}");
-}
-
-#[test]
-fn no_time_is_earned_once_it_is_up() {
-    let mut sim = alchemy_board();
-    gild_all_but_the_bottom(&mut sim);
-    make_flame(&mut sim, 7, 4);
-    alchemy(&mut sim).tiles[7] = [Metal::Gold; SIZE];
-    alchemy(&mut sim).tiles[7][4] = Metal::Lead;
-    sim.rules.blitz_mut().unwrap().set_time_left(1);
-    assert!(sim.step().contains(&Event::TimeUp));
-    let mut rewards = Vec::new();
-    loop {
-        let events = sim.step();
-        rewards.extend(events.iter().filter_map(|e| match e {
-            Event::BoardGilded { reward, .. } => Some(*reward),
-            _ => None,
-        }));
-        if events.contains(&Event::GameOver) {
-            break;
-        }
-    }
-    assert_eq!((rewards[0], sim.time_left()), (0, Some(0)));
-    assert!(sim.multiplier() >= Some(2) && !sim.accepts_moves());
-}
-
-#[test]
-fn alchemy_lasts_two_and_a_half_minutes_and_multiplies_all_points() {
-    let mut sim = Sim::new(3, Variant::Alchemy);
-    assert_eq!(sim.time_left(), Some(150 * 120));
-    sim.rules.blitz_mut().unwrap().set_time_left(0);
-    assert_eq!(Sim::new(3, Variant::Blitz).metal(Pos::new(0, 0)), None);
-
-    // The speed bonus as well.
-    let mut sim = alchemy_board();
-    sim.unlock_meter();
-    assert_eq!(sim.speed_bonus(), 1_000);
-    gild_all_but_the_bottom(&mut sim);
-    assert!(sim.swap(swap((7, 2), (6, 2))));
-    while sim.multiplier() == Some(1) {
-        sim.step();
-    }
-    while !sim.is_settled() {
-        sim.step();
-    }
-    assert_eq!(sim.multiplier(), Some(2));
-    // What is shown stays the same, but twice as much is earned.
-    sim.unlock_meter();
-    assert_eq!(sim.speed_bonus(), 1_000);
-    let next = sim.suggest_move().unwrap();
-    assert!(sim.swap(next));
-    let earned = (0..400).find_map(|_| {
-        sim.step().iter().find_map(|e| match e {
-            Event::SpeedBonus { points, .. } => Some(*points),
-            _ => None,
-        })
-    });
-    assert_eq!(earned, Some(2_000));
-    assert_eq!(sim.speed_bonus(), 1_000);
-}
-
-/// Not a check: prints how a bot that makes a move whenever a time has passed does, for tuning.
-/// `cargo test gilding -- --ignored --nocapture`
-#[test]
-#[ignore]
-fn gilding() {
-    for every in [120, 240, 360] {
-        for seed in 0..4 {
-            let mut sim = Sim::new(seed, Variant::Alchemy);
-            let mut gilded = Vec::new();
-            while sim.tick < 30 * 60 * 120 {
-                if sim.tick.is_multiple_of(every)
-                    && let Some(swap) = sim.suggest_move()
-                {
-                    sim.swap(swap);
-                }
-                let events = sim.step();
-                if events
-                    .iter()
-                    .any(|e| matches!(e, Event::BoardGilded { .. }))
-                {
-                    gilded.push(sim.next_move_id());
-                }
-                if events.contains(&Event::GameOver) {
-                    break;
-                }
-            }
-            let (minutes, score) = (sim.tick / 7_200, sim.score);
-            println!("every {every}, {minutes} min, {score}: gold after moves {gilded:?}");
-        }
-    }
 }
 
 #[test]

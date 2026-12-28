@@ -32,7 +32,7 @@ const SECTIONS: [Section; 2] = [Section::Statistics, Section::Leaderboard];
 /// The height of a section that is unfolded, before scaling.
 fn height(section: Section, variant: Variant) -> f32 {
     let lines = match section {
-        Section::Statistics => statistics(variant).len(),
+        Section::Statistics => SHARED.len() + variant.info().results.len(),
         Section::Leaderboard => PLACES,
     };
     lines as f32 * LINE + 2.0 * MARGIN
@@ -71,33 +71,28 @@ fn piece_of_row(i: usize) -> Piece {
     }
 }
 
-/// The lines of the statistics.
-fn statistics(variant: Variant) -> Vec<(&'static str, Field)> {
-    let detonated = Field::Detonated;
-    let mut lines = vec![
-        ("FLAME GEMS DETONATED", detonated(SpecialKind::Flame)),
-        (
-            "LIGHTNING GEMS DETONATED",
-            detonated(SpecialKind::Lightning),
-        ),
-        ("HYPERCUBES DETONATED", detonated(SpecialKind::Hypercube)),
-        ("SUPERNOVAS DETONATED", detonated(SpecialKind::Supernova)),
-    ];
-    if variant != Variant::Poker {
-        lines.push(("BEST MOVE", Field::BestMove));
-    }
-    match variant {
-        Variant::Classic => lines.push(("BEST LEVEL", Field::Level)),
-        Variant::Poker => lines.extend([
-            ("HANDS PLAYED", Field::Hands),
-            ("BEST HAND", Field::BestHand),
-            ("SKULLS BUSTED", Field::Busted),
-            ("COINS FLIPPED", Field::Flips),
-        ]),
-        Variant::Blitz => {}
-        Variant::Alchemy => lines.push(("BEST MULTIPLIER", Field::BestMultiplier)),
-    }
-    lines
+/// The lines of the statistics that are always there. Those of `ModeInfo::results` follow.
+const SHARED: [(&str, Field); 4] = [
+    (
+        "FLAME GEMS DETONATED",
+        Field::new(|game| detonated(game, SpecialKind::Flame), with_commas),
+    ),
+    (
+        "LIGHTNING GEMS DETONATED",
+        Field::new(|game| detonated(game, SpecialKind::Lightning), with_commas),
+    ),
+    (
+        "HYPERCUBES DETONATED",
+        Field::new(|game| detonated(game, SpecialKind::Hypercube), with_commas),
+    ),
+    (
+        "SUPERNOVAS DETONATED",
+        Field::new(|game| detonated(game, SpecialKind::Supernova), with_commas),
+    ),
+];
+
+fn detonated(game: &Game, kind: SpecialKind) -> Option<u32> {
+    Some(game.stats().detonated(kind))
 }
 
 impl Places {
@@ -206,19 +201,13 @@ fn spawn(commands: &mut Commands, on: Orientation, places: &Places, has_replay: 
         };
         match section {
             Section::Statistics => {
-                // The lines that all have come first, and then those that only one has.
-                let mut shared = statistics(Variant::Blitz);
-                shared.retain(|&(name, _)| {
-                    let has_it = |variant| statistics(variant).iter().any(|line| line.0 == name);
-                    Variant::ALL.into_iter().all(has_it)
-                });
-                for (i, &(name, field)) in shared.iter().enumerate() {
+                for (i, (name, field)) in SHARED.into_iter().enumerate() {
                     lines.spawn(&mut painter, i, name, (), StatusLabel::new(field));
                 }
                 for variant in Variant::ALL {
                     painter.shown = shown(Some(variant));
-                    let all = statistics(variant).into_iter().enumerate();
-                    for (i, (name, field)) in all.skip(shared.len()) {
+                    for (i, &(name, field)) in variant.info().results.iter().enumerate() {
+                        let i = SHARED.len() + i;
                         lines.spawn(&mut painter, i, name, (), StatusLabel::new(field));
                     }
                 }

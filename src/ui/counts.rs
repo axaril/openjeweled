@@ -113,7 +113,7 @@ pub fn plugin(app: &mut App) {
 fn setup(mut commands: Commands) {
     for (on, places) in Places::all() {
         let size = places.count_text;
-        let mut painter = Painter::new(&mut commands, When::Progressing.on(on), places.scale);
+        let mut painter = Painter::new(&mut commands, When::Counting.on(on), places.scale);
         for (kind, right) in Kind::ALL.into_iter().zip(places.counts) {
             painter.spawn(
                 right,

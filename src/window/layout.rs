@@ -32,8 +32,6 @@ pub const BAR_ROOM: f32 = 84.0;
 /// In portrait, the room above the panels, and below them for the replay button.
 const MARGIN: f32 = 28.0;
 const BELOW: f32 = 132.0;
-/// In portrait, how much more room there is above the panels in poker, which has more to show.
-pub const POKER_HEADROOM: f32 = 160.0;
 /// In portrait, the least room at the sides. In points of the screen, unlike the rest, so that it is as small
 /// on every phone.
 const SIDE: f32 = 3.0;
@@ -48,7 +46,7 @@ pub enum Orientation {
     Portrait,
 }
 
-/// How much more room the game on screen needs above the board in portrait.
+/// How much more room the game on screen needs above the board in portrait. See `ModeInfo::headroom`.
 #[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
 pub struct Headroom(pub f32);
 

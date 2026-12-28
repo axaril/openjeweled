@@ -28,10 +28,10 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Pause and replay controls | [Menu](../src/ui/menu.rs), [replay](../src/ui/replay.rs), [dialog animation](../src/ui/dialog.rs) |
 | Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
 | Panel borders and the glow around the pointer | [Panel logic](../src/ui/kit/panel.rs), [panel shader](../src/ui/kit/panel.wesl) |
-| Score, clock, bonus or multiplier labels | [Status](../src/ui/status.rs) |
-| Everything in Poker | [Poker](../src/ui/poker.rs) |
+| Score and values that follow the game | [Status](../src/ui/status.rs) |
+| What only one variant shows, such as the level, the multiplier or the hand | [Panels of each variant](../src/ui/modes/mod.rs) |
 | Gem and cascade counts | [Counts](../src/ui/counts.rs) |
-| Progress and ignition bars | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
+| Progress and ignition bars, clock and speed bonus | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 
 The UI spawns separate arrangements for both orientations. `Shown` combines an orientation with a `When` condition. A dialog can remain visible while sliding away. Button input checks usability against the current game state. If a control looks right but misses clicks, compare its transform and hit area with `Places` and verify `Shown::usable`.
 
@@ -47,7 +47,7 @@ The UI spawns separate arrangements for both orientations. `Shown` combines an o
 | `Notes` | For a system that keeps the notes at the ends of buttons up to date, by action |
 | `Accordion` | Sections of a dialog that unfold around its middle. Everything on it is a `Member`. |
 
-To add a dialog, add a condition to [`When`](../src/ui/shown.rs) and to `DIALOGS` in [`dialog.rs`](../src/ui/dialog.rs). Then give it a file with its rows, an `impl Places` for its size, and a `spawn_dialog` for each of `Places::all()`. [`menu.rs`](../src/ui/menu.rs) is the shortest example, and [`result.rs`](../src/ui/result.rs) shows an accordion.
+To add a dialog, add a condition to [`When`](../src/ui/shown.rs) and to `GENERAL` in [`dialog.rs`](../src/ui/dialog.rs). Then give it a file with its rows, an `impl Places` for its size, and a `spawn_dialog` for each of `Places::all()`. [`menu.rs`](../src/ui/menu.rs) is the shortest example, and [`result.rs`](../src/ui/result.rs) shows an accordion.
 
 Poker has neither of the bars along the board. The lower bar shows Classic level progress or the remaining fraction of the last minute. It stays full above 60 seconds and turns red at 10 seconds or less. The upper bar shows ignition charge, then remaining Blazing Speed. The Rust side smooths the displayed values. When editing the shader, keep its `Look` fields aligned with the Rust uniform and allow enough mesh margin for the glow.
 

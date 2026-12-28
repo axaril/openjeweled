@@ -5,7 +5,7 @@ use super::{
 use crate::{
     game::SavedGame,
     settings::Setting,
-    sim::{GemState, SpecialKind},
+    sim::{GemState, SpecialKind, Stage},
     window::{input::Pointer, layout::pos_center},
 };
 
@@ -279,7 +279,7 @@ fn a_flame_gem_does_not_lock_the_board() {
 fn debug_setups_wait_for_the_start() {
     let mut game = Game::new(7, Variant::Blitz);
     game.setups.push_back(Setup::Line(4));
-    while game.session.sim().is_starting() {
+    while game.session.sim().stage() == Stage::Starting {
         assert_eq!(game.queued(), 1);
         game.step();
     }

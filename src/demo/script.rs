@@ -4,7 +4,7 @@ use super::{Spot, Step};
 use crate::{
     game::{Action, Game, Section},
     graphics::background::Backdrop,
-    sim::{Event, Gem, Metal, Pos, Rank, Setup, SpecialKind, Variant, positions},
+    sim::{Event, Gem, Metal, Pos, Rank, Setup, SpecialKind, Stage, Variant, positions},
     ui::Places,
     window::layout::{Orientation, cell_center, pos_center},
 };
@@ -17,15 +17,15 @@ const REPLAY: Spot = |places| places.replay.middle(0);
 const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
-const CLASSIC: Spot = |places| places.title_menu().middle(0);
-const BLITZ: Spot = |places| places.title_menu().middle(2);
-const POKER: Spot = |places| places.title_menu().middle(1);
-const ALCHEMY: Spot = |places| places.title_menu().middle(3);
+const CLASSIC: Spot = |places| places.title_menu().middle(Variant::Classic as usize);
+const BLITZ: Spot = |places| places.title_menu().middle(Variant::Blitz as usize);
+const POKER: Spot = |places| places.title_menu().middle(Variant::Poker as usize);
+const ALCHEMY: Spot = |places| places.title_menu().middle(Variant::Alchemy as usize);
 /// In the dialog that comes up if there is a saved game.
 const CONTINUE: Spot = |places| places.choice().buttons.middle(0);
 const START_OVER: Spot = |places| places.choice().buttons.middle(1);
 const BACK: Spot = |places| places.choice().buttons.middle(2);
-const SETTINGS: Spot = |places| places.title_menu().middle(4);
+const SETTINGS: Spot = |places| places.title_menu().middle(Variant::ALL.len());
 
 /// The middle of a button of the result, with this unfolded.
 fn result_button(
@@ -819,7 +819,7 @@ fn poker() -> Vec<Step> {
         }),
         Check("matches do not score", |g| g.score() == 0),
         Shot("38b-cards"),
-        PlayUntil(|g| g.visible_sim().is_settling_hand()),
+        PlayUntil(|g| g.visible_sim().stage() == Stage::Interlude),
         Wait(0.4),
         Shot("38c-hand"),
         Check("the hand has scored", |g| g.score() >= 2_500),
@@ -876,7 +876,7 @@ fn saved() -> Vec<Step> {
                 && g.score() > 0
                 && gold(g) >= 24
                 && sim.is_settled()
-                && sim.is_starting()
+                && sim.stage() == Stage::Starting
         }),
         WaitUntil(|g| g.visible_sim().accepts_moves()),
         Wait(0.3),
@@ -980,7 +980,7 @@ fn level() -> Vec<Step> {
     let mut steps = vec![
         NewGame(7),
         Wait(2.5),
-        PlayUntil(|g| g.visible_sim().is_level_done()),
+        PlayUntil(|g| g.visible_sim().stage() == Stage::Interlude),
         WaitUntil(|g| g.visible_sim().is_settled()),
         Wait(0.3),
         Shot("26a-level-complete"),

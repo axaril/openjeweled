@@ -33,7 +33,7 @@ A save taken during a cascade may include points that have yet to appear on scre
 
 **Erase all data** in the settings removes every one of these and returns the settings to their defaults. It takes a second press, at least half a second after the first, and any other choice calls it off. See [`erase.rs`](../src/game/erase.rs).
 
-When changing the meaning of a saved field, review `VERSION` in [`game/save.rs`](../src/game/save.rs). Raising it makes older saves unreadable with the current parser. The round-trip and rejection tests live alongside the parser.
+[`SavedRules`](../src/sim/saving.rs) is the stored format of what only one variant has. Each variant fills in its own entry and checks it in [its own file](../src/sim/modes/mod.rs), with `saved` and `is_sound`. When changing the meaning of a saved field, review `VERSION` in [`game/save.rs`](../src/game/save.rs). Raising it makes older saves unreadable with the current parser. The round-trip and rejection tests live alongside the parser.
 
 ## Statistics and leaderboard
 

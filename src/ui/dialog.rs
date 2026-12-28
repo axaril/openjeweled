@@ -25,21 +25,19 @@ const RISE: f32 = 2000.0;
 /// How dark the game is behind it.
 const DARKNESS: f32 = 0.55;
 
-/// All of them. Release builds never open that of debug mode.
-const DIALOGS: [When; 8] = [
-    When::Menu,
-    When::Over,
-    When::Settings,
-    When::Choice(Variant::Classic),
-    When::Choice(Variant::Poker),
-    When::Choice(Variant::Blitz),
-    When::Choice(Variant::Alchemy),
-    When::Debug,
-];
+/// Those that are not about one way to play. Release builds never open that of debug mode.
+const GENERAL: [When; 4] = [When::Menu, When::Over, When::Settings, When::Debug];
 
-/// How far each dialog is on screen, from 0 to 1, in the order of [`DIALOGS`].
+/// All of them. Each way to play has the question whether to go on with a saved game.
+fn dialogs() -> impl Iterator<Item = When> {
+    GENERAL
+        .into_iter()
+        .chain(Variant::ALL.into_iter().map(When::Choice))
+}
+
+/// How far each dialog is on screen, from 0 to 1, in the order of [`dialogs`].
 #[derive(Resource, Default)]
-pub(super) struct Dialogs([f32; DIALOGS.len()]);
+pub(super) struct Dialogs([f32; GENERAL.len() + Variant::ALL.len()]);
 
 impl Dialogs {
     /// How far this is on screen. None if it is not a dialog.
@@ -54,7 +52,7 @@ fn index(when: When) -> Option<usize> {
         When::Result { .. } => When::Over,
         other => other,
     };
-    DIALOGS.iter().position(|&dialog| dialog == when)
+    dialogs().position(|dialog| dialog == when)
 }
 
 /// How far a dialog is after `dt` more seconds.
@@ -97,7 +95,7 @@ pub(super) fn plugin(app: &mut App) {
 
 fn spawn_dimmers(mut commands: Commands) {
     for (on, places) in Places::all() {
-        for when in DIALOGS {
+        for when in dialogs() {
             commands.spawn((
                 when.on(on),
                 Dimmer,
@@ -126,7 +124,7 @@ fn come_and_go(
     mut dialogs: ResMut<Dialogs>,
 ) {
     let dt = time.delta_secs().min(LONGEST_FRAME);
-    for when in DIALOGS {
+    for when in self::dialogs() {
         let Some(now) = dialogs.progress(when) else {
             continue;
         };
@@ -196,12 +194,9 @@ mod tests {
                 places.result_area(true, Some(Section::Leaderboard), Variant::Classic),
                 places.settings().area,
                 places.choice().area,
-                places.choice().area,
-                places.choice().area,
-                places.choice().area,
                 debug,
             ];
-            assert_eq!(areas.len(), DIALOGS.len());
+            assert_eq!(areas.len(), GENERAL.len() + 1);
             for area in areas {
                 assert!(area.min.y + RISE > places.middle.y + 1170.0);
             }

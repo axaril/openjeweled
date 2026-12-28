@@ -18,14 +18,14 @@ pub enum When {
     Choice(Variant),
     /// Visible outside the main menu, but only usable while playing.
     InGame,
-    /// The same, but only in games with levels, with a time limit and a multiplier, or with just a time
-    /// limit.
-    Leveled,
-    Multiplied,
+    /// The same, but only in a game of this kind.
+    Playing(Variant),
+    /// The same, but only in games with a time limit.
     Timed,
-    /// In poker, which has all it keeps track of in one place, and in all other games.
-    Poker,
+    /// Only in games with the bar below the board, and in those that count what a move adds up to. See
+    /// `ModeInfo`.
     Progressing,
+    Counting,
     /// With a speed bonus, and so with the bar for it.
     Speeding,
     ReplayOffered,
@@ -55,13 +55,10 @@ impl When {
             When::Settings => game.is_in_settings(),
             When::Choice(variant) => game.choosing() == Some(variant),
             When::InGame => !game.is_at_title(),
-            When::Leveled => !game.is_at_title() && game.level().is_some(),
-            When::Multiplied => !game.is_at_title() && game.multiplier().is_some(),
-            When::Timed => {
-                !game.is_at_title() && game.seconds_left().is_some() && game.multiplier().is_none()
-            }
-            When::Poker => !game.is_at_title() && game.visible_sim().poker().is_some(),
-            When::Progressing => !game.is_at_title() && game.visible_sim().poker().is_none(),
+            When::Playing(variant) => !game.is_at_title() && game.variant() == variant,
+            When::Timed => !game.is_at_title() && game.seconds_left().is_some(),
+            When::Progressing => !game.is_at_title() && game.variant().info().progress.is_some(),
+            When::Counting => !game.is_at_title() && game.variant().info().has_counts,
             When::Speeding => !game.is_at_title() && game.visible_sim().speed_bonus() > 0,
             When::ReplayOffered => game.replay_offered(),
             When::Replaying => game.is_replaying(),

@@ -22,7 +22,7 @@ fn timed_games_play_from_go_to_time_up() {
     for variant in [Variant::Blitz, Variant::Alchemy] {
         let mut sim = Sim::new(7, variant);
         assert_eq!(clock(&sim), None);
-        while sim.is_starting() {
+        while sim.stage() == Stage::Starting {
             let events = sim.step();
             assert_eq!(clock(&sim).is_some(), events.contains(&Event::Started));
         }
@@ -34,6 +34,25 @@ fn timed_games_play_from_go_to_time_up() {
                 events.contains(&Event::TimeUp)
             );
         }
+    }
+}
+
+#[test]
+fn games_without_a_clock_play_on_between_levels_and_hands() {
+    for variant in [Variant::Classic, Variant::Poker] {
+        let mut sim = Sim::new(7, variant);
+        let mut interludes = 0;
+        while sim.stage() != Stage::Ending {
+            assert_eq!(clock(&sim), Some(UNTIMED));
+            interludes += u32::from(sim.stage() == Stage::Interlude);
+            if let Some(swap) = sim.suggest_move() {
+                sim.swap(swap);
+            }
+            sim.step();
+            sim.next_level();
+        }
+        assert!(interludes > 0);
+        assert_eq!(clock(&sim), Some(FINISHED));
     }
 }
 

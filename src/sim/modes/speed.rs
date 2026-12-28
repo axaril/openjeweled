@@ -1,11 +1,9 @@
-//! The speed bonus of blitz and alchemy blitz, the ignition meter that it unlocks, and blazing speed.
+//! The speed bonus of games against the clock, the ignition meter that it unlocks, and blazing speed.
 //!
 //! After `old_assets/BLITZ_SPEC.md`, `old_assets/blazing_speed.md` and `old_assets/protection_rules.md`. The last two count in hundredths of a
-//! second, and in points that blitz multiplies by five.
+//! second, and in points that `timed.rs` multiplies by five.
 
-use crate::sim::{
-    Event, GemState, MoveId, Pos, Sim, TICK_HZ, positions, specials::explosions::ticks,
-};
+use crate::sim::{GemState, MoveId, Pos, Sim, TICK_HZ, positions, specials::explosions::ticks};
 use serde::{Deserialize, Serialize};
 
 /// The first bonus takes this many matches, within so many seconds.
@@ -71,10 +69,10 @@ pub(in crate::sim) struct Speed {
 
 /// What a match has earned.
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Credit {
-    bonus: u32,
-    streak: u32,
-    ignites: bool,
+pub(in crate::sim) struct Credit {
+    pub(in crate::sim) bonus: u32,
+    pub(in crate::sim) streak: u32,
+    pub(in crate::sim) ignites: bool,
 }
 
 /// Points on top of a match.
@@ -112,7 +110,7 @@ impl Speed {
     }
 
     /// The player's move has made a match.
-    fn credit(&mut self, id: MoveId) -> Option<Credit> {
+    pub(in crate::sim) fn credit(&mut self, id: MoveId) -> Option<Credit> {
         if self.counted == Some(id) {
             let added = self.added;
             return self.add_charge(added).then_some(Credit {
@@ -204,7 +202,7 @@ impl Speed {
 
 impl Sim {
     fn speed(&self) -> Option<&Speed> {
-        self.rules.blitz().map(|blitz| &blitz.speed)
+        self.rules.mode().timed().map(|timed| &timed.speed)
     }
 
     /// The bonus that the latest match has earned, or 0. Before the multiplier, which is shown separately.
@@ -255,45 +253,11 @@ impl Sim {
         1.0 + QUICKER * (self.animation_rate() - 1.0)
     }
 
-    /// The move that has made this match by a swap, if it is not from a cascade.
-    pub(in crate::sim) fn swap_behind(&self, cells: &[Pos]) -> Option<MoveId> {
-        let at = *cells.iter().find(|p| self.swapped.contains(p))?;
-        Some(self.gem(at)?.cause?.move_id)
-    }
-
-    /// Give a move that has made a match, with the swapped gem at `at`, its speed bonus.
-    pub(in crate::sim) fn credit_speed(&mut self, id: MoveId, at: Pos, events: &mut Vec<Event>) {
-        if !self.accepts_moves() {
-            return;
-        }
-        let factor = self.multiplier().unwrap_or(1);
-        let Some(blitz) = self.rules.blitz_mut() else {
-            return;
-        };
-        let Some(credit) = blitz.speed.credit(id) else {
-            return;
-        };
-        // Not a part of the points of the move, or every quick one would earn a compliment and a replay.
-        let points = credit.bonus * factor;
-        self.score += points;
-        // None for the second match of a swap.
-        if points > 0 {
-            events.push(Event::SpeedBonus {
-                at,
-                points,
-                streak: credit.streak,
-            });
-        }
-        if credit.ignites {
-            events.push(Event::BlazingSpeed);
-        }
-    }
-
     /// For tests: a streak that has just unlocked the meter.
     #[cfg(test)]
     pub(in crate::sim) fn unlock_meter(&mut self) {
-        if let Some(blitz) = self.rules.blitz_mut() {
-            blitz.speed = Speed {
+        if let Some(timed) = self.rules.mode_mut().timed_mut() {
+            timed.speed = Speed {
                 matched: [Some(0); FIRST_MATCHES - 1],
                 streak: TOP_STREAK,
                 ..Speed::default()
@@ -304,8 +268,8 @@ impl Sim {
     /// For tests: blazing speed that has just begun.
     #[cfg(test)]
     pub(in crate::sim) fn set_ablaze(&mut self) {
-        if let Some(blitz) = self.rules.blitz_mut() {
-            blitz.speed = Speed {
+        if let Some(timed) = self.rules.mode_mut().timed_mut() {
+            timed.speed = Speed {
                 matched: [Some(0); FIRST_MATCHES - 1],
                 streak: 2 * TOP_STREAK,
                 charge: 1.0,
@@ -319,6 +283,11 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::{
+        board::gem::{CLEAR_TICKS, SWAP_TICKS},
+        tests::{PLAIN, blitz_board, board, matches, settle, start, swap},
+        *,
+    };
 
     /// Let so many seconds pass.
     fn pass(speed: &mut Speed, seconds: f32, protection: Protection) {
@@ -494,5 +463,156 @@ mod tests {
         let mut speed = quick(20);
         pass(&mut speed, 4.0, Protection::None);
         assert!(speed.blaze > 0 && speed.streak == 0 && speed.charge == 0.0);
+    }
+
+    #[test]
+    fn the_ignition_meter_quickens_clears_but_not_their_shrinking() {
+        let ticks_until_gone = |ending: Ending, is_ablaze: bool| {
+            let mut sim = blitz_board(is_ablaze);
+            let at = Pos::new(0, 0);
+            let cause = Cause {
+                move_id: 0,
+                depth: 0,
+            };
+            sim.gem_mut(at).unwrap().state = GemState::Clearing {
+                ticks: 0.0,
+                cause,
+                ending,
+            };
+            let mut ticks = 0;
+            while sim.gem(at).is_some() {
+                sim.advance_clears();
+                ticks += 1;
+            }
+            ticks
+        };
+        for (ending, quick) in [
+            // Only the swell: 7.5 / 1.65 + 22.5, rounded up.
+            (Ending::Shrinks, 28),
+            // All of it: 30 / 1.65, rounded up.
+            (Ending::Joins(0), 19),
+            (Ending::Breaks, CLEAR_TICKS),
+            (Ending::Burns, CLEAR_TICKS),
+        ] {
+            assert_eq!(ticks_until_gone(ending, false), CLEAR_TICKS, "{ending:?}");
+            assert_eq!(ticks_until_gone(ending, true), quick, "{ending:?}");
+        }
+    }
+
+    #[test]
+    fn blazing_speed_quickens_swaps_and_has_them_explode() {
+        // How long the swap takes, and what the first match brings with it.
+        let play = |is_ablaze: bool| {
+            let mut sim = board(PLAIN);
+            start(&mut sim, Variant::Blitz);
+            if is_ablaze {
+                sim.set_ablaze();
+            }
+            assert!(sim.swap(swap((7, 2), (6, 2))));
+            let start = sim.tick;
+            loop {
+                let events = sim.step();
+                if !matches(&events).is_empty() {
+                    return (sim.tick - start, events, sim);
+                }
+            }
+        };
+        let explosions = |events: &[Event]| -> Vec<Explosion> {
+            let exploded = events.iter().filter_map(|e| match e {
+                Event::Exploded(e) => Some(e.clone()),
+                _ => None,
+            });
+            exploded.collect()
+        };
+        let (usual, events, _) = play(false);
+        assert_eq!(usual, u64::from(SWAP_TICKS));
+        assert!(explosions(&events).is_empty());
+
+        let (quick, events, mut sim) = play(true);
+        assert_eq!(quick, 15, "24 / 1.65, rounded up");
+        let [explosion] = &explosions(&events)[..] else {
+            panic!("one explosion")
+        };
+        assert_eq!(explosion.kind, SpecialKind::Flame);
+        assert_eq!((explosion.y, explosion.col), (7.0, 2), "at the swapped gem");
+        // The three above, and the one to the right. Those to the left are in the match.
+        assert_eq!(explosion.gems.len(), 4);
+        // Nothing for going off, as it is no flame gem.
+        assert_eq!(explosion.points, 4 * 20 * 5);
+        // Cascades do not explode by themselves, and it leaves no flame gem.
+        assert!(sim.gems().all(|(_, gem)| gem.special.is_none()));
+        let later = settle(&mut sim);
+        let has_special = matches(&later).iter().any(|m| !m.specials.is_empty());
+        assert!(has_special || explosions(&later).is_empty());
+    }
+
+    #[test]
+    fn the_board_protects_the_streak() {
+        let sim = blitz_board(false);
+        assert_eq!(sim.protection(), Protection::None);
+
+        // A swap does not, whether it matches or not.
+        let mut wasted = sim.clone();
+        assert!(wasted.swap(swap((0, 0), (0, 1))));
+        while !wasted.is_settled() {
+            assert_eq!(wasted.protection(), Protection::None);
+            wasted.step();
+        }
+
+        // Matching and falling pause it, until all has landed.
+        let mut plain = sim.clone();
+        assert!(plain.swap(swap((7, 2), (6, 2))));
+        while matches(&plain.step()).is_empty() {
+            assert_eq!(plain.protection(), Protection::None);
+        }
+        while !plain.is_settled() {
+            assert_eq!(plain.protection(), Protection::Pause);
+            plain.step();
+        }
+        assert_eq!(plain.protection(), Protection::None);
+
+        // Lightning refreshes it for as long as it holds up the board.
+        for kind in [SpecialKind::Lightning, SpecialKind::Hypercube] {
+            let mut sim = sim.clone();
+            sim.gem_mut(Pos::new(6, 2)).unwrap().special = Some(kind);
+            assert!(sim.swap(swap((7, 2), (6, 2))));
+            let mut refreshed = 0;
+            while refreshed == 0 || sim.is_detonating() {
+                sim.step();
+                refreshed += u32::from(sim.protection() == Protection::Refresh);
+                assert_eq!(
+                    sim.protection() == Protection::Refresh,
+                    sim.is_detonating(),
+                    "{kind:?}"
+                );
+            }
+            assert!(refreshed > 120);
+            assert_eq!(sim.protection(), Protection::Pause, "now gems fall");
+        }
+    }
+
+    #[test]
+    fn a_swap_that_makes_two_matches_charges_the_meter_twice() {
+        let mut double = PLAIN;
+        // The same swap also brings a third 5 here.
+        double[6] = "55045612";
+        let [once, twice] = [PLAIN, double].map(|rows| {
+            let mut sim = board(rows);
+            start(&mut sim, Variant::Blitz);
+            sim.unlock_meter();
+            assert!(sim.swap(swap((7, 2), (6, 2))));
+            loop {
+                let events = sim.step();
+                let matched = matches(&events).len();
+                if matched > 0 {
+                    let is_bonus = |e: &&Event| matches!(e, Event::SpeedBonus { .. });
+                    assert_eq!(events.iter().filter(is_bonus).count(), 1);
+                    return (matched, sim.ignition().unwrap());
+                }
+            }
+        });
+        assert_eq!((once.0, twice.0), (1, 2));
+        assert!(once.1 > 0.0);
+        assert_eq!(twice.1, 2.0 * once.1);
     }
 }

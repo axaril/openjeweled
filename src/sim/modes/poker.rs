@@ -4,8 +4,11 @@
 //! After `old_assets/poker.md`. It does not say how long the countdown to a skull is: here it is
 //! [`COUNTDOWN`]. A hand is settled as soon as its last card is dealt, and what follows only shows it.
 
-use super::variant::Rules;
-use crate::sim::{COLORS, EVERY_COLOR, Event, Match, MoveId, Rng, Sim, SpecialKind, TICK_HZ};
+use super::{ModeRules, Stage, SwapOutcome, variant::Rules};
+use crate::sim::{
+    COLORS, EVERY_COLOR, Event, Match, MoveId, Rng, SavedSim, Sim, SpecialKind, TICK_HZ,
+    saving::SavedRules,
+};
 use serde::{Deserialize, Serialize};
 
 /// How many cards make a hand.
@@ -105,8 +108,15 @@ pub struct Card {
 impl Card {
     const WILD: u8 = (1 << COLORS) - 1;
 
+    fn of_swap(swap: &SwapOutcome) -> Self {
+        match swap {
+            SwapOutcome::Matched { matched, .. } => Self::of_match(matched),
+            SwapOutcome::Cube { color, .. } => Self::of_color(*color),
+        }
+    }
+
     /// For a hypercube that destroys this colour, or [`EVERY_COLOR`].
-    pub(in crate::sim) fn of_color(color: usize) -> Self {
+    fn of_color(color: usize) -> Self {
         Self {
             colors: if color == EVERY_COLOR {
                 Self::WILD
@@ -118,7 +128,7 @@ impl Card {
         }
     }
 
-    pub(in crate::sim) fn of_match(m: &Match) -> Self {
+    fn of_match(m: &Match) -> Self {
         let made = |wanted: &[SpecialKind]| {
             let is_wanted = |earned: &&_| {
                 let earned: &crate::sim::Earned = earned;
@@ -318,41 +328,6 @@ impl Poker {
         self.cards.iter().all(Option::is_some)
     }
 
-    pub(in crate::sim) fn accepts_moves(&self) -> bool {
-        self.phase == Phase::Dealing && !self.is_full()
-    }
-
-    /// Whether a full hand has yet to make way for the next.
-    pub(in crate::sim) fn is_settling(&self) -> bool {
-        !self.accepts_moves() && !self.is_lost()
-    }
-
-    pub(in crate::sim) fn is_lost(&self) -> bool {
-        matches!(self.phase, Phase::Lost(_))
-    }
-
-    /// As it is saved. The ending starts over.
-    pub(in crate::sim) fn saved(mut self) -> Self {
-        if self.is_lost() {
-            self.phase = Phase::Lost(0);
-        }
-        self
-    }
-
-    /// Whether there can be such a game at rest.
-    pub(in crate::sim) fn is_sound(&self) -> bool {
-        let is_ended = self.phase == Phase::Lost(0);
-        let dealt = self.cards.iter().flatten().count();
-        self.cards.iter().flatten().all(|card| card.is_sound())
-            && self.cards[..dealt].iter().all(Option::is_some)
-            && (is_ended && dealt == HAND || self.phase == Phase::Dealing && dealt < HAND)
-            && (is_ended || self.next == [None; HAND])
-            && !self.is_doomed
-            && self.skulls <= Rank::Flush as u32
-            && self.fill < FULL
-            && (1..=COUNTDOWN).contains(&self.countdown)
-    }
-
     /// The hand is full: pay it, unless it is under a skull. Returns what has happened.
     fn settle(&mut self) -> Option<Event> {
         let rank = self.standing()?;
@@ -397,7 +372,7 @@ impl Poker {
     fn flip(&mut self, rng: &mut Rng) -> bool {
         let is_clover = match self.odds() {
             0 => false,
-            odds => rng.next() as usize % odds as usize == 0,
+            odds => (rng.next() as usize).is_multiple_of(odds as usize),
         };
         self.flips += 1;
         is_clover
@@ -406,6 +381,132 @@ impl Poker {
     fn next_hand(&mut self) {
         self.cards = std::mem::take(&mut self.next);
         self.phase = Phase::Dealing;
+    }
+}
+
+impl ModeRules for Poker {
+    /// A full hand is an interlude until the next one, or the end.
+    fn stage(&self) -> Stage {
+        match self.phase {
+            Phase::Dealing if !self.is_full() => Stage::Playing,
+            Phase::Dealing | Phase::Showing(_) | Phase::Flipping { .. } => Stage::Interlude,
+            Phase::Lost(_) => Stage::Ending,
+        }
+    }
+
+    fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
+        match &mut self.phase {
+            Phase::Dealing => {
+                if self.is_full()
+                    && let Some(event) = self.settle()
+                {
+                    if let Event::HandSettled {
+                        points, has_skull, ..
+                    } = event
+                    {
+                        sim.score = sim.score.saturating_add(points);
+                        self.is_doomed = has_skull;
+                    }
+                    events.push(event);
+                }
+            }
+            Phase::Showing(ticks) if *ticks < SHOW => *ticks += 1,
+            Phase::Showing(_) => {
+                if std::mem::take(&mut self.is_doomed) {
+                    let is_clover = self.flip(&mut sim.rng);
+                    self.phase = Phase::Flipping {
+                        ticks: 0,
+                        is_clover,
+                    };
+                    events.push(Event::CoinFlipped);
+                } else {
+                    self.next_hand();
+                }
+            }
+            Phase::Flipping { ticks, is_clover } => {
+                let is_clover = *is_clover;
+                *ticks += 1;
+                if *ticks == SPIN {
+                    events.push(Event::CoinLanded { is_clover });
+                } else if *ticks >= SPIN + LIE {
+                    if is_clover {
+                        self.next_hand();
+                    } else {
+                        self.phase = Phase::Lost(0);
+                    }
+                }
+            }
+            Phase::Lost(ticks) => {
+                // What the last swaps have set off plays out first.
+                if *ticks < OUTRO && sim.is_idle() {
+                    *ticks += 1;
+                    if *ticks == OUTRO {
+                        events.push(Event::GameOver);
+                    }
+                }
+            }
+        }
+    }
+    /// All of it, but the ending starts over.
+    fn saved(&self) -> SavedRules {
+        let mut saved = *self;
+        if self.stage() == Stage::Ending {
+            saved.phase = Phase::Lost(0);
+        }
+        SavedRules::Poker(saved)
+    }
+
+    fn is_sound(&self) -> bool {
+        let is_ended = self.phase == Phase::Lost(0);
+        let dealt = self.cards.iter().flatten().count();
+        self.cards.iter().flatten().all(|card| card.is_sound())
+            && self.cards[..dealt].iter().all(Option::is_some)
+            && (is_ended && dealt == HAND || self.phase == Phase::Dealing && dealt < HAND)
+            && (is_ended || self.next == [None; HAND])
+            && !self.is_doomed
+            && self.skulls <= Rank::Flush as u32
+            && self.fill < FULL
+            && (1..=COUNTDOWN).contains(&self.countdown)
+    }
+
+    /// Only hands score.
+    fn points(&mut self, _base: u32) -> u32 {
+        0
+    }
+
+    /// Deal what the swaps have earned. Each gets one card, whatever it matches.
+    fn after_swaps(&mut self, sim: &mut Sim, swaps: &[SwapOutcome], _events: &mut Vec<Event>) {
+        let mut earned: Vec<(MoveId, Card)> = swaps
+            .iter()
+            .map(|swap| (swap.move_id(), Card::of_swap(swap)))
+            .collect();
+        while !earned.is_empty() {
+            let (id, mut card) = earned.remove(0);
+            earned.retain(|&(other, more)| {
+                if other == id {
+                    card = card.joined(more);
+                }
+                other != id
+            });
+            let Some(active) = sim.active.iter_mut().find(|m| m.id == id) else {
+                continue;
+            };
+            if !std::mem::replace(&mut active.has_card, true)
+                && !(self.phase == Phase::Dealing && add(&mut self.cards, card))
+            {
+                add(&mut self.next, card);
+            }
+        }
+    }
+}
+
+impl SavedSim {
+    /// How many hands of poker have been played.
+    pub fn hands(&self) -> Option<u32> {
+        match self.rules() {
+            Rules::Poker(poker) => Some(poker.hands()),
+            _ => None,
+        }
     }
 }
 
@@ -418,94 +519,10 @@ impl Sim {
         }
     }
 
-    /// Whether a full hand of poker is shown, or the coin flipped for it. The next follows, or the end.
-    pub fn is_settling_hand(&self) -> bool {
-        self.poker().is_some_and(Poker::is_settling)
-    }
-
     /// Have the first flip of the coin go well.
     pub fn favor(&mut self) {
         if let Rules::Poker(poker) = &mut self.rules {
             poker.is_lucky = true;
-        }
-    }
-
-    /// Deal what swaps have earned on this tick. Each gets one card, whatever it matches.
-    pub(in crate::sim) fn deal(&mut self, mut earned: Vec<(MoveId, Card)>) {
-        let Rules::Poker(poker) = &mut self.rules else {
-            return;
-        };
-        while !earned.is_empty() {
-            let (id, mut card) = earned.remove(0);
-            earned.retain(|&(other, more)| {
-                if other == id {
-                    card = card.joined(more);
-                }
-                other != id
-            });
-            let Some(active) = self.active.iter_mut().find(|m| m.id == id) else {
-                continue;
-            };
-            if !std::mem::replace(&mut active.has_card, true)
-                && !(poker.phase == Phase::Dealing && add(&mut poker.cards, card))
-            {
-                add(&mut poker.next, card);
-            }
-        }
-    }
-
-    /// `poker` is put back in `self.rules` afterwards, so change that and not the original.
-    pub(in crate::sim) fn step_poker(&mut self, poker: &mut Poker, events: &mut Vec<Event>) {
-        match &mut poker.phase {
-            Phase::Dealing => {
-                if poker.is_full()
-                    && let Some(event) = poker.settle()
-                {
-                    if let Event::HandSettled {
-                        points, has_skull, ..
-                    } = event
-                    {
-                        self.score = self.score.saturating_add(points);
-                        poker.is_doomed = has_skull;
-                    }
-                    events.push(event);
-                }
-            }
-            Phase::Showing(ticks) if *ticks < SHOW => *ticks += 1,
-            Phase::Showing(_) => {
-                if std::mem::take(&mut poker.is_doomed) {
-                    let is_clover = poker.flip(&mut self.rng);
-                    poker.phase = Phase::Flipping {
-                        ticks: 0,
-                        is_clover,
-                    };
-                    events.push(Event::CoinFlipped);
-                } else {
-                    poker.next_hand();
-                }
-            }
-            Phase::Flipping { ticks, is_clover } => {
-                let is_clover = *is_clover;
-                *ticks += 1;
-                if *ticks == SPIN {
-                    events.push(Event::CoinLanded { is_clover });
-                } else if *ticks >= SPIN + LIE {
-                    if is_clover {
-                        poker.next_hand();
-                    } else {
-                        poker.phase = Phase::Lost(0);
-                    }
-                }
-            }
-            Phase::Lost(ticks) => {
-                // What the last swaps have set off plays out first.
-                if *ticks < OUTRO && self.is_idle() {
-                    *ticks += 1;
-                    if *ticks == OUTRO {
-                        events.push(Event::GameOver);
-                    }
-                }
-            }
         }
     }
 }
@@ -676,7 +693,7 @@ mod tests {
             assert!(landed.len() <= 2 && landed.into_iter().all(|clover| clover));
             let hands = sim.poker().unwrap().hands();
             assert!(hands * HAND as u32 <= swaps, "{hands} hands, {swaps} swaps");
-            assert!(!sim.accepts_moves() && !sim.is_settling_hand());
+            assert!(sim.stage() == Stage::Ending);
         }
         assert!(either > 0);
     }

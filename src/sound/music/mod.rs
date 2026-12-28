@@ -12,7 +12,7 @@ use super::{Muted, synth, toggle_mute};
 use crate::{
     Frame,
     game::{Action, Game, Perform, Transition},
-    sim::{Sim, seconds},
+    sim::{Sim, Stage, seconds},
     ui::Intro,
 };
 use bevy::{
@@ -64,14 +64,10 @@ struct Music {
 }
 
 fn clock(sim: &Sim) -> Option<u32> {
-    if sim.is_starting() {
-        return None;
-    }
-    // Classic also blocks swaps between levels, but only a stuck board ends it. Poker does between hands.
-    if sim.accepts_moves() || sim.is_level_done() || sim.is_settling_hand() {
-        Some(sim.time_left().unwrap_or(UNTIMED))
-    } else {
-        Some(FINISHED)
+    match sim.stage() {
+        Stage::Starting => None,
+        Stage::Playing | Stage::Interlude => Some(sim.time_left().unwrap_or(UNTIMED)),
+        Stage::Ending => Some(FINISHED),
     }
 }
 

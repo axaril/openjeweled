@@ -48,20 +48,10 @@ struct Slot {
     store: Option<Store>,
 }
 
-/// What the game is stored as.
-fn name(variant: Variant) -> &'static str {
-    match variant {
-        Variant::Classic => "classic",
-        Variant::Poker => "poker",
-        Variant::Blitz => "blitz",
-        Variant::Alchemy => "alchemy",
-    }
-}
-
 impl SavedGame {
     /// `open` finds the place for the game with a name.
     pub(super) fn load(open: impl Fn(&'static str) -> Option<Store>) -> Self {
-        Self(Variant::ALL.map(|variant| Slot::load(open(name(variant)), variant)))
+        Self(Variant::ALL.map(|variant| Slot::load(open(variant.info().key), variant)))
     }
 
     pub fn sim(&self, variant: Variant) -> Option<&SavedSim> {
@@ -188,7 +178,7 @@ pub(super) fn keep(game: Res<Game>, mut saved: ResMut<SavedGame>) {
 mod tests {
     use super::*;
     use crate::game::Mode;
-    use crate::sim::{Event, Sim};
+    use crate::sim::{Event, Sim, Stage};
 
     fn parse_as(text: &str, variant: Variant) -> Result<SavedSim, String> {
         super::parse(text, variant).map(|(sim, _)| sim)
@@ -235,8 +225,10 @@ mod tests {
                     assert_eq!(restored.save().as_ref(), Some(&saved));
                     assert_eq!(restored.time_left(), saved.time_left());
                     // A clock waits for the start, unless there is only the ending left.
-                    ended += u32::from(!restored.is_starting() && variant != Variant::Classic);
-                    while restored.is_starting() {
+                    ended += u32::from(
+                        restored.stage() != Stage::Starting && variant != Variant::Classic,
+                    );
+                    while restored.stage() == Stage::Starting {
                         assert_eq!(restored.save().as_ref(), Some(&saved));
                         let events = restored.step();
                         assert!(events.is_empty() || events == [Event::Started]);
@@ -289,6 +281,22 @@ mod tests {
         assert!(parse_as(&alchemy, Variant::Alchemy).is_ok());
         let gold = alchemy.replace("Base", "Gold");
         assert!(parse_as(&gold, Variant::Alchemy).is_err());
+
+        let poker = write(&Sim::new(1, Variant::Poker).save().unwrap()).unwrap();
+        assert!(parse_as(&poker, Variant::Poker).is_ok());
+        for (from, to) in [
+            ("skulls:0", "skulls:7"),
+            ("fill:0", "fill:100"),
+            ("countdown:1000", "countdown:0"),
+            ("countdown:1000", "countdown:1001"),
+            ("is_doomed:false", "is_doomed:true"),
+            ("phase:Dealing", "phase:Showing(3)"),
+            ("phase:Dealing", "phase:Lost(0)"),
+        ] {
+            assert!(poker.contains(from), "{from}");
+            let text = poker.replacen(from, to, 1);
+            assert!(parse_as(&text, Variant::Poker).is_err(), "{to}");
+        }
     }
 
     #[test]
@@ -368,7 +376,7 @@ mod tests {
             for _ in 0..2 {
                 session().keep(&over);
                 let left = Variant::ALL.map(|variant| session().sim(variant).is_some());
-                assert_eq!(left, [0, 1, 2, 3].map(|index| index > done));
+                assert_eq!(left, std::array::from_fn(|index| index > done));
             }
         }
         std::fs::remove_dir_all(folder).unwrap();

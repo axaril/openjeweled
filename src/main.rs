@@ -7,6 +7,7 @@
 mod demo;
 mod game;
 mod graphics;
+mod modes;
 mod settings;
 mod sim;
 mod sound;

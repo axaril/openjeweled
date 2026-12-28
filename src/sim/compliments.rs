@@ -2,7 +2,7 @@
 //!
 //! After `old_assets/compliments-and-replays.md`. Points do not matter, only what the moves have done.
 
-use super::{Cause, Event, Sim, SpecialKind, Variant};
+use super::{Cause, Event, Sim, SpecialKind};
 
 /// The rating needed for each compliment, from the least to the best.
 const RATINGS: [u32; COMPLIMENT_TIERS] = [3, 6, 12, 20, 30, 45];
@@ -132,8 +132,7 @@ impl Sim {
             let tier = now - 1;
             events.push(Event::Praised {
                 tier,
-                // Not in blitz, where there is no time to watch it. That of the best move comes with the result.
-                earns_replay: tier >= REPLAY_TIER && self.variant() == Variant::Classic,
+                earns_replay: tier >= REPLAY_TIER && self.offers_replays(),
             });
         }
         self.praised = remember(self.praised, now, rating);
@@ -143,6 +142,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::Variant;
     use crate::sim::{MoveId, scoring::ActiveMove};
 
     /// A game with these moves under way.

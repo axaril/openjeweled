@@ -3,12 +3,7 @@
 //! After `old_assets/special-gem-scoring.md`, but without time gems and round multipliers, which this
 //! game does not have. The awards here are base points, see [`Sim::award`].
 
-use super::{
-    Cause, Event, MoveId, Sim, SpecialKind,
-    board::gem::Cell,
-    compliments::Tally,
-    modes::{alchemy::Alchemy, variant::Rules},
-};
+use super::{Cause, Event, MoveId, Sim, SpecialKind, board::gem::Cell, compliments::Tally};
 
 /// What a flame gem earns for going off.
 const FLAME_POINTS: u32 = 20;
@@ -17,8 +12,6 @@ const BLAST_POINTS: u32 = 20;
 /// For each gem that a lightning gem, a supernova gem or a hypercube destroys. Those beside a supernova
 /// gem count as destroyed by its fire instead, as if a flame gem went off there.
 const STRIKE_POINTS: u32 = 50;
-/// Blitz, and alchemy blitz as well, multiplies all base points by this. The speed bonus has it included already.
-const BLITZ_FACTOR: u32 = 5;
 
 /// A move whose cascades are still running, and what it has scored so far.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -58,19 +51,9 @@ impl Sim {
     }
 
     /// Add base points to the score and to the move that earned them. Returns how many there are once
-    /// they are multiplied: by the level in classic, by the same for all in blitz,
-    /// and in alchemy blitz also by its multiplier. In poker only hands score.
+    /// the way to play has made of them what it does.
     pub(super) fn award(&mut self, points: u32, cause: Cause) -> u32 {
-        let points = match &mut self.rules {
-            Rules::Classic(classic) => {
-                classic.progress += points;
-                points * classic.level
-            }
-            Rules::Poker(_) => 0,
-            Rules::Timed { alchemy, .. } => {
-                points * BLITZ_FACTOR * alchemy.as_ref().map_or(1, Alchemy::multiplier)
-            }
-        };
+        let points = self.rules.mode_mut().points(points);
         self.score += points;
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
             m.points += points;
@@ -122,7 +105,10 @@ pub(super) fn explosion_points(kind: SpecialKind, is_blaze: bool, gems: u32, bur
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::{Variant, modes::classic::Classic};
+    use crate::sim::{
+        Variant,
+        modes::{classic::Classic, variant::Rules},
+    };
 
     #[test]
     fn matches_score_by_their_size_and_position() {

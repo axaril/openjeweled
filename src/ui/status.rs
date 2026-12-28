@@ -1,24 +1,23 @@
-//! The score, the level or the multiplier, and the buttons that are always there.
+//! The score, with room for a badge such as the level, the buttons that are always there, and the numbers that
+//! follow the game.
 
 use super::{
     Places,
     kit::{
         ACCENT, Filling, INK, LETTER, LINE, NUMBER, NUMBER_BELOW, NUMBER_SPACING, Painter, Row,
-        clock, filling, fitting_size, panel, set_text, text, with_commas,
+        filling, fitting_size, panel, set_text, text, with_commas,
     },
     shown::When,
 };
 use crate::{
     Frame,
     game::{Action, Game},
-    graphics::effects::GOLDEN,
-    sim::{Rank, SpecialKind},
     window::layout::z,
 };
 use bevy::prelude::*;
 use std::f32::consts::FRAC_PI_4;
 
-/// The square with the level or the multiplier: its colour, and before scaling, the room around it and the
+/// The square of a [`Badge`]: its colour, and before scaling, the room around it and the
 /// size of its number. Three characters fit, of which a cross is one.
 const BADGE: Color = Color::srgba(0.906, 0.898, 0.894, 0.04);
 const BADGE_MARGIN: f32 = 16.0;
@@ -59,25 +58,36 @@ impl ScoreText {
     }
 }
 
+/// A number of the game that is shown somewhere, and how it is written. Those that only one way to play has are in
+/// its file in `modes`.
 #[derive(Clone, Copy)]
-pub enum Field {
-    Level,
-    Clock,
-    Bonus,
-    Multiplier,
-    /// The rest are for the result.
-    Detonated(SpecialKind),
-    BestMove,
-    BestMultiplier,
-    Hands,
-    BestHand,
-    Busted,
-    Flips,
-    /// And these for poker: which hand it is, how full the bars are in percent, and the odds of the coin.
-    Hand,
-    Eliminator,
-    Threat,
-    Odds,
+pub struct Field {
+    /// None in a game without it, where it is hidden.
+    value: fn(&Game) -> Option<u32>,
+    format: fn(u32) -> String,
+}
+
+impl Field {
+    pub const fn new(value: fn(&Game) -> Option<u32>, format: fn(u32) -> String) -> Self {
+        Self { value, format }
+    }
+
+    /// What it is written as at this value.
+    #[cfg(test)]
+    pub fn at(self, value: u32) -> String {
+        (self.format)(value)
+    }
+}
+
+/// The most points that a move has scored.
+pub const BEST_MOVE: Field = Field::new(|game| Some(game.stats().best_move), with_commas);
+
+/// What is in the lighter square at the end of the strip with the score.
+pub struct Badge {
+    pub field: Field,
+    pub color: Color,
+    /// Whether there is a cross before it, as it multiplies.
+    pub has_cross: bool,
 }
 
 /// Each layout keeps its own last value so new labels always get initialized.
@@ -90,57 +100,6 @@ pub struct StatusLabel {
 impl StatusLabel {
     pub fn new(field: Field) -> Self {
         Self { field, shown: None }
-    }
-}
-
-impl Field {
-    fn value(self, game: &Game) -> Option<u32> {
-        match self {
-            Self::Level => game.level(),
-            Self::Clock => game.seconds_left(),
-            Self::Bonus => Some(game.visible_sim().speed_bonus()),
-            Self::Multiplier => game.visible_sim().multiplier(),
-            Self::Detonated(kind) => Some(game.stats().detonated(kind)),
-            Self::BestMove => Some(game.stats().best_move),
-            Self::BestMultiplier => game.multiplier(),
-            _ => {
-                let poker = game.visible_sim().poker()?;
-                match self {
-                    Self::Hands => Some(poker.hands()),
-                    Self::BestHand => poker.best().map(|rank| rank as u32),
-                    Self::Busted => Some(poker.busted()),
-                    Self::Flips => Some(poker.flips()),
-                    // One that is full counts as played already.
-                    Self::Hand if poker.is_full() => Some(poker.hands().max(1)),
-                    Self::Hand => Some(poker.hands() + 1),
-                    Self::Eliminator => Some(poker.eliminator()),
-                    Self::Threat => Some((poker.threat() * 100.0) as u32),
-                    Self::Odds => Some(poker.odds()),
-                    _ => None,
-                }
-            }
-        }
-    }
-
-    fn format(self, value: u32) -> String {
-        match self {
-            Self::Level => value.to_string(),
-            Self::Clock => clock(value),
-            Self::Bonus if value == 0 => String::new(),
-            Self::Bonus => format!("SPEED BONUS +{value}"),
-            Self::Multiplier => value.to_string(),
-            Self::Detonated(_) | Self::BestMove => with_commas(value),
-            Self::BestMultiplier => format!("x{value}"),
-            Self::Hands | Self::Busted | Self::Flips => with_commas(value),
-            Self::BestHand => Rank::ALL[value as usize].name().to_string(),
-            Self::Hand => format!("#{value}"),
-            Self::Eliminator | Self::Threat => format!("{value}%"),
-            Self::Odds => match value {
-                0 => "NONE".to_string(),
-                1 => "CERTAIN".to_string(),
-                _ => format!("1 IN {value}"),
-            },
-        }
     }
 }
 
@@ -158,14 +117,7 @@ pub fn plugin(app: &mut App) {
 
 fn setup(mut commands: Commands) {
     for (on, places) in Places::all() {
-        let mut painter = Painter::new(&mut commands, When::Timed.on(on), places.scale);
-        spawn_score(&mut painter, &places, None);
-        painter.shown = When::Leveled.on(on);
-        spawn_score(&mut painter, &places, Some((Field::Level, INK)));
-        painter.shown = When::Multiplied.on(on);
-        spawn_score(&mut painter, &places, Some((Field::Multiplier, GOLDEN)));
-
-        painter.shown = When::InGame.on(on);
+        let mut painter = Painter::new(&mut commands, When::InGame.on(on), places.scale);
         // Not for players: it is left out of release builds.
         if cfg!(debug_assertions) {
             let row = Row::new("DEBUG", Action::ToggleDebug).note("G");
@@ -181,17 +133,17 @@ fn setup(mut commands: Commands) {
     }
 }
 
-/// The score, with the level or the multiplier in a lighter square at the end of its strip.
-pub fn spawn_score(painter: &mut Painter, places: &Places, badge: Option<(Field, Color)>) {
+/// The score, for a way to play that has it in the usual place.
+pub fn spawn_score(painter: &mut Painter, places: &Places, badge: Option<Badge>) {
     let (area, scale) = (places.score, places.scale);
     let (left, mut width) = places.inside(area);
     painter.panel(panel::strip(area));
-    if let Some((field, color)) = badge {
+    if let Some(badge) = badge {
         let margin = BADGE_MARGIN * scale;
         let side = area.height() - 2.0 * margin;
         let middle = Vec2::new(area.max.x - margin - side / 2.0, area.center().y);
         painter.spawn(middle, Sprite::from_color(BADGE, Vec2::splat(side)));
-        spawn_badge_number(painter, field, color, middle, BADGE_NUMBER * scale);
+        spawn_badge_number(painter, &badge, middle, BADGE_NUMBER * scale);
         width -= side + margin;
     }
     painter.label("SCORE", left);
@@ -205,14 +157,12 @@ pub fn spawn_score_number(painter: &mut Painter, heading: Vec2, width: f32) {
     painter.text_from(below, "0", NUMBER, INK).insert(score);
 }
 
-fn spawn_badge_number(
-    painter: &mut Painter,
-    field: Field,
-    color: Color,
-    mut middle: Vec2,
-    size: f32,
-) {
-    let has_cross = matches!(field, Field::Multiplier);
+fn spawn_badge_number(painter: &mut Painter, badge: &Badge, mut middle: Vec2, size: f32) {
+    let &Badge {
+        field,
+        color,
+        has_cross,
+    } = badge;
     let digit = size * (LETTER + NUMBER_SPACING);
     if has_cross {
         // The middle is that of the cross and the digits together.
@@ -286,30 +236,34 @@ fn update_score(
 fn update_labels(game: Res<Game>, mut labels: Query<(&mut StatusLabel, &mut Text2d)>) {
     for (mut label, mut text) in &mut labels {
         // Inactive fields are hidden by the layout.
-        let Some(value) = label.field.value(&game) else {
+        let Some(value) = (label.field.value)(&game) else {
             continue;
         };
         if label.shown == Some(value) {
             continue;
         }
         label.shown = Some(value);
-        set_text(&mut text, label.field.format(value));
+        set_text(&mut text, (label.field.format)(value));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Field;
+    use crate::ui::{
+        meter::{BONUS, CLOCK},
+        modes::{alchemy, classic, poker},
+        status::BEST_MOVE,
+    };
 
     #[test]
     fn status_values() {
-        assert_eq!(Field::Clock.format(60), "1:00");
-        assert_eq!(Field::Clock.format(9), "0:09");
-        assert_eq!(Field::Bonus.format(0), "");
-        assert_eq!(Field::Bonus.format(100), "SPEED BONUS +100");
-        assert_eq!(Field::Multiplier.format(3), "3");
-        assert_eq!(Field::Level.format(12), "12");
-        assert_eq!(Field::BestMove.format(12_500), "12,500");
-        assert_eq!(Field::BestMultiplier.format(3), "x3");
+        assert_eq!(CLOCK.at(60), "1:00");
+        assert_eq!(CLOCK.at(9), "0:09");
+        assert_eq!(BONUS.at(0), "");
+        assert_eq!(BONUS.at(100), "SPEED BONUS +100");
+        assert_eq!(classic::LEVEL.at(12), "12");
+        assert_eq!(BEST_MOVE.at(12_500), "12,500");
+        assert_eq!(alchemy::BEST_MULTIPLIER.at(3), "x3");
+        assert_eq!(poker::BEST_HAND.at(0), "Pair");
     }
 }

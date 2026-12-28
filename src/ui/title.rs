@@ -2,7 +2,7 @@
 
 use super::{
     Places,
-    kit::{Notes, Painter, Row, clock, spawn_dialog},
+    kit::{Notes, Painter, Row, spawn_dialog},
     name::{self, Name, NameMaterial},
     places::{DIALOG, Dialog, Grid, STRIP_GAP},
     shown::When,
@@ -10,21 +10,25 @@ use super::{
 use crate::{
     Frame,
     game::{Action, Game, SavedGame},
-    sim::{SavedSim, TICK_HZ, Variant},
+    sim::Variant,
 };
 use bevy::prelude::*;
 
-/// A new way to play gets a row here.
-const ROWS: &[Row] = &[
-    Row::new("CLASSIC", Action::Choose(Variant::Classic)).note("Enter"),
-    Row::new("POKER", Action::Choose(Variant::Poker)).note("Hands"),
-    Row::new("BLITZ", Action::Choose(Variant::Blitz)).note("1 minute"),
-    Row::new("ALCHEMY", Action::Choose(Variant::Alchemy)).note("2:30"),
-    Row::new("SETTINGS", Action::ToggleSettings),
+/// The buttons: the ways to play first, in their own order.
+fn rows() -> Vec<Row> {
+    let mut rows: Vec<Row> = (Variant::ALL.iter())
+        .map(|&variant| {
+            let info = variant.info();
+            Row::new(info.label, Action::Choose(variant)).note(info.note)
+        })
+        .collect();
+    rows.push(Row::new("SETTINGS", Action::ToggleSettings));
     // A web page has nothing to quit to.
-    #[cfg(not(target_arch = "wasm32"))]
-    Row::new("QUIT", Action::Quit),
-];
+    if cfg!(not(target_arch = "wasm32")) {
+        rows.push(Row::new("QUIT", Action::Quit));
+    }
+    rows
+}
 
 /// How many buttons there are to choose from if there is a saved game.
 const CHOICES: usize = 3;
@@ -52,7 +56,7 @@ impl Places {
         Grid {
             first: self.middle + Vec2::Y * (size.y / 2.0 - MENU_ABOVE),
             size,
-            per_column: ROWS.len(),
+            per_column: rows().len(),
             gap: Vec2::new(0.0, STRIP_GAP),
             scale: self.scale,
         }
@@ -87,13 +91,11 @@ fn setup(
     for (on, places) in Places::all() {
         let mut painter = Painter::new(&mut commands, When::Title.on(on), places.scale);
         painter.spawn(places.title_name(), (Name, name.clone()));
-        painter.strips(ROWS, &places.title_menu());
-        for row in ROWS {
-            if let Action::Choose(variant) = row.action {
-                let shown = When::Choice(variant).on(on);
-                let rows = choices(variant);
-                spawn_dialog(&mut commands, shown, row.label, &rows, &places.choice());
-            }
+        painter.strips(&rows(), &places.title_menu());
+        for variant in Variant::ALL {
+            let shown = When::Choice(variant).on(on);
+            let (label, rows) = (variant.info().label, choices(variant));
+            spawn_dialog(&mut commands, shown, label, &rows, &places.choice());
         }
     }
 }
@@ -101,19 +103,12 @@ fn setup(
 /// Beside the button to continue, show how far the saved game is.
 fn show_saved_games(saved: Res<SavedGame>, mut notes: Notes) {
     notes.show(|action| match action {
-        Action::Play(variant) => Some(saved.sim(variant).map(progress).unwrap_or_default()),
+        Action::Play(variant) => Some(
+            saved
+                .sim(variant)
+                .map(variant.info().how_far)
+                .unwrap_or_default(),
+        ),
         _ => None,
     });
-}
-
-/// The level of a saved game, how many hands were played, or the time it has left.
-fn progress(saved: &SavedSim) -> String {
-    if let Some(level) = saved.level() {
-        return format!("Level {level}");
-    }
-    if let Some(hands) = saved.hands() {
-        return format!("Hand {}", hands + 1);
-    }
-    let seconds = saved.time_left().unwrap_or(0).div_ceil(TICK_HZ as u32);
-    format!("{} left", clock(seconds))
 }

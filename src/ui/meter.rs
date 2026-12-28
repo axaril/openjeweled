@@ -3,11 +3,12 @@
 //! Above it is that of the speed bonus in blitz, which says how high the bonus is. Once that is at its highest
 //! it is the ignition meter, filled with cut amber by `meter.wesl`. During blazing speed it burns as a flame
 //! gem does, and shows how much of that is left. Below it is the progress: it grows towards the next level,
-//! or has the clock, shrinks during the last minute and turns red for the last seconds. Poker has neither.
+//! or has the clock, shrinks during the last minute and turns red for the last seconds. Not every way to play has
+//! it: `ModeInfo::progress` says how full it is.
 
 use super::{
     Places,
-    kit::{Filling, INK, LETTER, Painter, approach, filling, panel, shadow, text},
+    kit::{Filling, INK, LETTER, Painter, approach, clock, filling, panel, shadow, text},
     shown::{Shown, When},
     status::{Field, StatusLabel},
 };
@@ -40,6 +41,16 @@ const GAP: f32 = 2.0;
 const MARGIN: f32 = CELL / 2.0;
 /// How quickly what is shown follows the game, as a part of the way per second.
 const HASTE: f32 = 9.0;
+
+/// What is written on the bars.
+pub const CLOCK: Field = Field::new(|game| game.seconds_left(), clock);
+pub const BONUS: Field = Field::new(
+    |game| Some(game.visible_sim().speed_bonus()),
+    |bonus| match bonus {
+        0 => String::new(),
+        _ => format!("SPEED BONUS +{bonus}"),
+    },
+);
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "meter.wesl");
@@ -102,10 +113,8 @@ fn setup(
         commands.spawn((speeding, Mesh2d(mesh), MeshMaterial2d(material), place));
         commands.spawn((playing, Progress, filling(below.inflate(-GAP), z)));
 
-        spawn_text(&mut commands, speeding, Field::Bonus, above, size);
-        for when in [When::Multiplied, When::Timed] {
-            spawn_text(&mut commands, when.on(on), Field::Clock, below, size);
-        }
+        spawn_text(&mut commands, speeding, BONUS, above, size);
+        spawn_text(&mut commands, When::Timed.on(on), CLOCK, below, size);
     }
 }
 
@@ -160,7 +169,9 @@ fn fill_progress(
     mut level: Local<f32>,
     mut fillings: Query<(&Filling, &mut Sprite), With<Progress>>,
 ) {
-    let target = game.level_progress().or(game.last_minute()).unwrap_or(0.0);
+    let target = (game.variant().info().progress)
+        .and_then(|progress| progress(&game))
+        .unwrap_or(0.0);
     *level = if game.is_at_title() {
         target
     } else {

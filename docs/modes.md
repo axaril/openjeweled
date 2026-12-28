@@ -2,7 +2,7 @@
 
 [Project guide](README.md) · [Game rules](rules.md) · [Scoring](scoring.md)
 
-Choose a variant on the [title screen](../src/ui/title.rs). [`Rules`](../src/sim/modes/variant.rs) holds Classic state, Poker state, or a shared timed game with optional Alchemy tiles. The table leaves out [Poker](#poker), which scores by hands instead of matches.
+Choose a variant on the [title screen](../src/ui/title.rs). [`ModeInfo`](../src/modes.rs) has its label, storage key and result lines. [`Rules`](../src/sim/modes/variant.rs) holds the state of the one being played. Each has its own file, which says where its rules differ by implementing [`ModeRules`](../src/sim/modes/mod.rs). The table leaves out [Poker](#poker), which scores by hands instead of matches.
 
 | | Classic | Blitz | Alchemy Blitz |
 | --- | --- | --- | --- |
@@ -51,11 +51,11 @@ A card adds 100 points for each Flame that its match made and 250 for each Light
 
 **The coin.** A hand under a skull scores nothing, and a coin is flipped. A clover keeps the game going, and the skulls stay. The first flip of a game has a chance of 1 in 2, the second 1 in 3, and the third none. The first flip ever goes well, which is stored with the [leaderboard](sessions.md#statistics-and-leaderboard).
 
-[`ui/poker.rs`](../src/ui/poker.rs) shows all of this beside the board, or above it in portrait.
+[`ui/modes/poker.rs`](../src/ui/modes/poker.rs) shows all of this beside the board, or above it in portrait.
 
 ## Blitz and Alchemy Blitz
 
-The [timed rules](../src/sim/modes/blitz.rs) hold back both the clock and board input until the board has been settled for half a second, after the opening drop or on resuming a saved game. `Started` then shows “Go!”, and both begin together. The menu works throughout. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
+[Blitz](../src/sim/modes/blitz.rs) and Alchemy each hold a [`Timed`](../src/sim/modes/timed.rs) part with the clock, the speed bonus and the ending. Neither builds on the other. The timed rules hold back both the clock and board input until the board has been settled for half a second, after the opening drop or on resuming a saved game. `Started` then shows “Go!”, and both begin together. The menu works throughout. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
 
 ### Three kinds of time
 
@@ -90,3 +90,17 @@ When every tile is gold, the game waits for matching and destruction to finish. 
 | Time earned | 105 s | 60 s | 30 s | 25 s | 20 s | 15 s |
 
 The clock caps at **5:00**. Completing a board after `TimeUp` can still increase the multiplier, but earns no time. The new multiplier applies to later awards. Points already earned on the finishing tick keep the old multiplier.
+
+## Add a mode
+
+A mode is a `Variant`. Work through these in order. The compiler asks for most of the later ones once the variant exists.
+
+1. **Rules.** Create `src/sim/modes/<mode>.rs` with a struct for the state that only this mode has, and implement [`ModeRules`](../src/sim/modes/mod.rs) for it. `stage`, `step`, `saved` and `is_sound` are required. The rest have defaults: a match scores its base points, a board without a move gets new gems, and no replays are offered. [Classic](../src/sim/modes/classic.rs) is a short example.
+2. **What it shares.** A game against the clock holds a [`Timed`](../src/sim/modes/timed.rs) and passes calls on to it, as [Blitz](../src/sim/modes/blitz.rs) does. If two modes need the same thing, make it a part that both hold, instead of having one refer to the other.
+3. **The list.** Add it to `Variant`, `Variant::ALL` and `Rules` in [`variant.rs`](../src/sim/modes/variant.rs). `ALL` is also the order on the title screen, and must be that of the enum.
+4. **Saves.** Add an entry to `SavedRules` in [`saving.rs`](../src/sim/saving.rs) and read it in `Rules::restore`. Leave the other entries as they are, because players have files like them.
+5. **Menus and screen.** Describe it in [`src/modes.rs`](../src/modes.rs): its label, storage key, result lines, and whether it has the bar and the counts. Add a file to [`src/ui/modes/`](../src/ui/modes/mod.rs) that spawns its score panel and whatever else it shows, with `When::Playing(variant)`.
+6. **Leaderboard.** Add a list to `Scores` in [`scores.rs`](../src/game/scores.rs).
+7. **Tests.** Every mode in `Variant::ALL` goes through the [shared tests](../src/sim/modes/tests.rs) and those of saves and replays. Put tests of its own rules in its file, with the helpers of [`sim/tests.rs`](../src/sim/tests.rs), and a damaged save in [`save.rs`](../src/game/save.rs).
+
+New events need graphics and sound, see [Architecture](architecture.md#example-change-paths). Then describe the mode above.

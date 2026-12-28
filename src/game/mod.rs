@@ -417,11 +417,9 @@ impl Game {
 
     /// Prepare the next thing asked for in debug mode, and point out how to use it.
     fn prepare(&mut self) {
-        // Those asked for as a level ends are for the next one, as are those during the end of a hand, and those before the start wait for it.
+        // Those asked for before the start, or as a level or a hand ends, wait until the game goes on.
         if self.session.sim().is_settled()
-            && !self.session.sim().is_starting()
-            && !self.session.sim().is_level_done()
-            && !self.session.sim().is_settling_hand()
+            && self.session.sim().accepts_moves()
             && let Some(setup) = self.setups.pop_front()
             && let Some(swap) = self.session.prepare(setup)
         {
@@ -507,7 +505,7 @@ impl Game {
         let is_deserving = self.deserving.contains(&finished);
         self.deserving.retain(|id| *id != finished);
         // The final hurrah is not a move of the player.
-        if self.variant() == Variant::Classic
+        if self.session.sim().offers_replays()
             || finished == Sim::HURRAH_ID
             || points <= self.best_move.points
         {

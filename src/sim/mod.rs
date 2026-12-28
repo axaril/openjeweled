@@ -27,6 +27,7 @@ pub use board::{
 pub use compliments::COMPLIMENT_TIERS;
 pub use event::*;
 pub use modes::{
+    Stage,
     alchemy::Metal,
     poker::{Card, HAND, Poker, Rank},
     speed::TOP_STREAK,
@@ -229,7 +230,7 @@ impl Sim {
         self.find_matches(&mut events);
         self.finish_moves(&mut events);
         self.rate_moves(&mut events);
-        self.apply_variant(&mut events);
+        self.step_mode(&mut events);
         events
     }
 
