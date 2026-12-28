@@ -95,7 +95,7 @@ The clock caps at **5:00**. Completing a board after `TimeUp` can still increase
 
 A mode is a `Variant`. Work through these in order. The compiler asks for most of the later ones once the variant exists.
 
-1. **Rules.** Create `src/sim/modes/<mode>.rs` with a struct for the state that only this mode has, and implement [`ModeRules`](../src/sim/modes/mod.rs) for it. `stage`, `step`, `saved` and `is_sound` are required. The rest have defaults: a match scores its base points, a board without a move gets new gems, and no replays are offered. [Classic](../src/sim/modes/classic.rs) is a short example.
+1. **Rules.** Create `src/sim/modes/<mode>.rs` with a struct for the state that only this mode has, and implement [`ModeRules`](../src/sim/modes/mod.rs) for it. `stage`, `step`, `saved` and `is_sound` are required. `step` and `after_swaps` can change the [`Board`](../src/sim/board/mod.rs) and the mode's own state, which are apart. The rest have defaults: a match scores its base points, a board without a move gets new gems, and no replays are offered. [Classic](../src/sim/modes/classic.rs) is a short example.
 2. **What it shares.** A game against the clock holds a [`Timed`](../src/sim/modes/timed.rs) and passes calls on to it, as [Blitz](../src/sim/modes/blitz.rs) does. If two modes need the same thing, make it a part that both hold, instead of having one refer to the other.
 3. **The list.** Add it to `Variant`, `Variant::ALL` and `Rules` in [`variant.rs`](../src/sim/modes/variant.rs). `ALL` is also the order on the title screen, and must be that of the enum.
 4. **Saves.** Add an entry to `SavedRules` in [`saving.rs`](../src/sim/saving.rs) and read it in `Rules::restore`. Leave the other entries as they are, because players have files like them.

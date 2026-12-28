@@ -3,7 +3,10 @@
 
 use super::{
     COLORS, Gem, Pos, SIZE, Sim, SpecialKind, Swap,
-    board::matching::{Colors, match_groups, moves_in},
+    board::{
+        Board,
+        matching::{Colors, match_groups, moves_in},
+    },
     positions,
 };
 use std::ops::RangeInclusive;
@@ -108,7 +111,9 @@ impl Sim {
         }
         spoiling.map(|plan| self.carry_out(&plan, setup))
     }
+}
 
+impl Board {
     /// Colour the board so that no two gems next to each other in a line, or with one between them, are
     /// alike. A match needs such a pair before the swap.
     fn prepare_stuck(&mut self) {

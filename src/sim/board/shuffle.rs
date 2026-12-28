@@ -2,10 +2,11 @@
 //! gem stays what it is, and only moves to another place.
 
 use super::{
+    Board,
     gem::Cell,
     matching::{Colors, has_match, has_move, makes_match},
 };
-use crate::sim::{Gem, Pos, SIZE, Sim, positions};
+use crate::sim::{Gem, Pos, SIZE, positions};
 
 /// How many blocks are picked in a pass, and how many more if the board has no move after that.
 const PICKS: u32 = 16;
@@ -21,7 +22,7 @@ const MAX_BATCHES: u32 = 2_000;
 
 type Cells = [[Cell; SIZE]; SIZE];
 
-impl Sim {
+impl Board {
     /// Move the gems around. All must be at rest.
     pub(in crate::sim) fn shuffle(&mut self) {
         self.turn_blocks();
@@ -143,7 +144,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::{COLORS, Setup, SpecialKind, Variant};
+    use crate::sim::{COLORS, Setup, Sim, SpecialKind, Variant};
 
     fn settled(seed: u64) -> Sim {
         let mut sim = Sim::new(seed, Variant::Classic);

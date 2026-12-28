@@ -19,7 +19,7 @@ pub(super) mod variant;
 #[cfg(test)]
 mod tests;
 
-use super::{Event, Match, MoveId, Sim, saving::SavedRules};
+use super::{Event, Match, MoveId, board::Board, saving::SavedRules};
 use timed::Timed;
 
 /// What a game is up to, whatever the way to play. Only in one of these can the player do anything, and
@@ -56,15 +56,14 @@ impl SwapOutcome {
 }
 
 /// Where the rules differ between the ways to play. Each implements it for its own state, which is a part
-/// of [`Sim`], so that replays repeat it. What has a default need only be there if it is different.
+/// of [`Sim`](super::Sim), so that replays repeat it. What has a default need only be there if it is different.
 ///
-/// While `step` and `after_swaps` run, `sim` has a copy of the state from before. `self` replaces that
-/// afterwards, so change `self`, and do not ask `sim` for anything that depends on it.
+/// They only get to see the [`Board`], which knows nothing of the way to play.
 pub(super) trait ModeRules {
     fn stage(&self) -> Stage;
 
     /// The last phase of a tick. `events` has all that has happened on it, and takes what these rules add.
-    fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>);
+    fn step(&mut self, board: &mut Board, events: &mut Vec<Event>);
 
     /// What is left of it to save once the board has come to rest. `Rules::restore` is the way back.
     fn saved(&self) -> SavedRules;
@@ -80,7 +79,13 @@ pub(super) trait ModeRules {
 
     /// Called on each tick for all that swaps have done on it, once the matches are cleared and the
     /// special gems have gone off.
-    fn after_swaps(&mut self, _sim: &mut Sim, _swaps: &[SwapOutcome], _events: &mut Vec<Event>) {}
+    fn after_swaps(
+        &mut self,
+        _board: &mut Board,
+        _swaps: &[SwapOutcome],
+        _events: &mut Vec<Event>,
+    ) {
+    }
 
     /// Whether the gems that refill the board are drawn so that there is always a move.
     fn always_leaves_a_move(&self) -> bool {

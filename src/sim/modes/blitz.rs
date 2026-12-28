@@ -4,7 +4,7 @@ use super::{
     ModeRules, Stage, SwapOutcome,
     timed::{TIMED_FACTOR, Timed},
 };
-use crate::sim::{Event, Sim, TICK_HZ, saving::SavedRules};
+use crate::sim::{Event, TICK_HZ, board::Board, saving::SavedRules};
 
 /// How long a game lasts, in ticks.
 pub(in crate::sim) const BLITZ_TIME: u32 = 60 * TICK_HZ as u32;
@@ -28,8 +28,8 @@ impl ModeRules for Blitz {
         self.timed.stage()
     }
 
-    fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
-        self.timed.step(sim, events);
+    fn step(&mut self, board: &mut Board, events: &mut Vec<Event>) {
+        self.timed.step(board, events);
     }
 
     fn saved(&self) -> SavedRules {
@@ -48,8 +48,8 @@ impl ModeRules for Blitz {
         base * TIMED_FACTOR
     }
 
-    fn after_swaps(&mut self, sim: &mut Sim, swaps: &[SwapOutcome], events: &mut Vec<Event>) {
-        self.timed.credit_swaps(1, sim, swaps, events);
+    fn after_swaps(&mut self, board: &mut Board, swaps: &[SwapOutcome], events: &mut Vec<Event>) {
+        self.timed.credit_swaps(1, board, swaps, events);
     }
 
     fn timed(&self) -> Option<&Timed> {

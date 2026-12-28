@@ -4,7 +4,7 @@
 //! This is not a way to play. Those that are, such as `blitz.rs`, hold a [`Timed`] and hand over to it.
 
 use super::{Stage, SwapOutcome, speed::Speed};
-use crate::sim::{Event, Sim, TICK_HZ};
+use crate::sim::{Event, Sim, TICK_HZ, board::Board};
 
 /// Blitz, and alchemy blitz as well, multiplies all base points by this. The speed bonus has it included already.
 pub(in crate::sim) const TIMED_FACTOR: u32 = 5;
@@ -95,10 +95,10 @@ impl Timed {
         self.left = ticks;
     }
 
-    /// Let a tick pass. `sim` still has the rules from before, so change `self` and not those.
-    pub(in crate::sim) fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
+    /// Let a tick pass.
+    pub(in crate::sim) fn step(&mut self, board: &mut Board, events: &mut Vec<Event>) {
         if !self.has_started {
-            if !sim.is_settled() {
+            if !board.is_settled() {
                 return;
             }
             if self.until_go > 0 {
@@ -110,7 +110,7 @@ impl Timed {
         } else if !self.is_time_up() {
             // Time and blazing speed stand still during matches, so that nothing is lost by watching.
             // But blazing speed is all explosions, so then the time runs on.
-            let is_matching = sim.is_matching();
+            let is_matching = board.is_matching();
             if !is_matching || self.speed.is_blazing() {
                 self.left = self.left.saturating_sub(1);
             }
@@ -118,38 +118,38 @@ impl Timed {
                 self.speed.burn();
             }
             // The streak and the charge have rules of their own.
-            self.speed.advance(sim.protection());
+            self.speed.advance(board.protection());
             if self.is_time_up() {
                 self.speed = Speed::default();
                 events.push(Event::TimeUp);
             }
         } else {
-            self.step_ending(sim, events);
+            self.step_ending(board, events);
         }
     }
 
     /// What happens after the time is up: the last moves play out, all special gems go off until
     /// there are none left, and then the game is over. All of it still counts.
-    fn step_ending(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
+    fn step_ending(&mut self, board: &mut Board, events: &mut Vec<Event>) {
         self.until_hurrah = self.until_hurrah.saturating_sub(1);
-        if sim.is_settled() && sim.active.is_empty() && self.rested < OUTRO {
-            if sim.gems().all(|(_, gem)| gem.special.is_none()) {
+        if board.is_settled() && board.active.is_empty() && self.rested < OUTRO {
+            if board.gems().all(|(_, gem)| gem.special.is_none()) {
                 self.rested += 1;
                 if self.rested == OUTRO {
                     events.push(Event::GameOver);
                 }
             } else if self.until_hurrah == 0 {
-                sim.begin_hurrah();
+                board.begin_hurrah();
             }
         }
-        sim.advance_hurrah();
+        board.advance_hurrah();
     }
 
     /// Give the moves that have made a match by their swap a speed bonus, times `factor`.
     pub(in crate::sim) fn credit_swaps(
         &mut self,
         factor: u32,
-        sim: &mut Sim,
+        board: &mut Board,
         swaps: &[SwapOutcome],
         events: &mut Vec<Event>,
     ) {
@@ -165,7 +165,7 @@ impl Timed {
             };
             // Not a part of the points of the move, or every quick one would earn a compliment and a replay.
             let points = credit.bonus * factor;
-            sim.score += points;
+            board.score += points;
             // None for the second match of a swap.
             if points > 0 {
                 events.push(Event::SpeedBonus {
@@ -182,15 +182,17 @@ impl Timed {
 }
 
 impl Sim {
+    /// In ticks, if there is a limit. Blazing speed may go on for a while at 0.
+    pub fn time_left(&self) -> Option<u32> {
+        self.rules.time_left()
+    }
+}
+
+impl Board {
     /// Whether gems are being matched or destroyed, or lightning holds up the board. Falling gems do
     /// not count.
     pub(in crate::sim) fn is_matching(&self) -> bool {
         self.hold > 0 || !self.waiting.is_empty() || self.gems().any(|(_, gem)| gem.is_doomed())
-    }
-
-    /// In ticks, if there is a limit. Blazing speed may go on for a while at 0.
-    pub fn time_left(&self) -> Option<u32> {
-        self.rules.time_left()
     }
 }
 

@@ -1,8 +1,11 @@
 //! The colours of new gems, after `old_assets/gem-generation.md`: drawn for a whole batch at once, and
 //! all drawn again if the board they lead to is no good.
 
-use super::matching::{has_match, has_move, has_special_move};
-use crate::sim::{Pos, Sim};
+use super::{
+    Board,
+    matching::{has_match, has_move, has_special_move},
+};
+use crate::sim::Pos;
 
 /// How many draws hold out for a move that would earn a special gem. After that any move will do.
 const PICKY_ATTEMPTS: u32 = 5;
@@ -17,10 +20,13 @@ pub(in crate::sim) enum Batch {
     /// The whole board. It must have a move and no ready-made match.
     Board,
     /// The holes at the top. It may bring matches, which is how cascades go on.
-    Refill,
+    Refill {
+        /// Whether it must have a move as well.
+        leaves_a_move: bool,
+    },
 }
 
-impl Sim {
+impl Board {
     /// Draw colours for the gems at `new`, which leaves all others as they are.
     pub(in crate::sim) fn draw_colors(&mut self, new: &[Pos], batch: Batch) {
         for attempt in 0..=MAX_ATTEMPTS {
@@ -38,7 +44,10 @@ impl Sim {
 
     /// Whether the board will do once everything has landed.
     fn accepts_batch(&self, batch: Batch, attempt: u32) -> bool {
-        if batch == Batch::Refill && !self.rules.mode().always_leaves_a_move() {
+        if let Batch::Refill {
+            leaves_a_move: false,
+        } = batch
+        {
             return true;
         }
         let landed = self.colors_where(|p| self.gem(p).is_some_and(|gem| !gem.is_doomed()));

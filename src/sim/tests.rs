@@ -3,7 +3,7 @@
 
 use super::{
     board::{
-        gem::{self, CLEAR_TICKS, SWAP_TICKS},
+        gem::{self, CLEAR_TICKS, Cell, SWAP_TICKS},
         generation::Batch,
         matching::{
             Colors, crossing, earned_specials, has_match, has_move, has_special_move, match_groups,
@@ -125,7 +125,12 @@ fn a_refill_that_cannot_leave_a_move_is_taken_as_it_is() {
     sim.cells = [[Cell::Empty(None); SIZE]; SIZE];
     let gem = sim.new_gem(0.0, None);
     sim.cells[0][0] = Cell::Gem(gem);
-    sim.draw_colors(&[Pos::new(0, 0)], Batch::Refill);
+    sim.draw_colors(
+        &[Pos::new(0, 0)],
+        Batch::Refill {
+            leaves_a_move: true,
+        },
+    );
     assert!(sim.gem(Pos::new(0, 0)).unwrap().color < COLORS);
 }
 

@@ -7,7 +7,7 @@
 //! more slowly the more a move has scored already. How much is not known, so here it does not.
 
 use super::{ModeRules, Stage, variant::Rules};
-use crate::sim::{Event, SavedSim, Sim, TICK_HZ, saving::SavedRules};
+use crate::sim::{Event, SavedSim, Sim, TICK_HZ, board::Board, saving::SavedRules};
 
 /// How long the board is shown after that before the game is over, in ticks.
 const OUTRO: u32 = (2.0 * TICK_HZ) as u32;
@@ -68,10 +68,10 @@ impl ModeRules for Classic {
         }
     }
 
-    fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
+    fn step(&mut self, board: &mut Board, events: &mut Vec<Event>) {
         if self.is_done() {
             // It does not matter whether there is a move left, as the shuffle brings some.
-            if sim.is_idle() && self.done < LEVEL_OUTRO {
+            if board.is_idle() && self.done < LEVEL_OUTRO {
                 if self.done == 0 {
                     events.push(Event::LevelDone);
                 }
@@ -84,7 +84,7 @@ impl ModeRules for Classic {
                     events.push(Event::GameOver);
                 }
             }
-        } else if sim.is_idle() && sim.lacks_moves() {
+        } else if board.is_idle() && board.lacks_moves() {
             self.stuck = 1;
             events.push(Event::NoMoves);
         }
@@ -179,6 +179,7 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::sim::{
+        board::matching::has_move,
         modes::blitz::BLITZ_TIME,
         tests::{PLAIN, board, colors, matches, settle, swap},
         *,

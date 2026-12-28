@@ -2,7 +2,7 @@
 //!
 //! After `old_assets/compliments-and-replays.md`. Points do not matter, only what the moves have done.
 
-use super::{Cause, Event, Sim, SpecialKind};
+use super::{Cause, Event, Sim, SpecialKind, board::Board};
 
 /// The rating needed for each compliment, from the least to the best.
 const RATINGS: [u32; COMPLIMENT_TIERS] = [3, 6, 12, 20, 30, 45];
@@ -94,6 +94,23 @@ fn remember(before: usize, now: usize, rating: u32) -> usize {
 }
 
 impl Sim {
+    /// Rate all the moves under way together, and pay a compliment if they have become good enough
+    /// for a better one.
+    pub(super) fn rate_moves(&mut self, events: &mut Vec<Event>) {
+        let rating = self.rating();
+        let now = earned(rating);
+        if now > self.praised {
+            let tier = now - 1;
+            events.push(Event::Praised {
+                tier,
+                earns_replay: tier >= REPLAY_TIER && self.offers_replays(),
+            });
+        }
+        self.praised = remember(self.praised, now, rating);
+    }
+}
+
+impl Board {
     /// Add to the tally of the move behind `cause`.
     pub(super) fn tally(&mut self, cause: Cause, add: impl FnOnce(&mut Tally)) {
         if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
@@ -121,21 +138,6 @@ impl Sim {
     /// Whether the moves under way are good enough for a replay by now, whatever the way to play.
     pub fn deserves_replay(&self) -> bool {
         earned(self.rating()) > REPLAY_TIER
-    }
-
-    /// Rate all the moves under way together, and pay a compliment if they have become good enough
-    /// for a better one.
-    pub(super) fn rate_moves(&mut self, events: &mut Vec<Event>) {
-        let rating = self.rating();
-        let now = earned(rating);
-        if now > self.praised {
-            let tier = now - 1;
-            events.push(Event::Praised {
-                tier,
-                earns_replay: tier >= REPLAY_TIER && self.offers_replays(),
-            });
-        }
-        self.praised = remember(self.praised, now, rating);
     }
 }
 
@@ -313,7 +315,7 @@ mod tests {
             (3, Some(0)),
             (45, Some(5)),
         ] {
-            sim.active = sim_with(&[rated(rating)]).active;
+            sim.active = sim_with(&[rated(rating)]).board.active;
             let tier = praise(&mut sim).map(|(tier, _)| tier);
             assert_eq!(tier, expected, "at {rating}");
         }
@@ -322,7 +324,7 @@ mod tests {
     #[test]
     fn blitz_has_compliments_but_no_replays() {
         let mut sim = Sim::new(1, Variant::Blitz);
-        sim.active = sim_with(&[rated(45)]).active;
+        sim.active = sim_with(&[rated(45)]).board.active;
         assert_eq!(praise(&mut sim), Some((5, false)));
     }
 }

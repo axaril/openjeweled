@@ -10,8 +10,10 @@ use super::{
     variant::Rules,
 };
 use crate::sim::{
-    Blasted, Event, Explosion, Match, Pos, SIZE, Sim, SpecialKind, TICK_HZ, board::matching::lines,
-    positions, saving::SavedRules,
+    Blasted, Event, Explosion, Match, Pos, SIZE, Sim, SpecialKind, TICK_HZ,
+    board::{Board, matching::lines},
+    positions,
+    saving::SavedRules,
 };
 use serde::{Deserialize, Serialize};
 
@@ -191,10 +193,10 @@ impl ModeRules for Alchemy {
         self.timed.stage()
     }
 
-    fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
+    fn step(&mut self, board: &mut Board, events: &mut Vec<Event>) {
         // A board that was held up earns its time before the clock goes on.
-        self.apply_events(sim.is_matching(), events);
-        self.timed.step(sim, events);
+        self.apply_events(board.is_matching(), events);
+        self.timed.step(board, events);
     }
 
     fn saved(&self) -> SavedRules {
@@ -217,9 +219,9 @@ impl ModeRules for Alchemy {
         base * TIMED_FACTOR * self.multiplier()
     }
 
-    fn after_swaps(&mut self, sim: &mut Sim, swaps: &[SwapOutcome], events: &mut Vec<Event>) {
+    fn after_swaps(&mut self, board: &mut Board, swaps: &[SwapOutcome], events: &mut Vec<Event>) {
         let factor = self.multiplier();
-        self.timed.credit_swaps(factor, sim, swaps, events);
+        self.timed.credit_swaps(factor, board, swaps, events);
     }
 
     fn timed(&self) -> Option<&Timed> {

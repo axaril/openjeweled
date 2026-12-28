@@ -1,7 +1,7 @@
 //! Gems falling into the holes, and new ones that follow them.
 
-use super::{gem::Cell, generation::Batch};
-use crate::sim::{Cause, Event, GemState, Pos, SIZE, Sim, TICK_HZ};
+use super::{Board, gem::Cell, generation::Batch};
+use crate::sim::{Cause, Event, GemState, Pos, SIZE, TICK_HZ};
 
 const DT: f32 = 1.0 / TICK_HZ as f32;
 /// Rows per second squared.
@@ -9,7 +9,7 @@ const GRAVITY: f32 = 38.0;
 /// Rows per second.
 const MAX_FALL: f32 = 18.0;
 
-impl Sim {
+impl Board {
     /// Reassign gems above holes to the cells they will land in.
     pub(in crate::sim) fn apply_gravity(&mut self) {
         for col in 0..SIZE {
@@ -38,7 +38,8 @@ impl Sim {
     }
 
     /// Fill the holes at the top of each column with new gems, stacked up above the board.
-    pub(in crate::sim) fn spawn_gems(&mut self) {
+    /// `batch` says how they are drawn.
+    pub(in crate::sim) fn spawn_gems(&mut self, batch: Batch) {
         let mut spawned = Vec::new();
         for col in 0..SIZE {
             let holes = (0..SIZE)
@@ -69,13 +70,14 @@ impl Sim {
             }
         }
         if !spawned.is_empty() {
-            self.draw_colors(&spawned, Batch::Refill);
+            self.draw_colors(&spawned, batch);
         }
     }
 
-    pub(in crate::sim) fn move_falling_gems(&mut self, events: &mut Vec<Event>) {
+    /// Gravity is `rate` times as strong as usual.
+    pub(in crate::sim) fn move_falling_gems(&mut self, rate: f32, events: &mut Vec<Event>) {
         let mut has_landed = false;
-        let gravity = GRAVITY * self.gravity_rate();
+        let gravity = GRAVITY * rate;
         for col in 0..SIZE {
             // The gem below, already moved this tick.
             let mut below: Option<(f32, f32)> = None;

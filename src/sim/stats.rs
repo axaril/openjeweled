@@ -1,7 +1,7 @@
 //! What a game has seen so far, for the result once it is over. The level and the multiplier are not here,
 //! as they never fall: the last is the best.
 
-use super::{MoveId, Sim, SpecialKind};
+use super::{MoveId, Sim, SpecialKind, board::Board};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Serialize, Deserialize)]
@@ -46,7 +46,7 @@ impl Stats {
     }
 }
 
-impl Sim {
+impl Board {
     pub fn stats(&self) -> &Stats {
         &self.stats
     }

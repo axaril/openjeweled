@@ -4,7 +4,10 @@ use super::leaps;
 use crate::sim::{
     Blasted, CUBE_CHARGE, Cause, EVERY_COLOR, Ending, Event, Explosion, Gem, GemState, Leap, Pos,
     SIZE, Sim, SpecialKind, Swap, TICK_HZ,
-    board::gem::{BURN_TICKS, CLEAR_TICKS, Fuse},
+    board::{
+        Board,
+        gem::{BURN_TICKS, CLEAR_TICKS, Fuse},
+    },
     positions,
     scoring::explosion_points,
 };
@@ -73,6 +76,115 @@ impl Detonation {
 }
 
 impl Sim {
+    /// Destroy the gems within reach of a special gem, except those in `spared`. They are hit
+    /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
+    /// is not. A lightning gem or a hypercube settles at once what it hits, but destroys it later.
+    /// A hypercube strikes one after another, from the bottom right to the left and row by row up.
+    pub(in crate::sim) fn explode(&mut self, detonation: &Detonation, spared: &[Pos]) -> Explosion {
+        let &Detonation {
+            at: center,
+            kind,
+            color,
+            cause,
+            partner,
+            is_blaze,
+        } = detonation;
+        let y = self.height_at(center);
+        let mut gems = Vec::new();
+        // Those to be destroyed later, and their cells.
+        let mut targets = Vec::new();
+        let mut struck = Vec::new();
+        let mut swapped = None;
+        let mut hits = 0;
+        // Those of them that are not special.
+        let mut ordinary = 0;
+        // Those of these that are as close as a flame gem reaches.
+        let mut burnt = 0;
+        // Hypercubes that go along with one that destroys the whole board.
+        let mut spent = 0;
+        let now = self.tick;
+        let mut has_lit = false;
+        for p in positions() {
+            if p == center || spared.contains(&p) {
+                continue;
+            }
+            let Some(gem) = self.gem_mut(p) else { continue };
+            // Gems above the top edge are out of sight, and out of reach.
+            if gem.is_doomed() || gem.y < -0.5 || !detonation.hits(y, gem, p.col) {
+                continue;
+            }
+            if kind == SpecialKind::Flame && now < gem.protected_until {
+                continue;
+            }
+            hits += 1;
+            let is_special = gem.special.is_some();
+            ordinary += u32::from(!is_special);
+            burnt += u32::from(!is_special && detonation.burns(y, gem, p.col));
+            if gem.is_hypercube() {
+                // It goes on to destroy the colour of what set it off.
+                gem.color = color;
+            }
+            if kind.strikes() {
+                let target = gem.blasted(p.col);
+                if partner == Some(gem.id) {
+                    swapped = Some(target);
+                }
+                targets.push(target);
+                struck.push(p);
+                gem.strike(delay_until_struck((y, center.col), (gem.y, p.col)), cause);
+                if color == EVERY_COLOR
+                    && gem.is_hypercube()
+                    && let Some(fuse) = &mut gem.fuse
+                {
+                    // There will be nothing left for it to destroy.
+                    fuse.spent = true;
+                    spent += 1;
+                }
+                continue;
+            }
+            if is_special || gem.state != GemState::Free {
+                has_lit |= is_special;
+                // A fuse of 0 burns out on the next tick.
+                let wait = if is_special { ticks(FUSE) - 1 } else { 0 };
+                gem.fuse = Some(Fuse::new(wait, cause));
+            } else {
+                gem.state = GemState::clearing(cause);
+            }
+            if !is_special {
+                gems.push(gem.blasted(p.col));
+            }
+        }
+        if has_lit {
+            self.hold = self.hold.max(ticks(FUSE));
+        }
+        if kind == SpecialKind::Hypercube {
+            struck.reverse();
+            targets.reverse();
+            self.plan_leaps(detonation, y, &struck, &targets);
+        }
+        let points = self.award(explosion_points(kind, is_blaze, ordinary, burnt), cause);
+        if !is_blaze {
+            self.stats.add_detonations(kind, 1 + spent);
+        }
+        self.tally(cause, |tally| {
+            tally.add_detonation(kind);
+            tally.gems += hits;
+        });
+        Explosion {
+            kind,
+            color,
+            y,
+            col: center.col,
+            gems,
+            targets,
+            swapped,
+            cause,
+            points,
+        }
+    }
+}
+
+impl Board {
     /// If one of the gems to be swapped is a hypercube, have it go off on the next tick instead.
     /// Neither of them moves. Returns whether there is one. Of two, the one picked up goes off.
     pub(in crate::sim) fn trigger_hypercube(&mut self, swap: Swap, cause: Cause) -> bool {
@@ -200,113 +312,6 @@ impl Sim {
                 // Another explosion does not make it last longer.
                 *ticks = ticks.max((CLEAR_TICKS - BURN_TICKS) as f32);
             }
-        }
-    }
-
-    /// Destroy the gems within reach of a special gem, except those in `spared`. They are hit
-    /// where they are drawn, so a gem falling past is caught, and one that has yet to arrive
-    /// is not. A lightning gem or a hypercube settles at once what it hits, but destroys it later.
-    /// A hypercube strikes one after another, from the bottom right to the left and row by row up.
-    pub(in crate::sim) fn explode(&mut self, detonation: &Detonation, spared: &[Pos]) -> Explosion {
-        let &Detonation {
-            at: center,
-            kind,
-            color,
-            cause,
-            partner,
-            is_blaze,
-        } = detonation;
-        let y = self.height_at(center);
-        let mut gems = Vec::new();
-        // Those to be destroyed later, and their cells.
-        let mut targets = Vec::new();
-        let mut struck = Vec::new();
-        let mut swapped = None;
-        let mut hits = 0;
-        // Those of them that are not special.
-        let mut ordinary = 0;
-        // Those of these that are as close as a flame gem reaches.
-        let mut burnt = 0;
-        // Hypercubes that go along with one that destroys the whole board.
-        let mut spent = 0;
-        let now = self.tick;
-        let mut has_lit = false;
-        for p in positions() {
-            if p == center || spared.contains(&p) {
-                continue;
-            }
-            let Some(gem) = self.gem_mut(p) else { continue };
-            // Gems above the top edge are out of sight, and out of reach.
-            if gem.is_doomed() || gem.y < -0.5 || !detonation.hits(y, gem, p.col) {
-                continue;
-            }
-            if kind == SpecialKind::Flame && now < gem.protected_until {
-                continue;
-            }
-            hits += 1;
-            let is_special = gem.special.is_some();
-            ordinary += u32::from(!is_special);
-            burnt += u32::from(!is_special && detonation.burns(y, gem, p.col));
-            if gem.is_hypercube() {
-                // It goes on to destroy the colour of what set it off.
-                gem.color = color;
-            }
-            if kind.strikes() {
-                let target = gem.blasted(p.col);
-                if partner == Some(gem.id) {
-                    swapped = Some(target);
-                }
-                targets.push(target);
-                struck.push(p);
-                gem.strike(delay_until_struck((y, center.col), (gem.y, p.col)), cause);
-                if color == EVERY_COLOR
-                    && gem.is_hypercube()
-                    && let Some(fuse) = &mut gem.fuse
-                {
-                    // There will be nothing left for it to destroy.
-                    fuse.spent = true;
-                    spent += 1;
-                }
-                continue;
-            }
-            if is_special || gem.state != GemState::Free {
-                has_lit |= is_special;
-                // A fuse of 0 burns out on the next tick.
-                let wait = if is_special { ticks(FUSE) - 1 } else { 0 };
-                gem.fuse = Some(Fuse::new(wait, cause));
-            } else {
-                gem.state = GemState::clearing(cause);
-            }
-            if !is_special {
-                gems.push(gem.blasted(p.col));
-            }
-        }
-        if has_lit {
-            self.hold = self.hold.max(ticks(FUSE));
-        }
-        if kind == SpecialKind::Hypercube {
-            struck.reverse();
-            targets.reverse();
-            self.plan_leaps(detonation, y, &struck, &targets);
-        }
-        let points = self.award(explosion_points(kind, is_blaze, ordinary, burnt), cause);
-        if !is_blaze {
-            self.stats.add_detonations(kind, 1 + spent);
-        }
-        self.tally(cause, |tally| {
-            tally.add_detonation(kind);
-            tally.gems += hits;
-        });
-        Explosion {
-            kind,
-            color,
-            y,
-            col: center.col,
-            gems,
-            targets,
-            swapped,
-            cause,
-            points,
         }
     }
 

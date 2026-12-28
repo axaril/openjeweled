@@ -3,7 +3,12 @@
 //!
 //! After `old_assets/last-hurrah.md`, but for when it starts and how hypercubes pick their colour.
 
-use crate::sim::{Cause, MoveId, Pos, Sim, Swap, board::gem::Fuse, positions, scoring::ActiveMove};
+use crate::sim::{
+    Cause, MoveId, Pos, Sim, Swap,
+    board::{Board, gem::Fuse},
+    positions,
+    scoring::ActiveMove,
+};
 
 /// How much later each special gem goes off than the one before it, in ticks: 0.25 s.
 /// The first of a pass waits for as long.
@@ -19,7 +24,9 @@ const HURRAH: Cause = Cause {
 impl Sim {
     /// Its passes have this in place of the id of a move.
     pub const HURRAH_ID: MoveId = HURRAH.move_id;
+}
 
+impl Board {
     /// Start a pass: give every special gem its countdown, row by row from the top left. The
     /// board must be at rest, and there must be at least one.
     pub(in crate::sim) fn begin_hurrah(&mut self) {

@@ -1,10 +1,11 @@
 //! Swaps: which can be made, and carrying them out.
 
 use super::{
+    Board,
     gem::SWAP_TICKS,
     matching::{makes_match, moves_in},
 };
-use crate::sim::{ActiveMove, Cause, Event, Gem, GemState, Pos, Sim, Swap, positions};
+use crate::sim::{Cause, Event, Gem, GemState, Pos, Sim, Swap, positions, scoring::ActiveMove};
 
 impl Sim {
     pub fn can_swap(&self, swap: Swap) -> bool {
@@ -55,7 +56,9 @@ impl Sim {
         }
         true
     }
+}
 
+impl Board {
     fn begin_swap(&mut self, swap: Swap, cause: Cause, returning: bool) {
         for (p, with) in [(swap.from, swap.to), (swap.to, swap.from)] {
             if let Some(gem) = self.gem_mut(p) {
@@ -69,10 +72,9 @@ impl Sim {
         }
     }
 
-    /// Move the swaps along, and note the cells of those that complete on this tick.
-    pub(in crate::sim) fn advance_swaps(&mut self, events: &mut Vec<Event>) {
+    /// Move the swaps along, at `rate` times the usual speed, and note the cells of those that complete on this tick.
+    pub(in crate::sim) fn advance_swaps(&mut self, rate: f32, events: &mut Vec<Event>) {
         let mut done = Vec::new();
-        let rate = self.animation_rate();
         for p in positions() {
             if let Some(gem) = self.gem_mut(p)
                 && let GemState::Swapping {

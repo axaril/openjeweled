@@ -2,6 +2,7 @@
 //! matches, and `explosions.rs` has special gems go off.
 
 use super::{
+    Board,
     gem::{CLEAR_TICKS, Cell},
     matching::{crossing, earned_specials, match_groups},
 };
@@ -22,28 +23,6 @@ struct Cleared {
 }
 
 impl Sim {
-    /// Turn gems that have finished clearing into holes.
-    pub(in crate::sim) fn advance_clears(&mut self) {
-        let rate = self.animation_rate();
-        for cell in self.cells.iter_mut().flatten() {
-            if let Cell::Gem(gem) = cell
-                && let GemState::Clearing {
-                    ticks,
-                    cause,
-                    ending,
-                } = &mut gem.state
-            {
-                *ticks += ending.advance(*ticks, rate);
-                if *ticks >= CLEAR_TICKS as f32 {
-                    *cell = Cell::Empty(Some(Cause {
-                        depth: cause.depth + 1,
-                        ..*cause
-                    }));
-                }
-            }
-        }
-    }
-
     /// Clear the matches among the gems at rest, and set off the special gems that were hit.
     /// A match made by a swap may be left for later, see `waiting.rs`.
     pub(in crate::sim) fn find_matches(&mut self, events: &mut Vec<Event>) {
@@ -61,7 +40,8 @@ impl Sim {
         }));
         // Only now, so that the match that ignites blazing speed does not explode itself.
         self.report_swaps(&swaps, events);
-        self.swapped.retain(|p| self.waiting.contains(p));
+        let board = &mut self.board;
+        board.swapped.retain(|p| board.waiting.contains(p));
         self.release_resting_gems();
     }
 
@@ -146,19 +126,6 @@ impl Sim {
         }
     }
 
-    /// The move that has made this match by a swap, if it is not from a cascade.
-    fn swap_behind(&self, cells: &[Pos]) -> Option<MoveId> {
-        let at = *cells.iter().find(|p| self.swapped.contains(p))?;
-        Some(self.gem(at)?.cause?.move_id)
-    }
-
-    fn strongest_cause(&self, cells: &[Pos]) -> Option<Cause> {
-        cells
-            .iter()
-            .filter_map(|&p| self.gem(p)?.cause)
-            .fold(None, |best, cause| Cause::strongest(best, Some(cause)))
-    }
-
     /// Score a match and start clearing its gems, except those that become special gems.
     pub(in crate::sim) fn clear_match(
         &mut self,
@@ -209,6 +176,42 @@ impl Sim {
             tally.add_match(matched.cells.len() as u32, earned);
         });
         matched
+    }
+}
+
+impl Board {
+    /// Turn gems that have finished clearing into holes. That goes `rate` times as fast as usual.
+    pub(in crate::sim) fn advance_clears(&mut self, rate: f32) {
+        for cell in self.cells.iter_mut().flatten() {
+            if let Cell::Gem(gem) = cell
+                && let GemState::Clearing {
+                    ticks,
+                    cause,
+                    ending,
+                } = &mut gem.state
+            {
+                *ticks += ending.advance(*ticks, rate);
+                if *ticks >= CLEAR_TICKS as f32 {
+                    *cell = Cell::Empty(Some(Cause {
+                        depth: cause.depth + 1,
+                        ..*cause
+                    }));
+                }
+            }
+        }
+    }
+
+    /// The move that has made this match by a swap, if it is not from a cascade.
+    fn swap_behind(&self, cells: &[Pos]) -> Option<MoveId> {
+        let at = *cells.iter().find(|p| self.swapped.contains(p))?;
+        Some(self.gem(at)?.cause?.move_id)
+    }
+
+    fn strongest_cause(&self, cells: &[Pos]) -> Option<Cause> {
+        cells
+            .iter()
+            .filter_map(|&p| self.gem(p)?.cause)
+            .fold(None, |best, cause| Cause::strongest(best, Some(cause)))
     }
 
     /// Gems that came to rest without matching have left their chain.

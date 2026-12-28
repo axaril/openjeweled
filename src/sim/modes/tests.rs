@@ -2,7 +2,7 @@
 
 use super::{classic::Classic, variant::Rules};
 use crate::sim::{
-    board::matching::has_match,
+    board::matching::{Colors, has_match, has_move},
     tests::{colors, settle, swap},
     *,
 };
@@ -117,7 +117,8 @@ fn refills_leave_a_move_except_in_the_later_levels_of_classic() {
                 }
                 let before = colors(&sim);
                 assert!(!has_move(&before));
-                sim.draw_colors(&new, Batch::Refill);
+                let leaves_a_move = sim.rules.mode().always_leaves_a_move();
+                sim.draw_colors(&new, Batch::Refill { leaves_a_move });
                 let after = colors(&sim);
                 assert_eq!(before[2..], after[2..], "only new gems change");
                 after

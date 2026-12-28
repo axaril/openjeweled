@@ -1,12 +1,15 @@
 //! Matches that a swap has made, but that wait for falling gems which will make them better.
 
-use super::matching::{Colors, earned_specials, match_groups};
-use crate::sim::{GemState, Pos, SIZE, Sim};
+use super::{
+    Board,
+    matching::{Colors, earned_specials, match_groups},
+};
+use crate::sim::{GemState, Pos, SIZE};
 
 /// How far above the board a gem may be and still be waited for: only if it is in sight.
 const IN_SIGHT: f32 = -0.5;
 
-impl Sim {
+impl Board {
     /// Take the matches out of `groups` that are better left until more gems have landed, and
     /// remember them. This is decided anew on every tick, so a match stops waiting as soon as
     /// there is nothing left to wait for, or what it waited for will not come.

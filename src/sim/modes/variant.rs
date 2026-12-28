@@ -117,23 +117,17 @@ impl Sim {
     /// The phase of a tick for the rules that are not shared. `events` has all that has happened on
     /// this tick, and takes what these rules add.
     pub(in crate::sim) fn step_mode(&mut self, events: &mut Vec<Event>) {
-        self.with_mode(|mode, sim| mode.step(sim, events));
-        let mode = self.rules.mode();
-        if !mode.ends_without_moves() && mode.stage() != Stage::Ending && self.lacks_moves() {
-            self.draw_board();
+        let mode = self.rules.mode_mut();
+        mode.step(&mut self.board, events);
+        if !mode.ends_without_moves() && mode.stage() != Stage::Ending && self.board.lacks_moves() {
+            self.board.draw_board();
             events.push(Event::Shuffled);
         }
     }
 
     /// Tell the rules that are not shared what swaps have done on this tick.
     pub(in crate::sim) fn report_swaps(&mut self, swaps: &[SwapOutcome], events: &mut Vec<Event>) {
-        self.with_mode(|mode, sim| mode.after_swaps(sim, swaps, events));
-    }
-
-    /// Have the rules that are not shared change both themselves and the rest of the simulation.
-    fn with_mode(&mut self, act: impl FnOnce(&mut dyn ModeRules, &mut Self)) {
-        let mut rules = self.rules;
-        act(rules.mode_mut(), self);
-        self.rules = rules;
+        let mode = self.rules.mode_mut();
+        mode.after_swaps(&mut self.board, swaps, events);
     }
 }

@@ -7,7 +7,7 @@
 use super::{ModeRules, Stage, SwapOutcome, variant::Rules};
 use crate::sim::{
     COLORS, EVERY_COLOR, Event, Match, MoveId, Rng, SavedSim, Sim, SpecialKind, TICK_HZ,
-    saving::SavedRules,
+    board::Board, saving::SavedRules,
 };
 use serde::{Deserialize, Serialize};
 
@@ -394,7 +394,7 @@ impl ModeRules for Poker {
         }
     }
 
-    fn step(&mut self, sim: &mut Sim, events: &mut Vec<Event>) {
+    fn step(&mut self, board: &mut Board, events: &mut Vec<Event>) {
         match &mut self.phase {
             Phase::Dealing => {
                 if self.is_full()
@@ -404,7 +404,7 @@ impl ModeRules for Poker {
                         points, has_skull, ..
                     } = event
                     {
-                        sim.score = sim.score.saturating_add(points);
+                        board.score = board.score.saturating_add(points);
                         self.is_doomed = has_skull;
                     }
                     events.push(event);
@@ -413,7 +413,7 @@ impl ModeRules for Poker {
             Phase::Showing(ticks) if *ticks < SHOW => *ticks += 1,
             Phase::Showing(_) => {
                 if std::mem::take(&mut self.is_doomed) {
-                    let is_clover = self.flip(&mut sim.rng);
+                    let is_clover = self.flip(&mut board.rng);
                     self.phase = Phase::Flipping {
                         ticks: 0,
                         is_clover,
@@ -438,7 +438,7 @@ impl ModeRules for Poker {
             }
             Phase::Lost(ticks) => {
                 // What the last swaps have set off plays out first.
-                if *ticks < OUTRO && sim.is_idle() {
+                if *ticks < OUTRO && board.is_idle() {
                     *ticks += 1;
                     if *ticks == OUTRO {
                         events.push(Event::GameOver);
@@ -475,7 +475,7 @@ impl ModeRules for Poker {
     }
 
     /// Deal what the swaps have earned. Each gets one card, whatever it matches.
-    fn after_swaps(&mut self, sim: &mut Sim, swaps: &[SwapOutcome], _events: &mut Vec<Event>) {
+    fn after_swaps(&mut self, board: &mut Board, swaps: &[SwapOutcome], _events: &mut Vec<Event>) {
         let mut earned: Vec<(MoveId, Card)> = swaps
             .iter()
             .map(|swap| (swap.move_id(), Card::of_swap(swap)))
@@ -488,7 +488,7 @@ impl ModeRules for Poker {
                 }
                 other != id
             });
-            let Some(active) = sim.active.iter_mut().find(|m| m.id == id) else {
+            let Some(active) = board.active.iter_mut().find(|m| m.id == id) else {
                 continue;
             };
             if !std::mem::replace(&mut active.has_card, true)

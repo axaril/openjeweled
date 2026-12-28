@@ -3,7 +3,9 @@
 //! After `old_assets/BLITZ_SPEC.md`, `old_assets/blazing_speed.md` and `old_assets/protection_rules.md`. The last two count in hundredths of a
 //! second, and in points that `timed.rs` multiplies by five.
 
-use crate::sim::{GemState, MoveId, Pos, Sim, TICK_HZ, positions, specials::explosions::ticks};
+use crate::sim::{
+    GemState, MoveId, Pos, Sim, TICK_HZ, board::Board, positions, specials::explosions::ticks,
+};
 use serde::{Deserialize, Serialize};
 
 /// The first bonus takes this many matches, within so many seconds.
@@ -225,23 +227,6 @@ impl Sim {
         }
     }
 
-    /// What protects the streak at this moment.
-    pub(in crate::sim) fn protection(&self) -> Protection {
-        // Swaps do not, or one could keep a streak alive with those that match nothing.
-        let is_ready = |p: Pos| {
-            self.gem(p).is_some_and(|gem| {
-                gem.at_rest(p.row) || matches!(gem.state, GemState::Swapping { .. })
-            })
-        };
-        if self.is_detonating() {
-            Protection::Refresh
-        } else if self.hold > 0 || !self.waiting.is_empty() || !positions().all(is_ready) {
-            Protection::Pause
-        } else {
-            Protection::None
-        }
-    }
-
     /// How many times as fast as usual gems swap, swell when matched, and are pulled into a new special
     /// gem. After `old_assets/speed-bonus-clearing.md`, but with ticks of our own.
     pub(in crate::sim) fn animation_rate(&self) -> f32 {
@@ -276,6 +261,25 @@ impl Sim {
                 blaze: BLAZE_TIME,
                 ..Speed::default()
             };
+        }
+    }
+}
+
+impl Board {
+    /// What protects the streak at this moment.
+    pub(in crate::sim) fn protection(&self) -> Protection {
+        // Swaps do not, or one could keep a streak alive with those that match nothing.
+        let is_ready = |p: Pos| {
+            self.gem(p).is_some_and(|gem| {
+                gem.at_rest(p.row) || matches!(gem.state, GemState::Swapping { .. })
+            })
+        };
+        if self.is_detonating() {
+            Protection::Refresh
+        } else if self.hold > 0 || !self.waiting.is_empty() || !positions().all(is_ready) {
+            Protection::Pause
+        } else {
+            Protection::None
         }
     }
 }
@@ -481,7 +485,8 @@ mod tests {
             };
             let mut ticks = 0;
             while sim.gem(at).is_some() {
-                sim.advance_clears();
+                let rate = sim.animation_rate();
+                sim.advance_clears(rate);
                 ticks += 1;
             }
             ticks

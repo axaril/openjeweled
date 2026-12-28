@@ -2,6 +2,7 @@
 
 use super::{
     COLORS, Poker, Rng, SIZE, Sim, SpecialKind, Stage, Stats, Variant,
+    board::Board,
     modes::{alchemy::SavedAlchemy, speed::Speed, variant::Rules},
     positions,
 };
@@ -92,11 +93,6 @@ impl SavedSim {
 }
 
 impl Sim {
-    /// Whether nothing at all is going on, so that nothing will change until the next swap.
-    pub(super) fn is_idle(&self) -> bool {
-        self.is_settled() && self.active.is_empty() && self.hold == 0
-    }
-
     /// Whether it can be saved as it is.
     fn is_resting(&self) -> bool {
         self.is_idle() && self.stage() != Stage::Interlude
@@ -123,12 +119,13 @@ impl Sim {
         for (p, gem) in sim.gems() {
             gems[p.row][p.col] = (gem.color, gem.special);
         }
+        let Sim { board, rules } = sim;
         Some(SavedSim {
             gems,
-            rng: sim.rng,
-            score: sim.score,
-            rules: sim.rules.mode().saved(),
-            stats: sim.stats,
+            rng: board.rng,
+            score: board.score,
+            rules: rules.mode().saved(),
+            stats: board.stats,
         })
     }
 
@@ -146,5 +143,12 @@ impl Sim {
         sim.rules = saved.rules();
         sim.stats = saved.stats;
         sim
+    }
+}
+
+impl Board {
+    /// Whether nothing at all is going on, so that nothing will change until the next swap.
+    pub(super) fn is_idle(&self) -> bool {
+        self.is_settled() && self.active.is_empty() && self.hold == 0
     }
 }

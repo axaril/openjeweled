@@ -3,7 +3,11 @@
 //! After `old_assets/special-gem-scoring.md`, but without time gems and round multipliers, which this
 //! game does not have. The awards here are base points, see [`Sim::award`].
 
-use super::{Cause, Event, MoveId, Sim, SpecialKind, board::gem::Cell, compliments::Tally};
+use super::{
+    Cause, Event, MoveId, Sim, SpecialKind,
+    board::{Board, gem::Cell},
+    compliments::Tally,
+};
 
 /// What a flame gem earns for going off.
 const FLAME_POINTS: u32 = 20;
@@ -54,14 +58,17 @@ impl Sim {
     /// the way to play has made of them what it does.
     pub(super) fn award(&mut self, points: u32, cause: Cause) -> u32 {
         let points = self.rules.mode_mut().points(points);
-        self.score += points;
-        if let Some(m) = self.active.iter_mut().find(|m| m.id == cause.move_id) {
+        let board = &mut self.board;
+        board.score += points;
+        if let Some(m) = board.active.iter_mut().find(|m| m.id == cause.move_id) {
             m.points += points;
-            self.stats.rate_move(m.id, m.points);
+            board.stats.rate_move(m.id, m.points);
         }
         points
     }
+}
 
+impl Board {
     /// Report the moves that no gem or hole on the board belongs to any more.
     pub(super) fn finish_moves(&mut self, events: &mut Vec<Event>) {
         let cells = &self.cells;
