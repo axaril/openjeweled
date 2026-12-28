@@ -13,7 +13,7 @@
     <link data-trunk rel="copy-file" href="assets/web/sw.js" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link rel="manifest" href="manifest.webmanifest" />
-    <link data-trunk rel="rust" data-cargo-profile-release="wasm-release" data-wasm-opt="0" />
+    <link data-trunk rel="rust" data-cargo-profile-release="wasm-release" data-wasm-opt="0" data-initializer="assets/web/loading.mjs" />
     <script>
       // Browsers keep audio suspended until the first click, touch or key, so resume it then.
       (() => {
@@ -68,7 +68,28 @@
         transform-origin: 0 0;
       }
       canvas { display: block; touch-action: none; outline: none; }
+
+      /* In front of the canvas, which is black until the game is ready. Clicks go through to it. */
+      #loading {
+        position: absolute; inset: 0; z-index: 1; pointer-events: none;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5em;
+        /* The page is enlarged, so this makes up for it. All sizes are in em. */
+        font: calc(16px * var(--size)) system-ui, sans-serif;
+        color: #a8a29e; background: #000;
+      }
+      #loading [role=progressbar] { width: 14em; height: 0.25em; background: #e7e5e42e; }
+      #loading [role=progressbar]::before {
+        content: ""; display: block; height: 100%; background: #00a8b5;
+        transform: scaleX(var(--part, 0)); transform-origin: 0 0;
+      }
+      #loading p { margin: 0 1.5em; text-align: center; }
+      #loading.failed [role=progressbar] { display: none; }
     </style>
   </head>
-  <body></body>
+  <body>
+    <div id="loading">
+      <div role="progressbar" aria-label="Download" aria-valuemin="0" aria-valuemax="100"></div>
+      <p role="status">Loading…</p>
+    </div>
+  </body>
 </html>

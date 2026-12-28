@@ -73,6 +73,10 @@ rustup target add wasm32-unknown-unknown
 trunk serve
 ```
 
-For the deployment build, run `trunk build --release --locked --public-url ./`. [`index.html`](../index.html) selects the `wasm-release` Cargo profile, copies web assets, handles browser audio startup and limits rendering resolution on high-density screens. Relative URLs let the output in `dist/` run below a repository path. The workflow publishes that directory from the default branch.
+For the deployment build, run `trunk build --release --locked --public-url ./`. [`index.html`](../index.html) selects the `wasm-release` Cargo profile, copies web assets, shows a loading screen, handles browser audio startup and limits rendering resolution on high-density screens. Relative URLs let the output in `dist/` run below a repository path. The workflow publishes that directory from the default branch.
 
-HTTPS enables the [service worker](../assets/web/sw.js). It requests the page from the network first and caches the page with its hashed build files for offline use. Local HTTP development skips registration. Browser game saves use [separate storage](sessions.md).
+HTTPS enables the [service worker](../assets/web/sw.js). It requests the page from the network first and caches the page with its hashed build files for offline use. Local HTTP development skips registration.
+
+The loading screen is part of the page, so it shows before anything else is downloaded. [`loading.mjs`](../assets/web/loading.mjs) fills its bar as the WebAssembly arrives. The [opening](../src/ui/intro.rs) removes it once the shaders are compiled.
+
+Browser game saves use [separate storage](sessions.md).

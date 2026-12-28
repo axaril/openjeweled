@@ -203,6 +203,13 @@ pub(super) fn plugin(app: &mut App) {
                     .in_set(Frame::Draw),
             ),
         );
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(
+        Update,
+        end_loading
+            .run_if(resource_changed::<Intro>)
+            .in_set(Frame::Draw),
+    );
 }
 
 fn count_unready(cache: Res<PipelineCache>, unready: Res<Unready>) {
@@ -323,6 +330,20 @@ fn end_rehearsal(intro: Res<Intro>, mut rehearsing: Query<&mut Visibility, With<
         for mut visibility in &mut rehearsing {
             visibility.set_if_neq(Visibility::Hidden);
         }
+    }
+}
+
+/// Remove the loading screen of the page, index.html, which covers the window while it is black.
+#[cfg(target_arch = "wasm32")]
+fn end_loading(intro: Res<Intro>) {
+    if intro.age.is_none() {
+        return;
+    }
+    let screen = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("loading"));
+    if let Some(screen) = screen {
+        screen.remove();
     }
 }
 
