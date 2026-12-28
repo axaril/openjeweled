@@ -483,8 +483,12 @@ fn the_result_of_a_timed_game_has_a_replay_of_the_best_move() {
             assert!(game.is_replaying());
             saved.keep(&game);
             assert!(saved.sim(variant).is_none(), "it is still over");
+            // The clock is that of the move, and goes on from there.
+            let shown = (game.seconds_left().unwrap(), game.time_part().unwrap());
+            assert!(shown.0 > 0 && shown.1 > 0.0);
             let mut points = None;
             while game.is_replaying() {
+                assert!(game.time_part().unwrap() <= shown.1);
                 if is_skipped {
                     game.end_replay();
                 }
@@ -497,6 +501,10 @@ fn the_result_of_a_timed_game_has_a_replay_of_the_best_move() {
             }
             assert_eq!(points, (!is_skipped).then_some(best));
             assert!(game.is_over() && game.score() == score);
+            assert_eq!(
+                (game.seconds_left(), game.time_part()),
+                (Some(0), Some(0.0))
+            );
         }
     }
     assert!(!game_with_a_good_move(Variant::Classic).has_best_replay());

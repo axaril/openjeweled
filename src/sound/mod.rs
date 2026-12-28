@@ -337,6 +337,8 @@ fn changes(before: Seen, now: Seen) -> Vec<Sound> {
         sounds.push(Sound::LevelUp);
     }
     if let (Some(left), Some(old)) = (now.seconds_left, before.seconds_left)
+        // Nor the clock.
+        && now.replaying == before.replaying
         && left < old
         && (1..=COUNTDOWN).contains(&left)
     {
@@ -587,5 +589,17 @@ mod tests {
             ..live
         };
         assert_eq!(changes(live, swapped), [Sound::Swap]);
+    }
+
+    #[test]
+    fn the_last_seconds_tick_in_a_replay_but_not_as_it_starts_or_ends() {
+        let at = |replaying, left| Seen {
+            replaying,
+            seconds_left: Some(left),
+            ..default()
+        };
+        assert_eq!(changes(at(true, 6), at(true, 5)), [Sound::Button]);
+        assert!(changes(at(false, 6), at(true, 5)).is_empty());
+        assert!(changes(at(true, 6), at(false, 5)).is_empty());
     }
 }

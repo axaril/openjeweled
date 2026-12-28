@@ -54,7 +54,7 @@ The [leaderboard](../src/game/scores.rs) has the ten best scores of each variant
 
 When [a compliment qualifies](scoring.md), [`Game::record`](../src/game/mod.rs) remembers the active move IDs and the oldest of them. After all those IDs finish, the game builds an offer. It takes a snapshot at or before the desired start, advances to the lead-in, and includes about half a second on either side of the action where history permits.
 
-Playback runs a separate `Sim`. At tick `t` it applies logged inputs for `t` before stepping to `t + 1`. The live session waits. The board uses `visible_sim()`, while `Game::score()` continues to report the live total. Virtual time runs at 75% speed and audio follows that pace.
+Playback runs a separate `Sim`. At tick `t` it applies logged inputs for `t` before stepping to `t + 1`. The live session waits. The board, the clock and its bar use `visible_sim()`, while `Game::score()` continues to report the live total. Virtual time runs at 75% speed and audio follows that pace.
 
 Press **R** to watch again while the offer remains. A press anywhere or Esc skips playback. Three further accepted swaps expire the offer. Advancing a level resets the session history, but an already constructed replay owns its own data.
 

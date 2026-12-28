@@ -306,16 +306,17 @@ impl Game {
         self.session.sim().multiplier()
     }
 
-    /// What the clock shows, if there is a time limit. At 0, blazing speed may still go on.
+    /// What the clock shows, if there is a time limit. At 0, blazing speed may still go on. During a
+    /// replay it is that of the replay.
     pub fn seconds_left(&self) -> Option<u32> {
-        let ticks = self.session.sim().time_left()?;
+        let ticks = self.visible_sim().time_left()?;
         Some(ticks.div_ceil(TICK_HZ as u32))
     }
 
     /// How much is left of the time there was at the start, or when some was last added, from 0 to 1, if there is
-    /// a time limit.
+    /// a time limit. Also that of a replay.
     pub fn time_part(&self) -> Option<f32> {
-        self.session.sim().time_part()
+        self.visible_sim().time_part()
     }
 
     /// Whether the player can do anything on the board. Not while a lightning gem or a hypercube goes off.
