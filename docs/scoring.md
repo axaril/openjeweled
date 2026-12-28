@@ -42,7 +42,7 @@ An explosion that triggers another special lets that special score its own deton
 | --- | --- | --- |
 | Classic | Base × level | None |
 | Poker | None. Only [hands](modes.md#poker) score. | None |
-| Blitz | Base × 5 | Listed bonus |
+| Blitz | Base × 5 × [combo multiplier](modes.md#the-combo-multiplier) | Listed bonus × combo multiplier |
 | Alchemy Blitz | Base × 5 × board multiplier | Listed bonus × board multiplier |
 
 **Classic example.** A move makes two triples and then a five. The base sum is `50 + 100 + 600 = 750`. At level 3, this adds **2,250 points** and **750 level progress**. The two triples count separately even if they happened on the same tick.

@@ -6,7 +6,7 @@ use crate::{
     Frame,
     game::{Game, Perform, SimEvent},
     graphics::{material::premultiplied_material, rehearsal},
-    sim::{Event, Metal, Pos, SIZE, positions},
+    sim::{Event, Metal, Pos, SIZE, Variant, positions},
     window::layout::{BOARD, BOARD_SIZE, at, visible_if, z},
 };
 use bevy::{
@@ -205,7 +205,7 @@ fn show(
     let ((mut old_tiles, old_material, mut old_visibility), mut finished, mut transform) =
         finished.into_inner();
     let sim = game.visible_sim();
-    let is_shown = !game.is_at_title() && sim.multiplier().is_some();
+    let is_shown = !game.is_at_title() && sim.variant() == Variant::Alchemy;
     visibility.set_if_neq(visible_if(is_shown));
     let is_new = actions.read().any(|Perform(action)| action.changes_scene());
     if is_new || !is_shown {

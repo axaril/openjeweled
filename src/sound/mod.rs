@@ -68,7 +68,7 @@ enum Sound {
     Blaze,
     /// Tiles turn in alchemy blitz: to lead, or some of them to gold.
     Flip(bool),
-    /// The whole board is gold and the multiplier goes up, by how often it did before. Each is higher and
+    /// The multiplier goes up, in alchemy blitz because the whole board is gold, by how often it did before. Each is higher and
     /// quicker than the last.
     MultiplierUp(u32),
     /// The way from one scene to another.
@@ -380,7 +380,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::Leapt(_) => sounds.push(Sound::Arc),
             Event::Struck(_) => sounds.push(Sound::Shatter),
             Event::Landed => has_landed = true,
-            Event::SwapRejected => sounds.push(Sound::Reject),
+            Event::SwapRejected { .. } => sounds.push(Sound::Reject),
             Event::Praised { tier, .. } => sounds.push(Sound::Praise(*tier)),
             Event::Shuffled | Event::NoMoves => sounds.push(Sound::Shuffle),
             // The music marks GO and time up in both timed modes.
@@ -388,7 +388,9 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),
             Event::BlazingSpeed => sounds.push(Sound::Ignite),
             Event::Flipped { makes_gold, .. } => flipped = flipped.max(Some(*makes_gold)),
-            Event::BoardGilded { multiplier, .. } => sounds.push(multiplier_sound(*multiplier)),
+            Event::MultiplierRaised { multiplier } => sounds.push(multiplier_sound(*multiplier)),
+            // The multiplier goes up with it.
+            Event::BoardGilded { .. } => {}
             Event::HandSettled {
                 rank,
                 has_skull,

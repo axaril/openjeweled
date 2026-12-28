@@ -25,6 +25,8 @@ pub(super) struct ActiveMove {
     /// How many matches it has made, those at the same time included.
     pub(super) matches: u32,
     pub(super) tally: Tally,
+    /// Whether its swap would have made a match on the board as it was when it began.
+    pub(super) was_good: bool,
     /// Whether it has been dealt its card, in poker.
     pub(super) has_card: bool,
 }
@@ -36,6 +38,7 @@ impl ActiveMove {
             points: 0,
             matches: 0,
             tally: Tally::default(),
+            was_good: false,
             has_card: false,
         }
     }

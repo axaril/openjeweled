@@ -1,5 +1,5 @@
-//! What a game has seen so far, for the result once it is over. The level and the multiplier are not here,
-//! as they never fall: the last is the best.
+//! What a game has seen so far, for the result once it is over. The level and the multiplier of
+//! alchemy blitz are not here, as they never fall: the last is the best.
 
 use super::{MoveId, Sim, SpecialKind, board::Board};
 use serde::{Deserialize, Serialize};

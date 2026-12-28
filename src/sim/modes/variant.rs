@@ -13,7 +13,7 @@ pub enum Variant {
     Classic,
     /// The best hands of five cards, one for each swap, until a skull ends it.
     Poker,
-    /// As many points as possible in a minute.
+    /// As many points as possible in a minute, with a multiplier for making no mistakes.
     Blitz,
     /// Blitz, but turning the whole board to gold earns more time and a higher multiplier.
     Alchemy,
@@ -53,10 +53,15 @@ impl Rules {
                 time_left,
                 speed,
                 alchemy,
+                combo,
             } => {
                 let timed = Timed::restore(*time_left, *speed);
                 match alchemy {
-                    None => Self::Blitz(Blitz { timed }),
+                    None => Self::Blitz(Blitz {
+                        timed,
+                        // Games from before there was one start at x1.
+                        combo: combo.unwrap_or_default(),
+                    }),
                     Some(alchemy) => Self::Alchemy(Alchemy::restore(timed, alchemy)),
                 }
             }
@@ -107,6 +112,11 @@ impl Sim {
     /// Whether the player may swap gems.
     pub fn accepts_moves(&self) -> bool {
         self.stage() == Stage::Playing
+    }
+
+    /// What all points are multiplied by, from 1. Only in blitz and alchemy blitz.
+    pub fn multiplier(&self) -> Option<u32> {
+        self.rules.mode().multiplier()
     }
 
     /// Whether a good move earns an offer to watch it again. Otherwise the best one comes with the result.

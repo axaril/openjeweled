@@ -10,6 +10,7 @@
 pub(super) mod alchemy;
 pub(super) mod blitz;
 pub(super) mod classic;
+pub(super) mod combo;
 mod hurrah;
 pub(super) mod poker;
 pub(super) mod speed;
@@ -101,6 +102,11 @@ pub(super) trait ModeRules {
     /// Whether a good move earns an offer to watch it again. Otherwise the best one comes with the result.
     fn offers_replays(&self) -> bool {
         false
+    }
+
+    /// What all points are multiplied by, from 1, if that can change during a game and is shown.
+    fn multiplier(&self) -> Option<u32> {
+        None
     }
 
     /// The clock and the speed bonus, if it is a game against the clock.

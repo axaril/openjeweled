@@ -3,7 +3,7 @@
 use super::{
     COLORS, Poker, Rng, SIZE, Sim, SpecialKind, Stage, Stats, Variant,
     board::Board,
-    modes::{alchemy::SavedAlchemy, speed::Speed, variant::Rules},
+    modes::{alchemy::SavedAlchemy, combo::Combo, speed::Speed, variant::Rules},
     positions,
 };
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,9 @@ pub(super) enum SavedRules {
         time_left: u32,
         speed: Speed,
         alchemy: Option<SavedAlchemy>,
+        /// Only in blitz, and not in games from before it had a multiplier.
+        #[serde(default)]
+        combo: Option<Combo>,
     },
 }
 

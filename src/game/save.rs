@@ -277,6 +277,9 @@ mod tests {
         assert!(refused("charge:0.0", "charge:1.5"));
         assert!(refused("matched:(None", "matched:(Some(1)"));
         assert!(refused("blaze:0", "blaze:961"));
+        assert!(refused("multiplier:1", "multiplier:0"));
+        assert!(refused("multiplier:1", "multiplier:11"));
+        assert!(refused("matches:0", "matches:8"));
         let alchemy = write(&Sim::new(1, Variant::Alchemy).save().unwrap()).unwrap();
         assert!(parse_as(&alchemy, Variant::Alchemy).is_ok());
         let gold = alchemy.replace("Base", "Gold");
@@ -324,6 +327,17 @@ mod tests {
         );
         assert!(!old.contains("rules"));
         assert_eq!(parse(&old), Ok(saved));
+    }
+
+    /// From before blitz had a multiplier.
+    #[test]
+    fn an_older_game_of_blitz_can_still_be_used() {
+        let saved = Sim::new(1, Variant::Blitz).save().unwrap();
+        let text = write(&saved).unwrap();
+        let combo = ",combo:Some((multiplier:1,matches:0,has_slipped:false))";
+        assert!(text.contains(combo), "{text}");
+        let old = parse_as(&text.replacen(combo, "", 1), Variant::Blitz).unwrap();
+        assert_eq!(Sim::restore(&old).save(), Some(saved));
     }
 
     /// The clock, the streak and the tiles are those of the moment it was saved.

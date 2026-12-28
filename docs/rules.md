@@ -8,7 +8,7 @@ The [board](../src/sim/mod.rs) has **8 rows, 8 columns and 7 colors**. [`Pos::ne
 
 A player can move two ready gems while another part of the board is busy. [`Sim::can_swap`](../src/sim/board/swapping.rs) checks that the variant still allows moves, the positions are adjacent, and both gems are ready. Ready means resting at their destination, free of a fuse and outside a waiting match. [`Game`](../src/game/mod.rs) also requires active play and blocks board input during Lightning, Supernova and Hypercube strikes. A Flame blast alone leaves unrelated swaps available.
 
-An ordinary swap takes 24 ticks at normal speed. The game checks for a line through either exchanged gem **when the swap completes**. If neither matches, `SwapRejected` signals the return journey. A gem already doomed by an explosion can finish the exchange without reversing. A swap that starts and later reverses still has a move ID. An attempt refused before it starts has none.
+An ordinary swap takes 24 ticks at normal speed. The game checks for a line through either exchanged gem **when the swap completes**. If neither matches, `SwapRejected` signals the return journey, and whether the swap would have matched when it began. A gem already doomed by an explosion can finish the exchange without reversing. A swap that starts and later reverses still has a move ID. An attempt refused before it starts has none.
 
 **Hints** use `available_moves` to find matching exchanges among ready gems and legal Hypercube swaps. `suggest_move` indexes that list using the current tick. A successful hint lasts up to four seconds and starts a 2.5-second cooldown. If a cascade leaves no suggestion right now, asking costs no cooldown.
 

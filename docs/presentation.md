@@ -14,7 +14,7 @@ The board and interface share one 2D camera. Most layout work starts in [`window
 
 Each cell spans 128 design units. The board is 1,024 units square, with its top left at `(688, 46)`. For example, the center of row 0, column 0 is `(752, 110)`. [`cell_at`](../src/game/mod.rs) subtracts the board origin, divides by the cell size, floors and checks bounds.
 
-`Orientation::best_for` chooses the arrangement that fits the larger board in the window. Landscape wins ties. The camera fits a 1920 × 1224 minimum view in landscape, including margins for the bars and replay button. Portrait frames the same board with status above and controls below. `Headroom` adds 160 units above for Poker, which has more to show. Changing orientation moves the camera and changes which UI entities are visible. The board coordinates stay fixed.
+`Orientation::best_for` chooses the arrangement that fits the larger board in the window. Landscape wins ties. The camera fits a 1920 × 1224 minimum view in landscape, including margins for the bars and replay button. Portrait frames the same board with status above and controls below. `Headroom` adds room above for Poker, Blitz and Alchemy Blitz, which have more to show. Changing orientation moves the camera and changes which UI entities are visible. The board coordinates stay fixed.
 
 ## Changing the interface
 
@@ -29,7 +29,7 @@ Each cell spans 128 design units. The board is 1,024 units square, with its top 
 | Result, statistics and leaderboard | [Result](../src/ui/result.rs) |
 | Panel borders and the glow around the pointer | [Panel logic](../src/ui/kit/panel.rs), [panel shader](../src/ui/kit/panel.wesl) |
 | Score and values that follow the game | [Status](../src/ui/status.rs) |
-| What only one variant shows, such as the level, the multiplier or the hand | [Panels of each variant](../src/ui/modes/mod.rs) |
+| What only one variant shows, such as the level, the multiplier or the hand | [Panels of each variant](../src/ui/modes/mod.rs), [the multiplier panel](../src/ui/modes/tracker.rs) of both blitz modes |
 | Gem and cascade counts | [Counts](../src/ui/counts.rs) |
 | Progress and ignition bars, clock and speed bonus | [Meter logic](../src/ui/meter.rs), [meter shader](../src/ui/meter.wesl) |
 

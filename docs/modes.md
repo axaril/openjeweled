@@ -8,7 +8,7 @@ Choose a variant on the [title screen](../src/ui/title.rs). [`ModeInfo`](../src/
 | --- | --- | --- | --- |
 | Goal | Advance through levels | Score before time runs out | Score and turn every tile gold to earn more time |
 | Starting time | Unlimited | 1:00 | 2:30 |
-| Base point factor | Current level | ×5 | ×5 × board multiplier |
+| Base point factor | Current level | ×5 × combo multiplier | ×5 × board multiplier |
 | No moves left | Ends play unless the level is complete | Recolor while time remains | Same as Blitz |
 | Resume | Yes | Yes | Yes |
 | Instant replay | Yes | No | No |
@@ -57,6 +57,18 @@ A card adds 100 points for each Flame that its match made and 250 for each Light
 
 [Blitz](../src/sim/modes/blitz.rs) and Alchemy each hold a [`Timed`](../src/sim/modes/timed.rs) part with the clock, the speed bonus and the ending. Neither builds on the other. The timed rules hold back both the clock and board input until the board has been settled for half a second, after the opening drop or on resuming a saved game. `Started` then shows “Go!”, and both begin together. The menu works throughout. A settled board with no move while play continues gets new colors and emits `Shuffled`. This differs from Classic's level shuffle, which rearranges the gems.
 
+### The combo multiplier
+
+Only Blitz has the [combo multiplier](../src/sim/modes/combo.rs). It starts at ×1 and rises with matches made without a mistake, up to ×10. [Its panel](../src/ui/modes/blitz.rs), below the score or above it in portrait, shows how many matches it takes to the next.
+
+| Multiplier | ×1 | ×2 | ×3 | ×4 to ×10 |
+| --- | --- | --- | --- | --- |
+| Matches to fill it | 4 | 8 | 16 | 32 |
+
+- Every match counts, cascades included. Setting off a Hypercube is neither a match nor a mistake.
+- A mistake is a swap that goes back because it matches nothing. If it would have matched when it began, but something else changed the board meanwhile, it does not count as one. The first one resets the progress to 0 at the same multiplier. Each further one without a match in between lowers the multiplier by one, but never below ×1.
+- A new multiplier applies from the next tick, to the speed bonus as well. After `TimeUp` it no longer changes, but still multiplies the last moves and the final hurrah.
+
 ### Three kinds of time
 
 | Timer | When it advances |
@@ -83,11 +95,13 @@ If specials remain, the [final hurrah](../src/sim/modes/hurrah.rs) waits for a s
 - Flame blasts flip the tiles behind their immediate victims and the center unless the center was already matched. Lightning, Supernovas and Hypercubes flip tiles as individual strikes break gems.
 - Different events can advance the same tile again. A falling victim counts at its rounded visible height.
 
-When every tile is gold, the game waits for matching and destruction to finish. `BoardGilded` resets all tiles to Base, raises the board multiplier by one from its initial ×1 and awards time before that tick's clock update.
+When every tile is gold, the game waits for matching and destruction to finish. All tiles go back to Base, the board multiplier rises by one from its initial ×1, and time is awarded before that tick's clock update. `MultiplierRaised` reports the new multiplier, as in Blitz, and `BoardGilded` the time.
 
 | Board completed | 1 | 2 | 3 | 4 | 5 | 6 and later |
 | --- | --- | --- | --- | --- | --- | --- |
 | Time earned | 105 s | 60 s | 30 s | 25 s | 20 s | 15 s |
+
+[Its panel](../src/ui/modes/alchemy.rs) shows the multiplier and how many tiles are gold. Gold fills the bar over a gray layer for the tiles that are at least Lead.
 
 The clock caps at **5:00**. Completing a board after `TimeUp` can still increase the multiplier, but earns no time. The new multiplier applies to later awards. Points already earned on the finishing tick keep the old multiplier.
 

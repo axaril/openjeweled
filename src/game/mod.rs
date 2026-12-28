@@ -301,7 +301,7 @@ impl Game {
         }
     }
 
-    /// Only alchemy blitz has one.
+    /// Only blitz and alchemy blitz have one.
     pub fn multiplier(&self) -> Option<u32> {
         self.session.sim().multiplier()
     }

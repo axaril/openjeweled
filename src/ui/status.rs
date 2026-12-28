@@ -82,6 +82,12 @@ impl Field {
 /// The most points that a move has scored.
 pub const BEST_MOVE: Field = Field::new(|game| Some(game.stats().best_move), with_commas);
 
+/// What all points are multiplied by. Without the cross, which the font does not have.
+pub const MULTIPLIER: Field = Field::new(
+    |game| game.visible_sim().multiplier(),
+    |multiplier| multiplier.to_string(),
+);
+
 /// What is in the lighter square at the end of the strip with the score.
 pub struct Badge {
     pub field: Field,
@@ -135,16 +141,11 @@ fn setup(mut commands: Commands) {
 
 /// The score, for a way to play that has it in the usual place.
 pub fn spawn_score(painter: &mut Painter, places: &Places, badge: Option<Badge>) {
-    let (area, scale) = (places.score, places.scale);
+    let area = places.score;
     let (left, mut width) = places.inside(area);
     painter.panel(panel::strip(area));
     if let Some(badge) = badge {
-        let margin = BADGE_MARGIN * scale;
-        let side = area.height() - 2.0 * margin;
-        let middle = Vec2::new(area.max.x - margin - side / 2.0, area.center().y);
-        painter.spawn(middle, Sprite::from_color(BADGE, Vec2::splat(side)));
-        spawn_badge_number(painter, &badge, middle, BADGE_NUMBER * scale);
-        width -= side + margin;
+        width -= spawn_badge(painter, area, &badge);
     }
     painter.label("SCORE", left);
     spawn_score_number(painter, left, width);
@@ -155,6 +156,16 @@ pub fn spawn_score_number(painter: &mut Painter, heading: Vec2, width: f32) {
     let below = heading + Vec2::Y * NUMBER_BELOW * painter.scale();
     let score = ScoreText::new(NUMBER * painter.scale(), width);
     painter.text_from(below, "0", NUMBER, INK).insert(score);
+}
+
+/// A badge at the right end of the strip `area`. Returns how much of its width that takes.
+pub fn spawn_badge(painter: &mut Painter, area: Rect, badge: &Badge) -> f32 {
+    let margin = BADGE_MARGIN * painter.scale();
+    let side = area.height() - 2.0 * margin;
+    let middle = Vec2::new(area.max.x - margin - side / 2.0, area.center().y);
+    painter.spawn(middle, Sprite::from_color(BADGE, Vec2::splat(side)));
+    spawn_badge_number(painter, badge, middle, BADGE_NUMBER * painter.scale());
+    side + margin
 }
 
 fn spawn_badge_number(painter: &mut Painter, badge: &Badge, mut middle: Vec2, size: f32) {

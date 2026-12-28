@@ -6,7 +6,7 @@ use crate::{
     sim::{SavedSim, TICK_HZ, Variant},
     ui::{
         BEST_MOVE, Field, clock,
-        modes::{alchemy, classic, poker},
+        modes::{alchemy, classic, poker, tracker},
     },
 };
 
@@ -28,6 +28,8 @@ pub struct ModeInfo {
     pub has_counts: bool,
     /// In portrait, how much more room its panels need above the board than usual.
     pub headroom: f32,
+    /// In landscape, how much room its panels need between the score and those counts.
+    pub above_counts: f32,
 }
 
 const CLASSIC: ModeInfo = ModeInfo {
@@ -39,6 +41,7 @@ const CLASSIC: ModeInfo = ModeInfo {
     progress: Some(Game::level_progress),
     has_counts: true,
     headroom: 0.0,
+    above_counts: 0.0,
 };
 
 const POKER: ModeInfo = ModeInfo {
@@ -56,6 +59,7 @@ const POKER: ModeInfo = ModeInfo {
     progress: None,
     has_counts: false,
     headroom: poker::HEADROOM,
+    above_counts: 0.0,
 };
 
 const BLITZ: ModeInfo = ModeInfo {
@@ -66,7 +70,8 @@ const BLITZ: ModeInfo = ModeInfo {
     results: &[("BEST MOVE", BEST_MOVE)],
     progress: Some(Game::last_minute),
     has_counts: true,
-    headroom: 0.0,
+    headroom: tracker::HEADROOM,
+    above_counts: tracker::ABOVE_COUNTS,
 };
 
 const ALCHEMY: ModeInfo = ModeInfo {
@@ -80,7 +85,8 @@ const ALCHEMY: ModeInfo = ModeInfo {
     ],
     progress: Some(Game::last_minute),
     has_counts: true,
-    headroom: 0.0,
+    headroom: tracker::HEADROOM,
+    above_counts: tracker::ABOVE_COUNTS,
 };
 
 fn time_left(saved: &SavedSim) -> String {

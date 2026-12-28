@@ -136,7 +136,10 @@ pub enum Event {
     /// One or more gems have landed on this tick, on another gem or at the bottom.
     Landed,
     /// The swap made no match, and the gems are going back.
-    SwapRejected,
+    SwapRejected {
+        /// Whether it would have made a match when it began, but something else changed the board meanwhile.
+        was_spoiled: bool,
+    },
     /// A move and all its cascades have finished.
     MoveFinished {
         move_id: MoveId,
@@ -166,6 +169,12 @@ pub enum Event {
     },
     /// The ignition meter is full. For a while each match made by a swap explodes.
     BlazingSpeed,
+    /// Enough matches have been made without a mistake in blitz, or the whole board is gold in alchemy blitz,
+    /// where [`Event::BoardGilded`] follows on the same tick.
+    MultiplierRaised {
+        /// What all points are multiplied by from now on.
+        multiplier: u32,
+    },
     /// In alchemy blitz, a match or an explosion has turned these tiles, spreading from here.
     Flipped {
         from: Pos,
@@ -177,8 +186,6 @@ pub enum Event {
     /// The last tile, turned from here, has made the whole board gold. All tiles have started over.
     BoardGilded {
         from: Pos,
-        /// What all points are multiplied by from now on.
-        multiplier: u32,
         /// How much time it has added, in ticks. Less than it earns if the clock is nearly full, and
         /// none once the time is up.
         reward: u32,

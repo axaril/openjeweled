@@ -50,7 +50,11 @@ impl Sim {
             depth: 0,
         };
         self.next_move += 1;
-        self.active.push(ActiveMove::new(cause.move_id));
+        let was_good = self.would_match(swap);
+        self.active.push(ActiveMove {
+            was_good,
+            ..ActiveMove::new(cause.move_id)
+        });
         if !self.trigger_hypercube(swap, cause) {
             self.begin_swap(swap, cause, false);
         }
@@ -94,10 +98,14 @@ impl Board {
         for (a, b, returning) in done {
             self.exchange(a, b);
             if !returning && self.is_swap_wasted(a, b) {
-                if let Some(cause) = self.gem(a).and_then(|gem| gem.cause) {
+                let cause = self.gem(a).and_then(|gem| gem.cause);
+                if let Some(cause) = cause {
                     self.begin_swap(Swap { from: a, to: b }, cause, true);
                 }
-                events.push(Event::SwapRejected);
+                let id = cause.map(|cause| cause.move_id);
+                events.push(Event::SwapRejected {
+                    was_spoiled: self.active.iter().any(|m| Some(m.id) == id && m.was_good),
+                });
             } else {
                 self.swapped.extend([a, b]);
             }
@@ -116,6 +124,15 @@ impl Board {
                 gem.state = GemState::Free;
             }
         }
+    }
+
+    /// Whether this swap would make a match if nothing else changed until it completes.
+    fn would_match(&self, Swap { from, to }: Swap) -> bool {
+        let mut colors = self.colors_at_rest();
+        let color = colors[from.row][from.col];
+        colors[from.row][from.col] = colors[to.row][to.col];
+        colors[to.row][to.col] = color;
+        makes_match(&colors, from) || makes_match(&colors, to)
     }
 
     /// Whether the gems that have just traded places must go back, as they made no match.

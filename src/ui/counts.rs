@@ -11,6 +11,7 @@ use crate::{
     game::{Game, Perform},
     graphics::effects::GOLDEN,
     sim::Sim,
+    window::layout::{Orientation, at, z},
 };
 use bevy::{
     prelude::*,
@@ -69,6 +70,8 @@ impl Kind {
 #[derive(Component)]
 struct Counter {
     kind: Kind,
+    /// Where it is, unless the way to play has a panel there.
+    place: Vec2,
     /// The count on the last frame.
     last: u32,
     /// Seconds since it last went up.
@@ -76,9 +79,10 @@ struct Counter {
 }
 
 impl Counter {
-    fn new(kind: Kind) -> Self {
+    fn new(kind: Kind, place: Vec2) -> Self {
         Self {
             kind,
+            place,
             last: 0,
             age: HOLD + FADE,
         }
@@ -118,7 +122,7 @@ fn setup(mut commands: Commands) {
             painter.spawn(
                 right,
                 (
-                    Counter::new(kind),
+                    Counter::new(kind, right),
                     text("", size, NUMBER_SPACING, kind.color().with_alpha(0.0)),
                     shadow(size, SHADOW, 0.0),
                     Anchor::CENTER_RIGHT,
@@ -133,16 +137,14 @@ fn show(
     time: Res<Time>,
     mut actions: MessageReader<Perform>,
     mut was_replaying: Local<bool>,
-    mut counters: Query<
-        (
-            &mut Counter,
-            &mut Text2d,
-            &mut TextColor,
-            &mut Text2dShadow,
-            &mut Transform,
-        ),
-        With<Shown>,
-    >,
+    mut counters: Query<(
+        &Shown,
+        &mut Counter,
+        &mut Text2d,
+        &mut TextColor,
+        &mut Text2dShadow,
+        &mut Transform,
+    )>,
 ) {
     // Those of another board would be out of place.
     let is_new = actions.read().any(|Perform(action)| action.changes_scene());
@@ -154,9 +156,9 @@ fn show(
     } else {
         time.delta_secs()
     };
-    for (mut counter, mut text, mut color, mut shadow, mut place) in &mut counters {
+    for (shown, mut counter, mut text, mut color, mut shadow, mut place) in &mut counters {
         if is_other {
-            *counter = Counter::new(counter.kind);
+            *counter = Counter::new(counter.kind, counter.place);
         }
         let count = counter.kind.count(game.visible_sim());
         if counter.follow(count, seconds) {
@@ -169,10 +171,12 @@ fn show(
         if shadow.color != faded {
             shadow.color = faded;
         }
+        let lower = match shown.on {
+            Orientation::Landscape => game.variant().info().above_counts,
+            Orientation::Portrait => 0.0,
+        };
         let scale = Vec2::splat(counter.scale()).extend(1.0);
-        if place.scale != scale {
-            place.scale = scale;
-        }
+        place.set_if_neq(at(counter.place + Vec2::Y * lower, z::HUD).with_scale(scale));
     }
 }
 
@@ -183,7 +187,7 @@ mod tests {
     #[test]
     fn a_count_comes_up_once_it_is_high_enough() {
         for (kind, least) in [(Kind::Gems, 10), (Kind::Cascades, 3)] {
-            let mut counter = Counter::new(kind);
+            let mut counter = Counter::new(kind, Vec2::ZERO);
             assert!(!counter.follow(least - 1, 0.1), "{kind:?}");
             assert_eq!(counter.alpha(), 0.0);
             assert!(counter.follow(least, 0.1), "{kind:?}");
@@ -193,7 +197,7 @@ mod tests {
 
     #[test]
     fn a_count_is_renewed_as_it_goes_up_and_fades_otherwise() {
-        let mut counter = Counter::new(Kind::Cascades);
+        let mut counter = Counter::new(Kind::Cascades, Vec2::ZERO);
         assert!(counter.follow(3, 0.0));
         assert!(!counter.follow(3, HOLD + FADE / 2.0));
         assert!((0.4..0.6).contains(&counter.alpha()));

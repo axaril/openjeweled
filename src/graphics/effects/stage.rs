@@ -187,15 +187,21 @@ impl Stage<'_, '_> {
         }
     }
 
-    /// The whole board is gold, the last of it from here. `reward` is in ticks.
-    pub(super) fn show_gilding(&mut self, from: Pos, multiplier: u32, reward: u32) {
+    /// The whole board is gold, the last of it from here.
+    pub(super) fn show_gilding(&mut self, from: Pos) {
         self.warp(pos_center(from), GILD_WARP_LIFE, GILD_WARP_SIZE);
+    }
+
+    /// The multiplier has gone up. `reward` is the time that came with it, in ticks.
+    pub(super) fn show_multiplier(&mut self, multiplier: u32, reward: u32) {
         let mut text = format!("Multiplier x{multiplier}");
+        let mut life = 1.6;
         let left = seconds(reward).round() as u32;
         if left > 0 {
+            life = 2.4;
             text += &format!("\n+{}:{:02}", left / 60, left % 60);
         }
-        self.announce_above(&text, 2.4);
+        self.announce_above(&text, life);
     }
 
     /// A hand of poker is full.

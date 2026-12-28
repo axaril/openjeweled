@@ -178,9 +178,20 @@ fn swap_without_a_match_goes_back() {
     let before = sim.colors_where(|_| true);
     assert!(sim.swap(swap((0, 0), (0, 1))));
     let events = settle(&mut sim);
-    assert!(events.contains(&Event::SwapRejected));
+    assert!(events.contains(&Event::SwapRejected { was_spoiled: false }));
     assert_eq!(sim.colors_where(|_| true), before);
     assert_eq!(sim.score, 0);
+}
+
+#[test]
+fn a_swap_is_spoiled_if_its_match_goes_away_meanwhile() {
+    let mut sim = board(PLAIN);
+    assert!(sim.swap(swap((7, 2), (6, 2))));
+    // One of the gems that it would match changes.
+    sim.step();
+    sim.gem_mut(Pos::new(7, 0)).unwrap().color = 6;
+    let events = settle(&mut sim);
+    assert!(events.contains(&Event::SwapRejected { was_spoiled: true }));
 }
 
 #[test]
@@ -685,7 +696,11 @@ fn a_hypercube_destroys_the_colour_it_is_swapped_with() {
         assert_eq!((blast.y, blast.col), (3.0, 3));
         assert_eq!(sim.gem(Pos::new(3, 3)).unwrap().id, cube);
         assert!(!sim.can_swap(pair));
-        assert!(!events.contains(&Event::SwapRejected));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, Event::SwapRejected { .. }))
+        );
         assert_eq!(blast.targets.len(), doomed.len());
         let swapped = blast.swapped.unwrap();
         assert_eq!((swapped.y, swapped.col), (3.0, 4));

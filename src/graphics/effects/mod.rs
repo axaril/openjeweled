@@ -86,11 +86,10 @@ fn spawn(
             Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::Started => stage.announce("Go!", 1.2),
             Event::TimeUp => stage.announce("Time's up!", 1.8),
-            Event::BoardGilded {
-                from,
-                multiplier,
-                reward,
-            } => stage.show_gilding(*from, *multiplier, *reward),
+            Event::MultiplierRaised { multiplier } => {
+                stage.show_multiplier(*multiplier, reward_in(&events));
+            }
+            Event::BoardGilded { from, .. } => stage.show_gilding(*from),
             Event::HandSettled {
                 rank,
                 points,
@@ -106,7 +105,10 @@ fn spawn(
             Event::SpeedBonus { .. } => {}
             // `graphics/board/tiles.rs` turns them.
             Event::Flipped { .. } => {}
-            Event::Landed | Event::SwapRejected | Event::MoveFinished { .. } | Event::GameOver => {}
+            Event::Landed
+            | Event::SwapRejected { .. }
+            | Event::MoveFinished { .. }
+            | Event::GameOver => {}
         }
     }
 }
@@ -118,6 +120,15 @@ fn bonus_for(m: &Match, later: &[&Event]) -> u32 {
         _ => None,
     });
     bonus.unwrap_or(0)
+}
+
+/// The time that a board of gold has earned along with a multiplier, in ticks, or 0.
+fn reward_in(events: &[&Event]) -> u32 {
+    let reward = events.iter().find_map(|event| match event {
+        Event::BoardGilded { reward, .. } => Some(*reward),
+        _ => None,
+    });
+    reward.unwrap_or(0)
 }
 
 /// The text of a compliment. A better one takes its place.

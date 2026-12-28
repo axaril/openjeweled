@@ -163,13 +163,17 @@ impl Alchemy {
             self.finished_from = last;
         }
         if !is_matching && let Some(from) = self.finished_from.take() {
-            events.push(self.gild(from));
+            let reward = self.gild();
+            events.push(Event::MultiplierRaised {
+                multiplier: self.multiplier(),
+            });
+            events.push(Event::BoardGilded { from, reward });
         }
     }
 
-    /// Reward a board that is all gold, and start over with the next. `from` is where its last tile
-    /// was turned.
-    fn gild(&mut self, from: Pos) -> Event {
+    /// Reward a board that is all gold, and start over with the next. Returns how much time it has
+    /// added.
+    fn gild(&mut self) -> u32 {
         // Once the time is up it is, however well the final hurrah goes.
         let reward = if self.timed.is_time_up() {
             0
@@ -180,11 +184,7 @@ impl Alchemy {
         self.timed.add_time(reward);
         self.boards += 1;
         self.tiles = Default::default();
-        Event::BoardGilded {
-            from,
-            multiplier: self.multiplier(),
-            reward,
-        }
+        reward
     }
 }
 
@@ -207,6 +207,7 @@ impl ModeRules for Alchemy {
                 tiles: self.tiles,
                 boards: self.boards,
             }),
+            combo: None,
         }
     }
 
@@ -222,6 +223,10 @@ impl ModeRules for Alchemy {
     fn after_swaps(&mut self, board: &mut Board, swaps: &[SwapOutcome], events: &mut Vec<Event>) {
         let factor = self.multiplier();
         self.timed.credit_swaps(factor, board, swaps, events);
+    }
+
+    fn multiplier(&self) -> Option<u32> {
+        Some(self.multiplier())
     }
 
     fn timed(&self) -> Option<&Timed> {
@@ -247,9 +252,10 @@ impl Sim {
         Some(self.alchemy()?.tiles[p.row][p.col])
     }
 
-    /// What the boards turned to gold multiply all points by, from 1. Only in alchemy blitz.
-    pub fn multiplier(&self) -> Option<u32> {
-        self.alchemy().map(Alchemy::multiplier)
+    /// How many tiles have become this metal, or a better one since. Only in alchemy blitz.
+    pub fn tiles_turned(&self, metal: Metal) -> Option<usize> {
+        let tiles = self.alchemy()?.tiles.iter().flatten();
+        Some(tiles.filter(|tile| **tile >= metal).count())
     }
 }
 
@@ -409,6 +415,16 @@ mod tests {
     }
 
     #[test]
+    fn tiles_that_are_gold_have_been_lead_as_well() {
+        let mut sim = alchemy_board();
+        let turned = |sim: &Sim| [Metal::Lead, Metal::Gold].map(|metal| sim.tiles_turned(metal));
+        assert_eq!(turned(&sim), [Some(0), Some(0)]);
+        gild_all_but_the_bottom(&mut sim);
+        assert_eq!(turned(&sim), [Some(64), Some(56)]);
+        assert_eq!(turned(&Sim::new(1, Variant::Blitz)), [None, None]);
+    }
+
+    #[test]
     fn a_board_of_gold_earns_time_and_a_multiplier_and_starts_over() {
         let mut multiplier = 1;
         let mut earned = Vec::new();
@@ -427,14 +443,13 @@ mod tests {
                 let before = sim.time_left().unwrap();
                 let events = sim.step();
                 let gilded = events.iter().find_map(|e| match e {
-                    Event::BoardGilded {
-                        multiplier, reward, ..
-                    } => Some((*multiplier, *reward)),
+                    Event::BoardGilded { reward, .. } => Some(*reward),
                     _ => None,
                 });
-                if let Some((now, reward)) = gilded {
+                if let Some(reward) = gilded {
                     multiplier += 1;
-                    assert_eq!((now, sim.multiplier()), (multiplier, Some(multiplier)));
+                    assert!(events.contains(&Event::MultiplierRaised { multiplier }));
+                    assert_eq!(sim.multiplier(), Some(multiplier));
                     earned.push(reward / 120);
                     // The clock goes on at once.
                     break before + reward - 1;
