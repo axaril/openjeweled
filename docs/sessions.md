@@ -34,7 +34,7 @@ The [leaderboard](../src/game/scores.rs) takes a game when it ends, and the save
 
 ## Replays
 
-[`Session`](../src/game/replay.rs) keeps recent snapshots and a log of inputs, each with the tick it follows. A replay runs a separate `Sim` from a snapshot while the live session waits. The board and clock show the copy through `visible_sim()`, but `Game::score()` remains the live score.
+[`Session`](../src/game/replay.rs) keeps recent snapshots and a log of inputs, each with the tick it follows. A replay runs a separate `Sim` from a snapshot while the live session waits. The board, the clock, the score and the level beside it show the copy through `visible_sim()`. `Game::level()` remains that of the live game, as the scenery and the level-up sound follow it.
 
 **In Classic and Stratamax**, a move that earns [a high enough compliment](scoring.md#compliments) can be replayed once it and the moves overlapping it have finished. The offer expires after a few more swaps.
 

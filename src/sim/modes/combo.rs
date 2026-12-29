@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn each_multiplier_takes_its_number_of_matches() {
         let mut total = 0;
-        for (multiplier, goal) in [4, 8, 16, 32, 32, 32, 32, 32, 32].into_iter().enumerate() {
+        for (multiplier, goal) in [4, 8, 16, 24, 24, 32, 32, 32, 32].into_iter().enumerate() {
             let multiplier = multiplier as u32 + 1;
             assert_eq!(after(total).multiplier(), multiplier);
             assert_eq!(after(total).progress(), (0, goal));

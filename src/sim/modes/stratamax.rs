@@ -353,7 +353,7 @@ mod tests {
     }
 
     #[test]
-    fn the_board_is_kept_between_levels() {
+    fn the_gems_are_shuffled_between_levels() {
         let mut sim = game(PLAIN, 1, 2_499, 30);
         make_special(&mut sim, 0, 7, SpecialKind::Lightning);
         match_three(&mut sim);
@@ -361,12 +361,22 @@ mod tests {
         while !sim.is_level_over() {
             sim.step();
         }
-        let gems = |sim: &Sim| -> Vec<_> { sim.gems().map(|(p, gem)| (p, gem.id)).collect() };
-        let (before, looks) = (gems(&sim), colors(&sim));
+        let places = |sim: &Sim| -> Vec<_> { sim.gems().map(|(p, gem)| (p, gem.id)).collect() };
+        // Which gems there are, wherever they lie.
+        let gems = |sim: &Sim| {
+            let gems = sim.gems();
+            let mut gems: Vec<_> = gems
+                .map(|(_, gem)| (gem.id, gem.color, gem.is_lightning()))
+                .collect();
+            gems.sort_unstable_by_key(|gem| gem.0);
+            gems
+        };
+        let (before, kept) = (places(&sim), gems(&sim));
+        assert!(kept.iter().any(|gem| gem.2));
         assert_eq!(sim.bank().unwrap().cost, 4);
         assert!(sim.next_level() && !sim.next_level());
-        assert_eq!((gems(&sim), colors(&sim)), (before, looks));
-        assert!(sim.gem(Pos::new(0, 7)).unwrap().is_lightning());
+        assert_ne!(places(&sim), before);
+        assert_eq!(gems(&sim), kept);
         let bank = sim.bank().unwrap();
         assert_eq!((sim.level(), bank.gems, bank.cost), (Some(2), 39, 5));
         assert_eq!(sim.level_progress(), Some(0.0));

@@ -487,6 +487,9 @@ fn the_result_of_a_timed_game_has_a_replay_of_the_best_move() {
             // The clock is that of the move, and goes on from there.
             let shown = (game.seconds_left().unwrap(), game.time_part().unwrap());
             assert!(shown.0 > 0 && shown.1 > 0.0);
+            // So is the score, which the move then adds to.
+            let before = game.score();
+            assert!(before < score);
             let mut points = None;
             while game.is_replaying() {
                 assert!(game.time_part().unwrap() <= shown.1);
@@ -497,6 +500,7 @@ fn the_result_of_a_timed_game_has_a_replay_of_the_best_move() {
                     assert_ne!(event, Event::GameOver, "it would be entered again");
                     if let Event::MoveFinished { points: p, .. } = event {
                         points = Some(p);
+                        assert!(game.score() >= before + p);
                     }
                 }
             }

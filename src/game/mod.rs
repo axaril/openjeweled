@@ -248,8 +248,9 @@ impl Game {
         }
     }
 
+    /// During a replay it is that of the replay.
     pub fn score(&self) -> u32 {
-        self.session.sim().score
+        self.visible_sim().score
     }
 
     pub fn stats(&self) -> &Stats {
@@ -275,14 +276,14 @@ impl Game {
         self.scenery
     }
 
-    /// Only classic and stratamax have levels.
+    /// Only classic and stratamax have levels. Always that of the live game, as the scenery follows it.
     pub fn level(&self) -> Option<u32> {
         self.session.sim().level()
     }
 
-    /// From 0 to 1, if there are levels.
+    /// From 0 to 1, if there are levels. During a replay it is that of the replay.
     pub fn level_progress(&self) -> Option<f32> {
-        self.session.sim().level_progress()
+        self.visible_sim().level_progress()
     }
 
     /// See [`Sim::favor`].

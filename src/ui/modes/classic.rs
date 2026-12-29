@@ -11,7 +11,8 @@ use crate::{
 };
 use bevy::prelude::*;
 
-pub const LEVEL: Field = Field::new(|game| game.level(), |level| level.to_string());
+/// That of the replay during one, like the score beside it.
+pub const LEVEL: Field = Field::new(|game| game.visible_sim().level(), |level| level.to_string());
 
 pub const LEVEL_BADGE: Badge = Badge {
     field: LEVEL,

@@ -227,16 +227,19 @@ fn show_hint_charge(game: Res<Game>, mut lines: Query<(&Filling, &mut Sprite), W
 fn update_score(
     game: Res<Game>,
     time: Res<Time>,
+    mut was_replaying: Local<bool>,
     mut scores: Query<(&mut Text2d, &mut TextFont, &mut ScoreText)>,
 ) {
     let target = game.score() as f32;
+    // Nothing is scored by going to a replay or back, so that is not counted up.
+    let is_cut = std::mem::replace(&mut *was_replaying, game.is_replaying()) != game.is_replaying();
     for (mut text, mut font, mut score) in &mut scores {
         if score.shown == target {
             continue;
         }
         // Count up to the new score, but drop to zero at once for a new game.
         let step = (target - score.shown) * (time.delta_secs() * 8.0).min(1.0);
-        score.shown = if target - score.shown < 1.0 {
+        score.shown = if is_cut || target - score.shown < 1.0 {
             target
         } else {
             score.shown + step.max(0.5)
