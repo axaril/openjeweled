@@ -2,33 +2,27 @@
 
 Begilded is a live match-3 game written in Rust with Bevy. You can start a second swap while the first move is still clearing gems elsewhere. That overlap explains several design choices, from tracking the cause of each empty cell to recording the exact tick of each replay input.
 
-## Find a topic
+These guides cover behavior that spans several files, the reasons behind it, and how to make common changes. Exact numbers and the details of each part are in the code and its comments.
 
-| Guide | Questions it answers |
+| Guide | Contents |
 | --- | --- |
-| [Game rules](rules.md) | Which swaps work? How do falling gems, specials and cascades interact? |
-| [Game modes](modes.md) | What changes between Classic, Poker, Blitz and Alchemy Blitz? When does the clock stop? |
-| [Scoring](scoring.md) | How much is a match worth? Which multipliers apply? What earns an instant replay? |
-| [Architecture](architecture.md) | Who owns the board? How does a press become a simulation event? |
-| [Saves and replays](sessions.md) | What survives a restart? How can a replay show an earlier board without changing the score? |
-| [Layout, graphics and sound](presentation.md) | Where do controls, shaders, effects and audio cues come from? |
-| [Development](development.md) | How do I build, test, reproduce a board or capture a demo? |
+| [Game rules](rules.md) | Swaps, matches, special gems and cascades |
+| [Game modes](modes.md) | Classic, Poker, Blitz and Alchemy Blitz, and how to add a mode |
+| [Scoring](scoring.md) | Which move gets the points, multipliers and compliments |
+| [Architecture](architecture.md) | Modules, frame order and the simulation tick |
+| [Saves and replays](sessions.md) | What is stored, and how replays work |
+| [Layout, graphics and sound](presentation.md) | Interface, rendering, settings and music |
+| [Development](development.md) | Building, testing, debug setups and the demo |
 
-## First game
+## Controls
 
-From the repository root, run `cargo run --locked` with a Rust toolchain and the native build dependencies available. Choose **Classic** for untimed play. Match three gems of one color in a row or column. Try a line of four to create a Flame gem, then match it to clear nearby gems.
+Run `cargo run --locked` from the repository root. Click two neighboring gems or drag one to swap.
 
 | Input | Result |
 | --- | --- |
-| Click or tap two neighboring gems | Swap them. Select the same gem twice to put it down. |
-| Drag a gem | Swap along the dominant axis after moving more than 40% of a cell. |
-| Arrow keys or WASD | Swap the gem under the pointer in that direction. |
-| Ctrl or Hint | Mark a possible move. |
-| Esc | Pause or resume, skip a replay, close the debug, settings or saved game dialog, or return from results to the title. |
-| Enter | Choose Classic at the title, continue the saved game when asked, or play the same variant again from results. |
-| R, Instant Replay or Watch Best Move | Watch an offered replay, or that of the best move in the result of a timed game. Press anywhere to skip it. |
-| M | Toggle sound. |
-
-## First code change
-
-Start with [`main.rs`](../src/main.rs) for plugin registration. For gameplay, read [`Sim::step`](../src/sim/mod.rs) alongside [the simulation tests](../src/sim/tests.rs). For a screen change, start with [`Places`](../src/ui/places.rs) and [`Orientation`](../src/window/layout.rs). The guides describe the behavior in this checkout and link to the code that defines it.
+| Arrow keys or WASD | Swap the gem under the pointer in that direction |
+| Ctrl | Hint |
+| Esc | Pause or resume, skip a replay, or close a dialog or the result |
+| Enter | Choose Classic at the title, continue a saved game when asked, or play again from the result |
+| R | Watch an offered replay |
+| M | Toggle sound |

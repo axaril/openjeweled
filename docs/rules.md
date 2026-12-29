@@ -1,58 +1,44 @@
 # Game rules
 
-[Project guide](README.md) · [Game modes](modes.md) · [Scoring](scoring.md)
+[Project guide](README.md)
 
-The [board](../src/sim/mod.rs) has **8 rows, 8 columns and 7 colors**. [`Pos::new(row, col)`](../src/sim/board/grid.rs) counts from zero at the upper left. Rows increase downward. Only horizontal and vertical neighbors can trade places.
+The board has 8 rows, 8 columns and 7 colors. Rows count from zero at the top.
 
-## What makes a swap work?
+## Swaps
 
-A player can move two ready gems while another part of the board is busy. [`Sim::can_swap`](../src/sim/board/swapping.rs) checks that the variant still allows moves, the positions are adjacent, and both gems are ready. Ready means resting at their destination, free of a fuse and outside a waiting match. [`Game`](../src/game/mod.rs) also requires active play and blocks board input during Lightning, Supernova and Hypercube strikes. A Flame blast alone leaves unrelated swaps available.
+Two neighboring gems can be swapped while the rest of the board is busy, as long as both are at rest and not about to be destroyed. Lightning, Supernova and Hypercube strikes block all board input. A Flame blast does not.
 
-An ordinary swap takes 24 ticks at normal speed. The game checks for a line through either exchanged gem **when the swap completes**. If neither matches, `SwapRejected` signals the return journey, and whether the swap would have matched when it began. A gem already doomed by an explosion can finish the exchange without reversing. A swap that starts and later reverses still has a move ID. An attempt refused before it starts has none.
+Whether a swap matches is decided **when it completes**, not when it begins. Another move can therefore spoil it on the way, or help it. `SwapRejected` tells whether it would have matched at the start, because Blitz does not count a spoiled swap as a mistake. A swap that goes back still has a move ID.
 
-**Hints** use `available_moves` to find matching exchanges among ready gems and legal Hypercube swaps. `suggest_move` indexes that list using the current tick. A successful hint lasts up to four seconds and starts a 2.5-second cooldown. If a cascade leaves no suggestion right now, asking costs no cooldown.
+## Matches
 
-## Lines and intersections
+Lines that share a gem form one group. Adjacent parallel lines stay separate unless another line connects them.
 
-[Matching](../src/sim/board/matching.rs) finds maximal runs of at least three equal colors, scanning rows before columns. Lines that share a gem form one group. Adjacent parallel lines stay separate unless another line connects them. Hypercubes have no matching color.
-
-| Shape | What remains |
+| Shape | Special gem |
 | --- | --- |
-| Three in a straight line | No special |
-| Four in a straight line | One Flame |
-| Five in a straight line | One Hypercube |
-| Six or more in a straight line | One Supernova |
-| Intersecting lines, including L, T and + | One Lightning, plus the usual special for each line of four or more |
+| Four in a line | Flame |
+| Five in a line | Hypercube |
+| Six or more in a line | Supernova |
+| Crossing lines (L, T or +) | Lightning, plus the usual one for each line of four or more |
 
-For example, this T contains six red gems. Its arms share a single cell. It scores as one six-gem match and leaves both a Lightning and a Flame.
+A match can [wait](../src/sim/board/waiting.rs) for a visible falling gem that would make it better, such as a fifth red about to land beside four. This is decided anew on every tick.
 
-```text
-R R R R
-. R . .
-. R . .
-```
+## Special gems
 
-[Clearing](../src/sim/board/clearing.rs) chooses the first swapped cell in the group as its origin, then falls back to a crossing or the middle cell in row-major order. The first special appears at the origin. Additional ones use free cells near the centers of their lines. If an existing special occupies a cell that earns another, the old one fires and the new one survives that tick.
-
-A [waiting match](../src/sim/board/waiting.rs) can grow. For example, a swap completes four reds while a visible fifth red is about to land at one end. The game can wait and award a Hypercube. A falling sixth gem can turn a five into a Supernova the same way. The predicted group must contain the current group, add gems and earn at least as many specials. The prediction is checked every tick. Holes and doomed gems below a falling candidate make its landing uncertain.
-
-## Special gems in motion
-
-| Special | How it fires | Effect |
+| Special | Set off by | Destroys |
 | --- | --- | --- |
-| Flame | Match its color or hit it with another special | Blasts a 3 × 3 area centered on itself on a stationary board. |
-| Lightning | Match its color or trigger it in a chain | Strikes along its entire row and column, breaking targets outward from the center. |
-| Supernova | Match its color or trigger it in a chain | Strikes three rows and three columns, its own and those on either side, outward from the center. |
-| Hypercube | Swap with any ready neighbor | Both stay in place. The cube targets the partner's color. Two cubes together target all colors. |
+| Flame | A match or another special | 3 × 3 area |
+| Lightning | A match or another special | Its row and column |
+| Supernova | A match or another special | Three rows and three columns |
+| Hypercube | A swap with any gem, or another special | All gems of that color. Two swapped with each other destroy all colors. |
 
-A Hypercube hit by another blast takes the triggering color. [Explosions](../src/sim/specials/explosions.rs) use actual gem heights, so a falling gem can be hit on the way past. Gems above the visible edge and those already marked for destruction are skipped. New specials are spared on the creation tick and protected from Flame blasts for 0.25 seconds.
+- Explosions hit gems where they are drawn, so a gem falling past is caught.
+- If a match earns a special where there already is one, the old one goes off and the new one stays.
+- New specials are briefly safe from Flame blasts.
+- Nothing starts to fall during strikes, or while a Flame is setting off another special. Gems already falling go on.
 
-A Flame that lights another special holds new falls during its 0.15-second fuse. Lightning, Supernovas and Hypercubes select targets up front and break them later. [Hypercube leaps](../src/sim/specials/leaps.rs) schedule the individual strikes. During a hold, existing falls can continue toward assigned destinations.
+## Falling and new gems
 
-## Cascades and new colors
+A gem belongs to its destination cell from the moment it starts to fall, while its height `y` catches up. `GemState::Free` therefore covers both falling and resting.
 
-A [gem](../src/sim/board/gem.rs) owns its destination cell while its height `y` catches up. `GemState::Free` therefore covers both falling and resting. Clearing gems support the column until they vanish. [Gravity](../src/sim/board/falling.rs) then assigns free gems to lower holes and fills openings at the top. New landings can make more matches for the same move.
-
-[Generation](../src/sim/board/generation.rs) draws colors in batches. A whole-board draw seeks a playable board without existing matches. Refills allow cascades. Where a move is required, the first five attempts favor a move that earns a special, then any move suffices. A surviving Hypercube supplies a move. From Classic level 2 onward, refills accept the first draw even if it leaves no moves.
-
-Generation has a retry limit. After 200 retries the last draw stands, so these preferences are not guarantees. [Game modes](modes.md) explains how each variant handles a settled board with no moves.
+New colors are drawn for a whole batch at once, and [drawn again](../src/sim/board/generation.rs) if the board has no move, preferring boards where a move earns a special. The number of draws is limited, so this is not a guarantee. From level 2 on, Classic takes the first draw, which is how its games end. The [modes](modes.md) differ in what happens to a board without moves.
