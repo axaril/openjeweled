@@ -22,7 +22,7 @@ Three enums are easy to confuse:
 
 ## A frame
 
-`Update` chains four sets: **Read** (pointer), **Buttons**, **Act** and **Draw**. A button claims a press by clearing `just_pressed`, so that the board does not see it. Buttons and keys send `Action` messages. [Transitions](../src/game/transition.rs) hold back actions that change the scene until the old one is covered. The others become `Perform` at once.
+`Update` chains four sets: **Read** (pointer), **Buttons**, **Act** and **Draw**. A button claims a press by clearing `just_pressed`, so that the board does not see it, and acts when it is released, if the pointer is still over it. Buttons and keys send `Action` messages. [Transitions](../src/game/transition.rs) hold back actions that change the scene until the old one is covered. The others become `Perform` at once.
 
 The simulation runs in `FixedUpdate` at 120 ticks per second, so a frame can have none or several. Playing advances the live session, replaying advances a copy, and all other modes leave it still.
 

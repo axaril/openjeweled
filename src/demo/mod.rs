@@ -143,11 +143,13 @@ impl Demo {
     fn next_pointer(&mut self) -> Option<Pointer> {
         let (position, pressed) = self.pointer.pop_front()?;
         let just_pressed = pressed && !self.was_pressed;
+        let just_released = !pressed && self.was_pressed;
         self.was_pressed = pressed;
         Some(Pointer {
             position: Some(position),
             just_pressed,
             pressed,
+            just_released,
         })
     }
 

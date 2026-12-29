@@ -12,6 +12,8 @@ pub struct Pointer {
     pub position: Option<Vec2>,
     pub just_pressed: bool,
     pub pressed: bool,
+    /// Not if a touch was cancelled, as by a gesture of the system.
+    pub just_released: bool,
 }
 
 pub fn plugin(app: &mut App) {
@@ -28,14 +30,19 @@ pub fn read_pointer(
 ) {
     let (camera, transform) = *camera;
     let touch = touches.iter().next();
-    let screen = touch.map(|t| t.position()).or(window.cursor_position());
+    let lifted = touches.iter_just_released().next();
+    let pressed = mouse.pressed(MouseButton::Left) || touch.is_some();
+    // A finger that was lifted still says where.
+    let finger = touch.or(lifted);
+    let screen = finger.map(|t| t.position()).or(window.cursor_position());
     *pointer = Pointer {
         position: screen
             .and_then(|p| camera.viewport_to_world_2d(transform, p).ok())
             .map(to_design),
         just_pressed: mouse.just_pressed(MouseButton::Left)
-            || touch.is_some_and(|t| touches.just_pressed(t.id())),
-        pressed: mouse.pressed(MouseButton::Left) || touch.is_some(),
+            || finger.is_some_and(|t| touches.just_pressed(t.id())),
+        pressed,
+        just_released: !pressed && (mouse.just_released(MouseButton::Left) || lifted.is_some()),
     };
 }
 

@@ -576,8 +576,9 @@ fn title() -> Vec<Step> {
         Check("nothing of the game can be used", |g| {
             g.is_at_title() && g.selected.is_none()
         }),
-        PointAt(CLASSIC),
-        Wait(0.2),
+        // What it is about is the longest.
+        PointAt(ALCHEMY),
+        Wait(0.5),
         Shot("19b-title-pointed-at"),
         PointNowhere,
         // Without a saved game, there is nothing to ask.
@@ -602,6 +603,9 @@ fn title() -> Vec<Step> {
         Wait(0.5),
         CheckOrientation(Orientation::Portrait),
         Shot("19e-title-portrait"),
+        PointAt(ALCHEMY),
+        Wait(0.5),
+        Shot("19e1-title-portrait-pointed-at"),
         Press(CLASSIC),
         Wait(0.7),
         Check("it asks whether to go on", |g| {

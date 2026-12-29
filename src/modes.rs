@@ -13,9 +13,9 @@ use crate::{
 /// All of this is needed for each way to play. The title screen, its dialogs, the saved games, the result
 /// and the screen of the game are made from it.
 pub struct ModeInfo {
-    /// Its button in the main menu, and the note at the end of that.
+    /// Its button in the main menu, and the line below the name of the game while the pointer is over that.
     pub label: &'static str,
-    pub note: &'static str,
+    pub about: &'static str,
     /// What a saved game is stored as. If this changes, players lose theirs.
     pub key: &'static str,
     /// How far a saved game is, to choose whether to go on with it.
@@ -34,7 +34,7 @@ pub struct ModeInfo {
 
 const CLASSIC: ModeInfo = ModeInfo {
     label: "CLASSIC",
-    note: "Enter",
+    about: "Original untimed ruleset.",
     key: "classic",
     how_far: |saved| format!("Level {}", saved.level().unwrap_or(1)),
     results: &[("BEST MOVE", BEST_MOVE), ("BEST LEVEL", classic::LEVEL)],
@@ -46,7 +46,7 @@ const CLASSIC: ModeInfo = ModeInfo {
 
 const POKER: ModeInfo = ModeInfo {
     label: "POKER",
-    note: "Hands",
+    about: "Make hands from matched gems.",
     key: "poker",
     how_far: |saved| format!("Hand {}", saved.hands().unwrap_or(0) + 1),
     // Moves score nothing, so there is no best one.
@@ -64,7 +64,7 @@ const POKER: ModeInfo = ModeInfo {
 
 const BLITZ: ModeInfo = ModeInfo {
     label: "BLITZ",
-    note: "1 minute",
+    about: "1 minute of blazing matches.",
     key: "blitz",
     how_far: time_left,
     results: &[("BEST MOVE", BEST_MOVE)],
@@ -76,7 +76,7 @@ const BLITZ: ModeInfo = ModeInfo {
 
 const ALCHEMY: ModeInfo = ModeInfo {
     label: "ALCHEMY",
-    note: "2:30",
+    about: "Earn multiplier and time by transmuting the board.",
     key: "alchemy",
     how_far: time_left,
     results: &[

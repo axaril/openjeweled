@@ -16,7 +16,7 @@ pub mod panel;
 mod style;
 mod text;
 
-pub use button::{Notes, Row};
+pub use button::{Button, Notes, Row};
 pub use format::{clock, with_commas};
 pub use motion::{LONGEST_FRAME, approach, ease_out, overshoot};
 pub use paint::{Filling, Painter, filling, spawn_dialog};
