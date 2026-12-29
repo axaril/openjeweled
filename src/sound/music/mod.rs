@@ -86,7 +86,7 @@ fn play(
     if game.is_replaying() {
         return;
     }
-    // A new Classic game can replace another without ever visiting the title.
+    // A new game without a clock can replace another without ever visiting the title.
     let restart = performed.read().any(|p| p.0 == Action::NewGame);
     let menu = game.is_at_title();
     let clock = if menu {

@@ -95,7 +95,7 @@ impl Sim {
         let mut targets = Vec::new();
         let mut struck = Vec::new();
         let mut swapped = None;
-        let mut hits = 0;
+        let mut hits = Vec::new();
         // Those of them that are not special.
         let mut ordinary = 0;
         // Those of these that are as close as a flame gem reaches.
@@ -116,7 +116,7 @@ impl Sim {
             if kind == SpecialKind::Flame && now < gem.protected_until {
                 continue;
             }
-            hits += 1;
+            hits.push(p);
             let is_special = gem.special.is_some();
             ordinary += u32::from(!is_special);
             burnt += u32::from(!is_special && detonation.burns(y, gem, p.col));
@@ -168,8 +168,9 @@ impl Sim {
         }
         self.tally(cause, |tally| {
             tally.add_detonation(kind);
-            tally.gems += hits;
+            tally.gems += hits.len() as u32;
         });
+        self.credit_to(&hits, cause.move_id);
         Explosion {
             kind,
             color,

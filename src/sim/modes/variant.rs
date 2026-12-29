@@ -6,6 +6,7 @@ use super::{
     blitz::{BLITZ_TIME, Blitz},
     classic::Classic,
     poker::Poker,
+    stratamax::Stratamax,
     timed::Timed,
 };
 use crate::sim::{Event, Sim, saving::SavedRules};
@@ -15,6 +16,8 @@ use crate::sim::{Event, Sim, saving::SavedRules};
 pub enum Variant {
     /// Goes on through the levels until there is no move left.
     Classic,
+    /// The levels of classic, with moves that are paid from a bank of gems, until that is empty.
+    Stratamax,
     /// The best hands of five cards, one for each swap, until a skull ends it.
     Poker,
     /// As many points as possible in a minute, with a multiplier for making no mistakes.
@@ -24,13 +27,20 @@ pub enum Variant {
 }
 
 impl Variant {
-    pub const ALL: [Self; 4] = [Self::Classic, Self::Poker, Self::Blitz, Self::Alchemy];
+    pub const ALL: [Self; 5] = [
+        Self::Classic,
+        Self::Stratamax,
+        Self::Poker,
+        Self::Blitz,
+        Self::Alchemy,
+    ];
 }
 
 /// A way to play, with the state that only it needs.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::sim) enum Rules {
     Classic(Classic),
+    Stratamax(Stratamax),
     Poker(Poker),
     Blitz(Blitz),
     Alchemy(Alchemy),
@@ -40,6 +50,7 @@ impl Rules {
     pub(in crate::sim) fn new(variant: Variant) -> Self {
         match variant {
             Variant::Classic => Self::Classic(Classic::new(1, 0)),
+            Variant::Stratamax => Self::Stratamax(Stratamax::new()),
             Variant::Poker => Self::Poker(Poker::default()),
             Variant::Blitz => Self::Blitz(Blitz::new()),
             Variant::Alchemy => Self::Alchemy(Alchemy::new()),
@@ -52,6 +63,12 @@ impl Rules {
             SavedRules::Classic { level, progress } => {
                 Self::Classic(Classic::new(*level, *progress))
             }
+            SavedRules::Stratamax {
+                level,
+                progress,
+                bank,
+                peak,
+            } => Self::Stratamax(Stratamax::restore(*level, *progress, *bank, *peak)),
             SavedRules::Poker(poker) => Self::Poker(*poker),
             SavedRules::Timed {
                 time_left,
@@ -77,6 +94,7 @@ impl Rules {
     pub(in crate::sim) fn variant(&self) -> Variant {
         match self {
             Self::Classic(_) => Variant::Classic,
+            Self::Stratamax(_) => Variant::Stratamax,
             Self::Poker(_) => Variant::Poker,
             Self::Blitz(_) => Variant::Blitz,
             Self::Alchemy(_) => Variant::Alchemy,
@@ -90,6 +108,7 @@ impl Rules {
     pub(in crate::sim) fn mode(&self) -> &dyn ModeRules {
         match self {
             Self::Classic(classic) => classic,
+            Self::Stratamax(stratamax) => stratamax,
             Self::Poker(poker) => poker,
             Self::Blitz(blitz) => blitz,
             Self::Alchemy(alchemy) => alchemy,
@@ -99,6 +118,7 @@ impl Rules {
     pub(in crate::sim) fn mode_mut(&mut self) -> &mut dyn ModeRules {
         match self {
             Self::Classic(classic) => classic,
+            Self::Stratamax(stratamax) => stratamax,
             Self::Poker(poker) => poker,
             Self::Blitz(blitz) => blitz,
             Self::Alchemy(alchemy) => alchemy,

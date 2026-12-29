@@ -36,6 +36,15 @@ pub(super) enum SavedRules {
         /// Towards the next level.
         progress: u32,
     },
+    Stratamax {
+        level: u32,
+        progress: u32,
+        /// Not above zero if only the ending is left.
+        bank: i32,
+        /// The most there was in the bank on this level.
+        #[serde(default)]
+        peak: i32,
+    },
     Poker(Poker),
     Timed {
         /// In ticks.

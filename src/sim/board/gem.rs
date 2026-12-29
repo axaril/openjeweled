@@ -1,6 +1,6 @@
 //! A gem, and what the cells of the board hold.
 
-use crate::sim::{Blasted, Cause, EVERY_COLOR, Leap, Pos, SpecialKind};
+use crate::sim::{Blasted, Cause, EVERY_COLOR, Leap, MoveId, Pos, SpecialKind};
 
 /// How long a swap takes.
 pub(in crate::sim) const SWAP_TICKS: u32 = 24;
@@ -93,6 +93,8 @@ pub struct Gem {
     pub(in crate::sim) protected_until: u64,
     /// Set while the gem is being moved by a player's move, directly or by cascade.
     pub(in crate::sim) cause: Option<Cause>,
+    /// The last move that has cleared it, or made it a special gem. See `Sim::credit_to`.
+    pub(in crate::sim) credited_to: Option<MoveId>,
 }
 
 impl Gem {

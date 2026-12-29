@@ -151,11 +151,13 @@ pub enum Event {
         tier: usize,
         earns_replay: bool,
     },
-    /// The progress for this level of classic is made, and all has come to rest. The next one begins in
+    /// The progress for this level is made, and all has come to rest. The next one begins in
     /// a moment.
     LevelDone,
     /// There are no moves left in classic, so the game will be over in a moment.
     NoMoves,
+    /// The bank of stratamax was settled without a gem left, so the game will be over in a moment.
+    BankEmpty,
     /// There were no moves left, and it is not classic, so the board was recoloured.
     Shuffled,
     /// A match made quickly after others has earned points on top of its own.
@@ -211,6 +213,6 @@ pub enum Event {
     /// No more moves can be made, but what they have set off goes on, and then the special gems that
     /// are left go off.
     TimeUp,
-    /// The time was up, or there were no moves left, and now everything has come to rest.
+    /// The time was up, or there were no moves left, or nothing to pay for one, and now everything has come to rest.
     GameOver,
 }

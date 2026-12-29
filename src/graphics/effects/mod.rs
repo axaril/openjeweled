@@ -82,6 +82,7 @@ fn spawn(
             Event::Praised { tier, .. } => stage.show_compliment(*tier, &compliments),
             Event::LevelDone => stage.show_level_end(&compliments),
             Event::NoMoves => stage.announce("No more moves", 1.8),
+            Event::BankEmpty => stage.announce("Bank empty", 1.8),
             Event::Shuffled => stage.announce("No more moves\nNew gems!", 2.5),
             Event::BlazingSpeed => stage.announce("Blazing Speed!", 1.8),
             Event::Started => stage.announce("Go!", 1.2),

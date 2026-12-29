@@ -4,16 +4,24 @@
 
 Each variant has a file in [`sim/modes`](../src/sim/modes/mod.rs) that implements `ModeRules`.
 
-| | Classic | Poker | Blitz | Alchemy Blitz |
-| --- | --- | --- | --- | --- |
-| Goal | Advance through levels | Make the best hands | Score before time runs out | Turn all tiles gold to earn time |
-| Ends | No moves left | The coin shows a skull | Time is up | Time is up |
-| No moves left | Game over, unless the level is complete | New colors | New colors | New colors |
-| Replays | During play | No | Best move, with the result | Best move, with the result |
+| | Classic | Stratamax | Poker | Blitz | Alchemy Blitz |
+| --- | --- | --- | --- | --- | --- |
+| Goal | Advance through levels | Score before the bank runs dry | Make the best hands | Score before time runs out | Turn all tiles gold to earn time |
+| Ends | No moves left | The bank is empty | The coin shows a skull | Time is up | Time is up |
+| No moves left | Game over, unless the level is complete | New colors | New colors | New colors | New colors |
+| Replays | During play | During play | No | Best move, with the result | Best move, with the result |
 
 ## Classic
 
 Reaching the target closes input at once, but cascades still score at the old level. The next level [shuffles](../src/sim/board/shuffle.rs) the gems that are there, keeping their colors and specials, and tries to leave several moves in the lower half.
+
+## Stratamax
+
+[Stratamax](../src/sim/modes/stratamax.rs) shares its [levels](../src/sim/modes/levels.rs) with Classic, but the board stays exactly as it is between them. Each valid move costs 3 gems plus the level from a **bank**, and gets one back for each gem it clears. A gem that becomes a special counts then, and not again if the same move also sets it off.
+
+Moves can overlap, so the bank is settled only once the whole board has come to rest. That adds the reward for a completed level, and then ends the game if nothing is left. Before that, the bank can be below zero, which only keeps new moves from being made.
+
+The bank has no limit. Its bar is full at the most the bank has held on this level, so it starts each level full, and passing that peak raises it.
 
 ## Poker
 

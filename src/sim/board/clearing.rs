@@ -34,10 +34,14 @@ impl Sim {
         // A hypercube that was swapped has a partner.
         let cubes = going_off.iter().filter(|gem| gem.partner.is_some());
         let mut swaps = cleared.by_swaps;
-        swaps.extend(cubes.map(|cube| SwapOutcome::Cube {
-            move_id: cube.cause.move_id,
-            color: cube.color,
-        }));
+        for cube in cubes {
+            // Neither matched nor hit, so nothing else counts it.
+            self.credit_to(&[cube.at], cube.cause.move_id);
+            swaps.push(SwapOutcome::Cube {
+                move_id: cube.cause.move_id,
+                color: cube.color,
+            });
+        }
         // Only now, so that the match that ignites blazing speed does not explode itself.
         self.report_swaps(&swaps, events);
         let board = &mut self.board;
@@ -134,6 +138,7 @@ impl Sim {
         cause: Cause,
     ) -> Match {
         let points = self.award_match(cells.len(), cause);
+        self.credit_to(&cells, cause.move_id);
         let origin = cells
             .iter()
             .copied()

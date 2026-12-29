@@ -7,7 +7,7 @@ These guides cover behavior that spans several files, the reasons behind it, and
 | Guide | Contents |
 | --- | --- |
 | [Game rules](rules.md) | Swaps, matches, special gems and cascades |
-| [Game modes](modes.md) | Classic, Poker, Blitz and Alchemy Blitz, and how to add a mode |
+| [Game modes](modes.md) | Classic, Stratamax, Poker, Blitz and Alchemy Blitz, and how to add a mode |
 | [Scoring](scoring.md) | Which move gets the points, multipliers and compliments |
 | [Architecture](architecture.md) | Modules, frame order and the simulation tick |
 | [Saves and replays](sessions.md) | What is stored, and how replays work |

@@ -4,7 +4,7 @@
 //! Set `BEGILDED_DEMO` to an existing folder. It drives the real pointer, so clicks,
 //! drags and buttons go through the same code as a player's.
 //!
-//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning`, `nova`, `counts`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `best`, `speed`, `alchemy`, `poker`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
+//! Set `BEGILDED_DEMO_PART` to `basics`, `flames`, `lightning`, `nova`, `counts`, `debug`, `multi`, `cube`, `turn`, `title`, `intro`, `warps`, `blitz`, `best`, `speed`, `alchemy`, `stratamax`, `poker`, `saved`, `over`, `level`, `backdrops` or `settings` to run only that part. The parts do not
 //! depend on each other, so they can run at the same time.
 //!
 //! Set `BEGILDED_DEMO_SIZE` to the size of the window, such as `450x900` for portrait.
@@ -93,6 +93,8 @@ enum Step {
     NewBlitz(u64),
     /// The same for alchemy blitz.
     NewAlchemy(u64),
+    /// The same for stratamax.
+    NewStratamax(u64),
     /// The same for poker.
     NewPoker(u64),
     /// Keep swapping until this holds.
@@ -306,6 +308,9 @@ fn run(
         Step::NewBlitz(seed) => commands.insert_resource(Game::new(seed, Variant::Blitz)),
         Step::NewAlchemy(seed) => {
             commands.insert_resource(Game::new(seed, Variant::Alchemy));
+        }
+        Step::NewStratamax(seed) => {
+            commands.insert_resource(Game::new(seed, Variant::Stratamax));
         }
         Step::NewPoker(seed) => commands.insert_resource(Game::new(seed, Variant::Poker)),
         Step::ClickSpecial => {

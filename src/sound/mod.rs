@@ -384,7 +384,7 @@ fn event_sounds<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Sound> {
             Event::Landed => has_landed = true,
             Event::SwapRejected { .. } => sounds.push(Sound::Reject),
             Event::Praised { tier, .. } => sounds.push(Sound::Praise(*tier)),
-            Event::Shuffled | Event::NoMoves => sounds.push(Sound::Shuffle),
+            Event::Shuffled | Event::NoMoves | Event::BankEmpty => sounds.push(Sound::Shuffle),
             // The music marks GO and time up in both timed modes.
             Event::Started | Event::TimeUp => {}
             Event::SpeedBonus { streak, .. } => sounds.push(speed_sound(*streak)),

@@ -31,6 +31,7 @@ pub use modes::{
     alchemy::Metal,
     poker::{Card, HAND, Poker, Rank},
     speed::TOP_STREAK,
+    stratamax::Bank,
     variant::Variant,
 };
 pub use saving::{OldSavedSim, SavedSim};

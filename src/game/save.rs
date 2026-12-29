@@ -285,6 +285,14 @@ mod tests {
         let gold = alchemy.replace("Base", "Gold");
         assert!(parse_as(&gold, Variant::Alchemy).is_err());
 
+        let stratamax = write(&Sim::new(1, Variant::Stratamax).save().unwrap()).unwrap();
+        assert!(parse_as(&stratamax, Variant::Stratamax).is_ok());
+        for (from, to) in [("level:1", "level:0"), ("progress:0", "progress:2500")] {
+            assert!(stratamax.contains(from), "{from}");
+            let text = stratamax.replacen(from, to, 1);
+            assert!(parse_as(&text, Variant::Stratamax).is_err(), "{to}");
+        }
+
         let poker = write(&Sim::new(1, Variant::Poker).save().unwrap()).unwrap();
         assert!(parse_as(&poker, Variant::Poker).is_ok());
         for (from, to) in [

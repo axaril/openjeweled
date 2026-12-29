@@ -39,7 +39,7 @@ fn timed_games_play_from_go_to_time_up() {
 
 #[test]
 fn games_without_a_clock_play_on_between_levels_and_hands() {
-    for variant in [Variant::Classic, Variant::Poker] {
+    for variant in [Variant::Classic, Variant::Stratamax, Variant::Poker] {
         let mut sim = Sim::new(7, variant);
         let mut interludes = 0;
         while sim.stage() != Stage::Ending {

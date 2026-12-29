@@ -1,5 +1,5 @@
-//! A panel with the multiplier and how far it is to the next. Blitz and alchemy blitz each say what counts towards
-//! it with a [`Tracker`].
+//! A panel with a number in a badge, and a bar for what it depends on. Blitz and alchemy blitz have the multiplier
+//! there and how far it is to the next, and stratamax its bank. Each says what is on it with a [`Tracker`].
 
 use crate::{
     Frame,
@@ -35,7 +35,7 @@ const GROOVE: Color = Color::srgba(0.906, 0.898, 0.894, 0.08);
 /// How quickly the bar follows the game, as a part of the way per second.
 const HASTE: f32 = 9.0;
 
-/// What is on the panel, beside the multiplier. The functions return None in games without it.
+/// What is on the panel, beside the badge. The functions return None in games without it.
 pub struct Tracker {
     pub title: &'static str,
     pub count: fn(&Game) -> Option<String>,
@@ -61,16 +61,32 @@ pub fn plugin(app: &mut App) {
 }
 
 impl Tracker {
+    /// With the multiplier in the badge.
     pub fn spawn(&self, commands: &mut Commands, when: When, on: Orientation, places: &Places) {
-        let (area, scale) = place(on, places.score);
-        let painter = &mut Painter::new(commands, when.on(on), scale);
-        painter.panel(panel::strip(area));
         let badge = Badge {
             field: MULTIPLIER,
             color: GOLDEN,
             has_cross: true,
         };
-        let taken = spawn_badge(painter, area, &badge);
+        let painter = &mut Painter::new(commands, when.on(on), 1.0);
+        self.spawn_with(painter, on, places, |painter, area| {
+            spawn_badge(painter, area, &badge)
+        });
+    }
+
+    /// With anything in the badge. `spawn_badge` gets the area of the panel, and returns how much of its width it
+    /// takes. Returns the right end of the heading.
+    pub fn spawn_with(
+        &self,
+        painter: &mut Painter,
+        on: Orientation,
+        places: &Places,
+        spawn_badge: impl FnOnce(&mut Painter, Rect) -> f32,
+    ) -> Vec2 {
+        let (area, scale) = place(on, places.score);
+        painter.set_scale(scale);
+        painter.panel(panel::strip(area));
+        let taken = spawn_badge(painter, area);
         // In line with the score.
         let left = places.inside(area).0.x;
         let heading = Vec2::new(left, area.min.y + 34.0 * scale);
@@ -92,6 +108,7 @@ impl Tracker {
                 .spawn_placed(filling(bar, z::HUD + 0.5 + 0.1 * i as f32))
                 .insert(layer);
         }
+        Vec2::new(right, heading.y)
     }
 }
 

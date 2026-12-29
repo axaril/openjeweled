@@ -90,6 +90,7 @@ impl Board {
             countdown: None,
             protected_until: 0,
             cause,
+            credited_to: None,
         }
     }
 

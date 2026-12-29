@@ -36,12 +36,24 @@ const CLASSIC: ModeInfo = ModeInfo {
     label: "CLASSIC",
     about: "Original untimed ruleset.",
     key: "classic",
-    how_far: |saved| format!("Level {}", saved.level().unwrap_or(1)),
+    how_far: level,
     results: &[("BEST MOVE", BEST_MOVE), ("BEST LEVEL", classic::LEVEL)],
     progress: Some(Game::level_progress),
     has_counts: true,
     headroom: 0.0,
     above_counts: 0.0,
+};
+
+const STRATAMAX: ModeInfo = ModeInfo {
+    label: "STRATAMAX",
+    about: "Every move costs gems. Clear more to stay in play.",
+    key: "stratamax",
+    how_far: level,
+    results: &[("BEST MOVE", BEST_MOVE), ("BEST LEVEL", classic::LEVEL)],
+    progress: Some(Game::level_progress),
+    has_counts: true,
+    headroom: tracker::HEADROOM,
+    above_counts: tracker::ABOVE_COUNTS,
 };
 
 const POKER: ModeInfo = ModeInfo {
@@ -89,6 +101,10 @@ const ALCHEMY: ModeInfo = ModeInfo {
     above_counts: tracker::ABOVE_COUNTS,
 };
 
+fn level(saved: &SavedSim) -> String {
+    format!("Level {}", saved.level().unwrap_or(1))
+}
+
 fn time_left(saved: &SavedSim) -> String {
     let seconds = saved.time_left().unwrap_or(0).div_ceil(TICK_HZ as u32);
     format!("{} left", clock(seconds))
@@ -98,6 +114,7 @@ impl Variant {
     pub fn info(self) -> &'static ModeInfo {
         match self {
             Self::Classic => &CLASSIC,
+            Self::Stratamax => &STRATAMAX,
             Self::Poker => &POKER,
             Self::Blitz => &BLITZ,
             Self::Alchemy => &ALCHEMY,

@@ -4,7 +4,7 @@
 //! game does not have. The awards here are base points, see [`Sim::award`].
 
 use super::{
-    Cause, Event, MoveId, Sim, SpecialKind,
+    Cause, Event, MoveId, Pos, Sim, SpecialKind,
     board::{Board, gem::Cell},
     compliments::Tally,
 };
@@ -29,6 +29,8 @@ pub(super) struct ActiveMove {
     pub(super) was_good: bool,
     /// Whether it has been dealt its card, in poker.
     pub(super) has_card: bool,
+    /// Whether it has been paid for, in stratamax.
+    pub(super) has_paid: bool,
 }
 
 impl ActiveMove {
@@ -40,6 +42,7 @@ impl ActiveMove {
             tally: Tally::default(),
             was_good: false,
             has_card: false,
+            has_paid: false,
         }
     }
 }
@@ -68,6 +71,23 @@ impl Sim {
             board.stats.rate_move(m.id, m.points);
         }
         points
+    }
+}
+
+impl Sim {
+    /// Tell the rules of the gems in these cells that a move clears. Returns how many count, as those that it has
+    /// turned into special gems have done so already.
+    pub(super) fn credit_to(&mut self, cells: &[Pos], move_id: MoveId) -> u32 {
+        let mut count = 0;
+        for &p in cells {
+            if let Some(gem) = self.gem_mut(p) {
+                count += u32::from(gem.credited_to.replace(move_id) != Some(move_id));
+            }
+        }
+        if count > 0 {
+            self.rules.mode_mut().credit_gems(count);
+        }
+        count
     }
 }
 

@@ -51,7 +51,7 @@ impl Backdrop {
         if game.is_at_title() {
             return Self::Dial;
         }
-        // Only classic has levels.
+        // Only classic and stratamax have levels.
         Self::of_level(game.scenery(), game.level().unwrap_or(1))
     }
 

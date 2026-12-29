@@ -29,7 +29,7 @@ To add a dialog, add a condition to `When` and to `GENERAL` in [`dialog.rs`](../
 
 ### Backdrops
 
-The main menu has its own line drawing. Games get one of the others at random, another for each level of Classic, and keep it when saved.
+The main menu has its own line drawing. Games get one of the others at random, another for each level of Classic and Stratamax, and keep it when saved.
 
 [`figures.rs`](../src/graphics/background/figures.rs) describes them, and each becomes one mesh. The shader softens each line by how far it is out of focus, instead of a blur pass. The cost is in overlapping wide lines, so large blurs are the most expensive.
 
@@ -46,7 +46,7 @@ The [music](../src/sound/music/mod.rs) is Rust data arranged from tracker scores
 | Theme | Plays | Changes |
 | --- | --- | --- |
 | Menu | On the title, once the opening is over | Starts from the beginning on each return |
-| Classic | In Classic and Poker | Keeps its place across levels, and goes to the ending when no moves are left |
+| Classic | In Classic, Stratamax and Poker | Keeps its place across levels, and goes to the ending when no more moves can be made |
 | Speed | In both blitz modes, from GO | Adds an urgent layer as time runs out, which recedes if time is earned, and goes to the ending when play stops |
 
 Changes wait for a fitting row, so that the beat holds. The pause and debug dialogs suspend the music.

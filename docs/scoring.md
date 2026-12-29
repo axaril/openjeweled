@@ -18,7 +18,7 @@ Every group counts towards `k`, also when several clear on the same tick. Explos
 
 | Variant | Factor |
 | --- | --- |
-| Classic | Level. Progress towards the next level counts base points only. |
+| Classic, Stratamax | Level. Progress towards the next level counts base points only. |
 | Blitz | 5 × combo multiplier |
 | Alchemy Blitz | 5 × board multiplier |
 | Poker | Matches score nothing, only [hands](modes.md#poker) do |

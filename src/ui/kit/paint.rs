@@ -60,6 +60,11 @@ impl<'a, 'w, 's> Painter<'a, 'w, 's> {
         Self { z, ..self }
     }
 
+    /// For what follows.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
+    }
+
     pub fn scale(&self) -> f32 {
         self.scale
     }

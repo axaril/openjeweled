@@ -24,7 +24,7 @@ When a stored field changes its meaning, raise `VERSION` in [`game/save.rs`](../
 | Other native targets | `$XDG_DATA_HOME/begilded/<name>.ron`, by default in `~/.local/share` |
 | Browser | `localStorage` key `begilded.<name>` |
 
-`<name>` is `classic`, `poker`, `blitz`, `alchemy`, `settings` or `scores`. **Erase all data** in the settings removes them all.
+`<name>` is `classic`, `stratamax`, `poker`, `blitz`, `alchemy`, `settings` or `scores`. **Erase all data** in the settings removes them all.
 
 ## Statistics and leaderboard
 
@@ -36,6 +36,6 @@ The [leaderboard](../src/game/scores.rs) takes a game when it ends, and the save
 
 [`Session`](../src/game/replay.rs) keeps recent snapshots and a log of inputs, each with the tick it follows. A replay runs a separate `Sim` from a snapshot while the live session waits. The board and clock show the copy through `visible_sim()`, but `Game::score()` remains the live score.
 
-**In Classic**, a move that earns [a high enough compliment](scoring.md#compliments) can be replayed once it and the moves overlapping it have finished. The offer expires after a few more swaps.
+**In Classic and Stratamax**, a move that earns [a high enough compliment](scoring.md#compliments) can be replayed once it and the moves overlapping it have finished. The offer expires after a few more swaps.
 
 **In timed games**, the result offers the best move, if it was good enough for a replay in Classic. If it was not, there is no replay, even if a lesser move would have qualified. The replay is built when the move finishes, as the history does not reach back that far at the end. It is not saved, so a resumed game has none until a new move beats the saved best.

@@ -1,19 +1,21 @@
 //! The ways to play, and what each has to say about its own rules.
 //!
 //! Most rules are shared. What only one way to play needs, both its state and its rules, goes in a file of
-//! its own: `classic`, `poker`, `blitz` or `alchemy`. The rest of the simulation only knows them as
+//! its own: `classic`, `stratamax`, `poker`, `blitz` or `alchemy`. The rest of the simulation only knows them as
 //! [`ModeRules`]. `variant` lists them.
 //!
 //! What several of them have in common is a part that each holds, not a way to play that the others build on.
-//! So far there is one: `timed`, a game against the clock, with its `speed` bonus and final `hurrah`.
+//! There are two: `timed`, a game against the clock, with its `speed` bonus and final `hurrah`, and `levels`.
 
 pub(super) mod alchemy;
 pub(super) mod blitz;
 pub(super) mod classic;
 pub(super) mod combo;
 mod hurrah;
+pub(super) mod levels;
 pub(super) mod poker;
 pub(super) mod speed;
+pub(super) mod stratamax;
 pub(super) mod timed;
 pub(super) mod variant;
 
@@ -21,6 +23,7 @@ pub(super) mod variant;
 mod tests;
 
 use super::{Event, Match, MoveId, board::Board, saving::SavedRules};
+use levels::Levels;
 use timed::Timed;
 
 /// What a game is up to, whatever the way to play. Only in one of these can the player do anything, and
@@ -78,6 +81,10 @@ pub(super) trait ModeRules {
         base
     }
 
+    /// So many gems have been cleared, whether by a match or an explosion. Those that become special gems
+    /// are among them, but none counts twice for the same move. A hypercube that is swapped is one of them.
+    fn credit_gems(&mut self, _count: u32) {}
+
     /// Called on each tick for all that swaps have done on it, once the matches are cleared and the
     /// special gems have gone off.
     fn after_swaps(
@@ -112,6 +119,23 @@ pub(super) trait ModeRules {
     /// The clock and the speed bonus, if it is a game against the clock.
     fn timed(&self) -> Option<&Timed> {
         None
+    }
+
+    /// The level and its progress, if there are levels.
+    fn levels(&self) -> Option<&Levels> {
+        None
+    }
+
+    fn levels_mut(&mut self) -> Option<&mut Levels> {
+        None
+    }
+
+    /// Called once the next level has begun, if there are levels.
+    fn begin_level(&mut self) {}
+
+    /// Whether the gems trade places before the next level, if there are levels.
+    fn shuffles_between_levels(&self) -> bool {
+        true
     }
 
     #[cfg(test)]

@@ -275,7 +275,7 @@ impl Game {
         self.scenery
     }
 
-    /// Only classic has levels.
+    /// Only classic and stratamax have levels.
     pub fn level(&self) -> Option<u32> {
         self.session.sim().level()
     }
@@ -448,9 +448,11 @@ impl Game {
                     self.finish_recording(move_id);
                     self.keep_best(move_id, points);
                 }
-                Event::TimeUp | Event::NoMoves | Event::LevelDone | Event::HandSettled { .. } => {
-                    self.drop_gestures()
-                }
+                Event::TimeUp
+                | Event::NoMoves
+                | Event::BankEmpty
+                | Event::LevelDone
+                | Event::HandSettled { .. } => self.drop_gestures(),
                 Event::GameOver => self.mode = Mode::Over,
                 _ => {}
             }
@@ -501,7 +503,7 @@ impl Game {
         }
     }
 
-    /// Keep the replay of a move that has just finished if it is the best so far. Classic has offers instead.
+    /// Keep the replay of a move that has just finished if it is the best so far. Games without a clock have offers instead.
     fn keep_best(&mut self, finished: MoveId, points: u32) {
         let is_deserving = self.deserving.contains(&finished);
         self.deserving.retain(|id| *id != finished);

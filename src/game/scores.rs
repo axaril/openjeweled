@@ -19,6 +19,7 @@ pub const PLACES: usize = 10;
 #[serde(default)]
 struct Scores {
     classic: Vec<u32>,
+    stratamax: Vec<u32>,
     poker: Vec<u32>,
     blitz: Vec<u32>,
     alchemy: Vec<u32>,
@@ -30,6 +31,7 @@ impl Scores {
     fn of(&self, variant: Variant) -> &Vec<u32> {
         match variant {
             Variant::Classic => &self.classic,
+            Variant::Stratamax => &self.stratamax,
             Variant::Poker => &self.poker,
             Variant::Blitz => &self.blitz,
             Variant::Alchemy => &self.alchemy,
@@ -39,6 +41,7 @@ impl Scores {
     fn of_mut(&mut self, variant: Variant) -> &mut Vec<u32> {
         match variant {
             Variant::Classic => &mut self.classic,
+            Variant::Stratamax => &mut self.stratamax,
             Variant::Poker => &mut self.poker,
             Variant::Blitz => &mut self.blitz,
             Variant::Alchemy => &mut self.alchemy,

@@ -288,7 +288,7 @@ fn debug_setups_wait_for_the_start() {
 }
 
 #[test]
-fn only_classic_offers_replays() {
+fn only_games_with_levels_offer_replays() {
     for variant in Variant::ALL {
         let mut game = Game::new(5, variant);
         let mut is_offered = false;
@@ -304,7 +304,8 @@ fn only_classic_offers_replays() {
             game.step();
             is_offered |= game.replay_offered();
         }
-        assert_eq!(is_offered, variant == Variant::Classic);
+        let has_levels = game.level().is_some();
+        assert_eq!(is_offered, has_levels, "{variant:?}");
     }
 }
 

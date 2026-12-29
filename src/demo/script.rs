@@ -64,6 +64,7 @@ pub(super) fn steps(part: Option<&str>) -> VecDeque<Step> {
         ("best", best()),
         ("speed", speed()),
         ("alchemy", alchemy()),
+        ("stratamax", stratamax()),
         ("poker", poker()),
         ("saved", saved()),
         ("over", over()),
@@ -845,6 +846,64 @@ fn poker() -> Vec<Step> {
         Resize(450.0, 900.0),
         Wait(0.5),
         Shot("38h-result-portrait"),
+        Resize(1280.0, 720.0),
+        Wait(0.5),
+    ]
+}
+
+/// The bank of stratamax, from a first move to the end.
+fn stratamax() -> Vec<Step> {
+    use Step::*;
+    vec![
+        NewStratamax(7),
+        Wait(2.5),
+        Check("the bank has 30 gems", |g| {
+            g.visible_sim().bank().is_some_and(|bank| bank.gems == 30)
+        }),
+        Shot("41a-start"),
+        DragSwap,
+        Wait(0.5),
+        Shot("41b-charged"),
+        WaitUntil(|g| {
+            g.visible_sim()
+                .bank()
+                .is_some_and(|bank| bank.change.is_some() && bank.is_settled)
+        }),
+        Wait(0.3),
+        Shot("41c-settled"),
+        Do(Action::Prepare(Setup::Special(SpecialKind::Hypercube))),
+        DragHint,
+        Wait(1.0),
+        Shot("41d-refunds"),
+        Wait(3.0),
+        PlayUntil(|g| g.visible_sim().stage() == Stage::Interlude),
+        WaitUntil(|g| g.level() == Some(2) && g.visible_sim().accepts_moves()),
+        Wait(1.5),
+        Check("a move costs more on the next level", |g| {
+            g.visible_sim().bank().is_some_and(|bank| bank.cost == 5)
+        }),
+        Shot("41e-next-level"),
+        Resize(450.0, 900.0),
+        Wait(0.5),
+        Shot("41f-portrait"),
+        Resize(1280.0, 720.0),
+        Wait(0.5),
+        PlayUntil(|g| g.visible_sim().stage() == Stage::Ending),
+        Wait(0.6),
+        Shot("41g-empty"),
+        WaitUntil(|g| g.is_over()),
+        Wait(1.0),
+        Shot("41h-result"),
+        Do(Action::MainMenu),
+        WaitUntil(|g| g.is_at_title()),
+        Wait(1.5),
+        PointAt(|places| places.title_menu().middle(Variant::Stratamax as usize)),
+        Wait(0.6),
+        Shot("41i-title"),
+        PointNowhere,
+        Resize(450.0, 900.0),
+        Wait(0.6),
+        Shot("41j-title-portrait"),
         Resize(1280.0, 720.0),
         Wait(0.5),
     ]

@@ -21,7 +21,7 @@ use std::f32::consts::FRAC_PI_4;
 /// size of its number. Three characters fit, of which a cross is one.
 const BADGE: Color = Color::srgba(0.906, 0.898, 0.894, 0.04);
 const BADGE_MARGIN: f32 = 16.0;
-const BADGE_NUMBER: f32 = 52.0;
+pub const BADGE_NUMBER: f32 = 52.0;
 /// The size of each bar of the cross, relative to that of the number.
 const CROSS: Vec2 = Vec2::new(0.5, 0.08);
 
@@ -160,12 +160,18 @@ pub fn spawn_score_number(painter: &mut Painter, heading: Vec2, width: f32) {
 
 /// A badge at the right end of the strip `area`. Returns how much of its width that takes.
 pub fn spawn_badge(painter: &mut Painter, area: Rect, badge: &Badge) -> f32 {
+    let (middle, taken) = spawn_badge_square(painter, area);
+    spawn_badge_number(painter, badge, middle, BADGE_NUMBER * painter.scale());
+    taken
+}
+
+/// The square of a badge without a number in it. Returns its middle, and how much of the width it takes.
+pub fn spawn_badge_square(painter: &mut Painter, area: Rect) -> (Vec2, f32) {
     let margin = BADGE_MARGIN * painter.scale();
     let side = area.height() - 2.0 * margin;
     let middle = Vec2::new(area.max.x - margin - side / 2.0, area.center().y);
     painter.spawn(middle, Sprite::from_color(BADGE, Vec2::splat(side)));
-    spawn_badge_number(painter, badge, middle, BADGE_NUMBER * painter.scale());
-    side + margin
+    (middle, side + margin)
 }
 
 fn spawn_badge_number(painter: &mut Painter, badge: &Badge, mut middle: Vec2, size: f32) {
