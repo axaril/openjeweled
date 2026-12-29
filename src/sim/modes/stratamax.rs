@@ -173,7 +173,7 @@ impl ModeRules for Stratamax {
     }
 
     fn shuffles_between_levels(&self) -> bool {
-        false
+        true
     }
 }
 
