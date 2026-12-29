@@ -46,7 +46,9 @@ The [music](../src/sound/music/mod.rs) is Rust data arranged from tracker scores
 | Theme | Plays | Changes |
 | --- | --- | --- |
 | Menu | On the title, once the opening is over | Starts from the beginning on each return |
-| Classic | In Classic, Stratamax and Poker | Keeps its place across levels, and goes to the ending when no more moves can be made |
+| Classic | In Classic | Keeps its place across levels, and goes to the ending when no more moves can be made |
+| Stratamax | In Stratamax, from the turn-based quests of the original | As Classic, but its ending is short and followed by silence |
+| Poker | In Poker | Likewise |
 | Speed | In both blitz modes, from GO | Adds an urgent layer as time runs out, which recedes if time is earned, and goes to the ending when play stops |
 
-Changes wait for a fitting row, so that the beat holds. The pause and debug dialogs suspend the music.
+Changes wait for a fitting row, so that the beat holds. Within a held note, `Fade` entries change the level, such as for the pulsing chords of Poker. The pause and debug dialogs suspend the music.

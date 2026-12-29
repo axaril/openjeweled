@@ -22,7 +22,7 @@ Some ignored tests are tools. Run them one at a time with `cargo test --locked <
 | --- | --- |
 | `tuning`, `gilding` | Print how often moves earn compliments, and how a bot does in Alchemy Blitz |
 | `save_sounds` | Exports the sound effects as WAV files |
-| `save_menu_music`, `save_classic_music`, `save_speed_music` | Render the music to `target/sounds`, including its loops and endings |
+| `save_menu_music`, `save_classic_music`, `save_speed_music`, `save_poker_music`, `save_stratamax_music` | Render the music to `target/sounds`, including its loops and endings |
 | `draw_icons` | Rewrites the icon assets |
 
 ## Debug setups

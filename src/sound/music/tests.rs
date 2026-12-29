@@ -2,17 +2,13 @@ use super::*;
 use crate::sim::{Event, TICK_HZ, Variant};
 
 fn player(seconds: u32) -> Player {
-    with_clock(seconds * TICK_HZ as u32)
+    music(Theme::Speed, seconds * TICK_HZ as u32).decoder()
 }
 
-fn with_clock(ticks: u32) -> Player {
-    music(false, ticks).decoder()
-}
-
-fn music(menu: bool, ticks: u32) -> Music {
+fn music(theme: Theme, ticks: u32) -> Music {
     Music {
         bank: Arc::new(Bank::default()),
-        menu,
+        theme,
         remaining: Arc::new(AtomicU32::new(ticks)),
     }
 }
@@ -58,7 +54,7 @@ fn games_without_a_clock_play_on_between_levels_and_hands() {
 
 #[test]
 fn both_loops_keep_the_tracker_tempo() {
-    let mut pos = Position::start(60 * TICK_HZ as u32);
+    let mut pos = Position::start(Theme::Speed, 60 * TICK_HZ as u32);
     let mut advance = |rows| {
         let mut duration = 0;
         for _ in 0..rows {
@@ -69,7 +65,7 @@ fn both_loops_keep_the_tracker_tempo() {
     };
     assert_eq!(advance(9 * 128), (LOOP, 0, 9 * 128 * 5292 * 4));
     assert_eq!(advance(7 * 128), (LOOP, 0, 7 * 128 * 5292 * 4));
-    let mut pos = Position::start(FINISHED);
+    let mut pos = Position::start(Theme::Speed, FINISHED);
     for row in 0..86 {
         assert_eq!(pos.quarter_samples(), if row < 4 { 21168 } else { 23625 });
         pos.advance();
@@ -136,17 +132,21 @@ fn channels_are_ordered_and_every_section_is_audible() {
     for order in (MENU..=10)
         .chain(INTRO..=20)
         .chain(ENDING..=25)
-        .chain(CLASSIC..82)
+        .chain(CLASSIC..CLASSIC_JUMP)
+        .chain(POKER..=POKER_LAST)
+        .chain([POKER_ENDING])
+        .chain(STRATAMAX..=STRATAMAX_LAST)
+        .chain([STRATAMAX_ENDING])
     {
         let position = Position { order, row: 0 };
         let parts = position.parts();
         for &(channel, notes) in parts {
             assert!((1..=20).contains(&channel));
             assert!(notes.windows(2).all(|n| n[0].0 < n[1].0));
-            for &(row, _, pitch, length, level) in notes {
+            for &(row, instrument, pitch, length, level) in notes {
                 assert!(
                     pitch < 128
-                        && length > 0
+                        && (length > 0 || instrument == Instrument::Fade)
                         && u16::from(row) + length <= position.rows()
                         && level <= 64
                 );
@@ -246,7 +246,7 @@ fn the_title_and_each_game_get_their_own_stream() {
 
 #[test]
 fn menu_plays_the_opening_once_then_loops_at_order_five() {
-    let mut pos = music(true, UNTIMED).decoder().next;
+    let mut pos = music(Theme::Menu, UNTIMED).decoder().next;
     assert_eq!(pos.order, MENU);
     for (rows, frames) in [(128, 470_016), (1024, 3_760_128), (1024, 3_760_128)] {
         let mut duration = 0;
@@ -271,7 +271,7 @@ fn menu_plays_the_opening_once_then_loops_at_order_five() {
 #[ignore]
 fn save_menu_music() {
     std::fs::create_dir_all("target/sounds").unwrap();
-    let mut p = music(true, UNTIMED).decoder();
+    let mut p = music(Theme::Menu, UNTIMED).decoder();
     let mut channels = [Vec::new(), Vec::new()];
     let frames = 102 * RATE;
     for i in 0..frames {
@@ -310,7 +310,7 @@ fn classic_plays_through_level_changes_until_no_moves() {
 
 #[test]
 fn classic_plays_the_intro_once_and_breaks_into_the_shared_ending() {
-    let mut pos = Position::start(UNTIMED);
+    let mut pos = Position::start(Theme::Classic, UNTIMED);
     assert_eq!(pos.order, CLASSIC);
     let mut frames = 0;
     for _ in 0..5633 {
@@ -326,7 +326,7 @@ fn classic_plays_the_intro_once_and_breaks_into_the_shared_ending() {
         }
     );
 
-    let mut p = with_clock(UNTIMED);
+    let mut p = music(Theme::Classic, UNTIMED).decoder();
     p.next = Position {
         order: 66,
         row: 253,
@@ -361,7 +361,7 @@ fn classic_plays_the_intro_once_and_breaks_into_the_shared_ending() {
 #[ignore]
 fn save_classic_music() {
     std::fs::create_dir_all("target/sounds").unwrap();
-    let mut p = with_clock(UNTIMED);
+    let mut p = music(Theme::Classic, UNTIMED).decoder();
     let mut channels = [Vec::new(), Vec::new()];
     let frames = 600 * RATE;
     for i in 0..frames {
@@ -375,4 +375,101 @@ fn save_classic_music() {
         }
     }
     std::fs::write("target/sounds/Classic.wav", synth::wav(&channels)).unwrap();
+}
+
+#[test]
+fn poker_and_stratamax_loop_until_their_own_ending_and_then_stop() {
+    for (theme, first, orders, rows, row_frames, ending, ending_rows) in [
+        (Theme::Poker, POKER, 7, 128, 8400, POKER_ENDING, 32),
+        (
+            Theme::Stratamax,
+            STRATAMAX,
+            8,
+            192,
+            3936,
+            STRATAMAX_ENDING,
+            64,
+        ),
+    ] {
+        let start = Position {
+            order: first,
+            row: 0,
+        };
+        let mut pos = Position::start(theme, UNTIMED);
+        assert_eq!(pos, start);
+        for _ in 0..orders * rows {
+            assert_eq!(pos.quarter_samples(), row_frames * 4);
+            pos.advance();
+        }
+        assert_eq!(pos, start);
+
+        let mut p = music(theme, UNTIMED).decoder();
+        p.begin_row();
+        p.remaining.store(FINISHED, Ordering::Relaxed);
+        for row in 2..=4 {
+            p.begin_row();
+            assert_eq!((p.next.order, p.next.row), (first, row));
+        }
+        p.begin_row();
+        assert_eq!((p.next.order, p.next.row), (ending, 1));
+        for _ in 1..ending_rows {
+            p.begin_row();
+        }
+        assert_eq!(p.next.order, SILENCE);
+        for _ in 0..1000 {
+            p.begin_row();
+        }
+        assert_eq!(p.next.order, SILENCE);
+    }
+}
+
+#[test]
+fn a_fade_changes_the_held_note_of_its_channel_only() {
+    let bank = Bank::default();
+    let play = |channel| bank.play(channel, Instrument::Sub, 60, RATE, 64, false);
+    let loudest = |voice: &mut Voice| {
+        (0..RATE / 10).fold(0_f32, |peak, _| {
+            let mut out = [0.; 2];
+            voice.mix(&mut out, 0.);
+            peak.max(out[0].abs())
+        })
+    };
+    let mut voice = play(3);
+    assert!(voice.is_held_on(3) && !voice.is_held_on(4));
+    let before = loudest(&mut voice);
+    voice.fade(16, 0);
+    loudest(&mut voice);
+    let after = loudest(&mut voice);
+    assert!((0.2..0.3).contains(&(after / before)), "{before} {after}");
+    voice.release();
+    assert!(!voice.is_held_on(3));
+}
+
+/// A whole cycle, the return to its beginning and then the ending.
+fn save_loop(name: &str, theme: Theme, seconds: u32) {
+    std::fs::create_dir_all("target/sounds").unwrap();
+    let mut p = music(theme, UNTIMED).decoder();
+    let mut channels = [Vec::new(), Vec::new()];
+    for i in 0..(seconds + 10) * RATE {
+        if i == seconds * RATE {
+            p.remaining.store(FINISHED, Ordering::Relaxed);
+        }
+        for (channel, sample) in channels.iter_mut().zip(p.frame()) {
+            assert!(sample.is_finite() && sample.abs() < 0.6, "at {i}: {sample}");
+            channel.push(sample);
+        }
+    }
+    std::fs::write(format!("target/sounds/{name}.wav"), synth::wav(&channels)).unwrap();
+}
+
+#[test]
+#[ignore]
+fn save_poker_music() {
+    save_loop("Poker", Theme::Poker, 176);
+}
+
+#[test]
+#[ignore]
+fn save_stratamax_music() {
+    save_loop("Stratamax", Theme::Stratamax, 143);
 }
