@@ -21,6 +21,9 @@ pub fn figure(backdrop: Backdrop) -> (Drawing, View) {
         Backdrop::Armillary => armillary(),
         Backdrop::Rose => rose(),
         Backdrop::Shaft => shaft(),
+        Backdrop::Nautilus => nautilus(),
+        Backdrop::Corona => corona(),
+        Backdrop::Guilloche => guilloche(),
     }
 }
 
@@ -728,6 +731,191 @@ fn shaft() -> (Drawing, View) {
         edge_blur: 0.0,
         landscape: Vec2::new(-90.0, 20.0),
         portrait: Vec2::new(0.0, 380.0),
+    };
+    (d, view)
+}
+
+fn nautilus() -> (Drawing, View) {
+    let mut d = Drawing::default();
+    d.disc(ink(0.0, 0.9, 1.0, 18), Vec3::ZERO, 12.0);
+    d.ring(ink(1.6, 0.6, 1.0, 18), 28.0);
+    d.ring(ink(3.2, 0.8, 0.0, 18), 62.0);
+    d.ticks(ink(1.5, 0.6, 0.0, 18), 28, 44.0, 56.0);
+
+    // Each chamber is a little larger and farther round than the last.
+    const ARMS: usize = 7;
+    const CHAMBERS: usize = 11;
+    let radius = |along: f32| 68.0 * 1.36_f32.powf(along);
+    let turn = |along: f32, across: f32| 0.057 * along + across / ARMS as f32;
+    let shell = |along, across| polar(radius(along), turn(along, across));
+    d.around(ARMS, |d, _| {
+        for (across, width, light) in [(0.0, 3.6, 0.85), (0.055, 1.5, 0.55)] {
+            let arm = curve(12 * CHAMBERS, |t| shell(CHAMBERS as f32 * t, across));
+            d.open(ink(width, light, 0.0, -8), &arm);
+        }
+        // Arched ribs meet the next arm a chamber closer to the middle.
+        for i in 1..=CHAMBERS {
+            let rib = curve(24, |t| {
+                let bow = 0.45 * (PI * t).sin();
+                shell(i as f32 - t + bow, t)
+            });
+            d.open(ink(1.8, 0.6, 1.0, -8), &rib);
+            if i >= 4 {
+                let along = i as f32 - 0.5;
+                let r = radius(along);
+                d.planet(ink(0.0, 0.9, 1.0, -8), r, turn(along, 0.22), 0.024 * r);
+            }
+        }
+    });
+
+    // Two thin scales turn over the shell.
+    for (radius, spin) in [(362.0, 12), (814.0, 6)] {
+        d.ring(ink(2.0, 0.55, 0.0, spin), radius);
+        d.ticks(ink(1.4, 0.4, 0.0, spin), 112, radius, radius + 12.0);
+        d.around(14, |d, _| {
+            d.diamond(ink(0.0, 0.9, 1.0, spin), polar(radius, 0.0), 9.0);
+        });
+    }
+
+    let view = View {
+        roll: 15.0,
+        pitch: -18.0,
+        yaw: 12.0,
+        zoom: 1.12,
+        eye: 1900.0,
+        focus: 1.0,
+        blur: 52.0,
+        light: 0.48,
+        // Blue and green.
+        colors: ["#4878bc", "#36986e"],
+        edge_blur: 0.0,
+        landscape: Vec2::new(-430.0, 30.0),
+        portrait: Vec2::new(0.0, 580.0),
+    };
+    (d, view)
+}
+
+fn corona() -> (Drawing, View) {
+    let mut d = Drawing::default();
+    d.closed(ink(2.2, 0.8, 0.0, -18), &star(12, 5, 108.0, 0.0));
+    d.ring(ink(3.6, 0.9, 0.0, -18), 108.0);
+    d.ring(ink(1.6, 0.6, 1.0, -18), 122.0);
+    d.ticks(ink(1.6, 0.65, 1.0, -18), 96, 128.0, 150.0);
+    d.ring(ink(3.0, 0.85, 1.0, -18), 156.0);
+
+    // The long points and the shorter ones between them share a shoulder.
+    d.around(16, |d, i| {
+        let (length, tint) = if i % 2 == 0 {
+            (790.0, 0.0)
+        } else {
+            (520.0, 1.0)
+        };
+        let foot = polar(156.0, 0.0);
+        let tip = polar(length, 0.0);
+        let left = polar(268.0, -1.0 / 32.0);
+        let right = polar(268.0, 1.0 / 32.0);
+        d.closed(ink(2.8, 0.8, tint, 8), &[foot, left, tip, right]);
+        d.open(ink(1.5, 0.65, tint, 8), &[foot, tip]);
+        d.open(ink(1.5, 0.55, tint, 8), &[left, polar(360.0, 0.0), right]);
+        d.diamond(ink(0.0, 1.0, 1.0 - tint, 8), polar(268.0, 0.0), 13.0);
+        d.planet(ink(0.0, 0.9, tint, 8), length + 28.0, 0.0, 14.0);
+
+        // A narrow fan of light in the gap between points.
+        for j in -2..=2 {
+            let turn = 1.0 / 32.0 + j as f32 * 0.005;
+            let end = 980.0 - 240.0 * (j as f32).abs();
+            let ray = curve(14, |t| right.lerp(polar(end, turn), t));
+            d.fading(ink(1.6, 0.6, 0.0, 8), &ray, |t| 1.0 - t);
+        }
+    });
+
+    // Broken rings, with a diamond in each break.
+    for (radius, spin, n) in [(620.0, -9, 12), (920.0, -6, 24), (1340.0, 5, 32)] {
+        let gap = 24.0 / (TAU * radius);
+        d.around(n, |d, _| {
+            for (r, width) in [(radius, 3.2), (radius + 22.0, 1.6)] {
+                let band = arc(r, gap, 1.0 / n as f32 - gap);
+                d.open(ink(width, 0.6, 1.0, spin), &band);
+            }
+            d.diamond(ink(0.0, 0.8, 0.0, spin), polar(radius + 11.0, 0.0), 14.0);
+        });
+    }
+    d.rays(ink(1.8, 0.5, 0.0, 6), 128, 840.0, 2400.0);
+
+    let view = View {
+        roll: -8.0,
+        pitch: 20.0,
+        yaw: -14.0,
+        zoom: 1.12,
+        eye: 1850.0,
+        focus: 1.02,
+        blur: 54.0,
+        light: 0.45,
+        // Yellow and orange.
+        colors: ["#b8983e", "#c07438"],
+        edge_blur: 0.0,
+        landscape: Vec2::new(-430.0, 15.0),
+        portrait: Vec2::new(0.0, 430.0),
+    };
+    (d, view)
+}
+
+fn guilloche() -> (Drawing, View) {
+    let mut d = Drawing::default();
+    foil(&mut d, ink(2.8, 0.8, 1.0, 16), 112.0, 10);
+    d.diamond(ink(0.0, 0.9, 0.0, 16), Vec3::ZERO, 18.0);
+
+    // Two ribbons weave over and under one another. Each has a fine line along its inside edge.
+    let bands = [
+        (228.0, 74.0, 5, -12),
+        (470.0, 112.0, 8, 9),
+        (788.0, 148.0, 12, -7),
+        (1210.0, 200.0, 16, 5),
+    ];
+    for (radius, swing, waves, spin) in bands {
+        for (side, tint) in [(1.0, 0.0), (-1.0, 1.0)] {
+            for (inset, width, light) in [(0.0, 3.0, 0.8), (16.0, 1.4, 0.5)] {
+                let ribbon = curve(64 * waves, |t| {
+                    let angle = TAU * waves as f32 * t;
+                    let r = radius + side * swing * angle.cos() - inset;
+                    polar(r, t) + Vec3::Z * (side * 24.0 * angle.sin())
+                });
+                d.closed(ink(width, light, tint, spin), &ribbon[1..]);
+            }
+        }
+        // A small cut stone at the widest part of each loop.
+        d.around(2 * waves, |d, i| {
+            let tint = (i % 2) as f32;
+            let at = polar(radius - 8.0, 0.0);
+            d.placed(Affine3A::from_translation(at), |d| {
+                let size = swing * 0.4;
+                d.closed(ink(1.8, 0.65, tint, spin), &polygon(4, size, 0.0));
+                d.diamond(ink(0.0, 0.9, 1.0 - tint, spin), Vec3::ZERO, size * 0.35);
+            });
+        });
+
+        let rim = radius + swing + 28.0;
+        d.ring(ink(2.2, 0.6, 0.0, spin), rim);
+        d.around(8 * waves, |d, i| {
+            let size = if i % 4 == 0 { 6.0 } else { 2.5 };
+            d.disc(ink(0.0, 0.75, 1.0, spin), polar(rim, 0.0), size);
+        });
+    }
+
+    let view = View {
+        roll: 10.0,
+        pitch: -24.0,
+        yaw: -10.0,
+        zoom: 1.18,
+        eye: 1750.0,
+        focus: 0.96,
+        blur: 50.0,
+        light: 0.46,
+        // Magenta and white.
+        colors: ["#9a4cb4", "#8c939e"],
+        edge_blur: 0.0,
+        landscape: Vec2::new(-380.0, -25.0),
+        portrait: Vec2::new(40.0, 390.0),
     };
     (d, view)
 }

@@ -1199,12 +1199,15 @@ fn has_flame(game: &Game) -> bool {
 /// That of the main menu, and those of the levels, in landscape and in portrait.
 fn backdrops() -> Vec<Step> {
     use Step::*;
-    let names = [
+    let names: [[&str; 2]; Backdrop::LEVELS.len()] = [
         ["30a-astrolabe", "30b-astrolabe-tall"],
         ["31a-quadrature", "31b-quadrature-tall"],
         ["32a-armillary", "32b-armillary-tall"],
         ["33a-rose", "33b-rose-tall"],
         ["34a-shaft", "34b-shaft-tall"],
+        ["34c-nautilus", "34d-nautilus-tall"],
+        ["34e-corona", "34f-corona-tall"],
+        ["34g-guilloche", "34h-guilloche-tall"],
     ];
     let mut steps = Vec::new();
     for (tall, title) in ["35a-dial", "35b-dial-tall"].into_iter().enumerate() {

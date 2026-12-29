@@ -22,16 +22,25 @@ pub enum Backdrop {
     Rose,
     /// A shaft of stars and octagons, seen from its mouth.
     Shaft,
+    /// Curving chambers between the arms of a spiral.
+    Nautilus,
+    /// A sun with long, faceted rays.
+    Corona,
+    /// Interwoven bands like those engraved on a watch.
+    Guilloche,
 }
 
 impl Backdrop {
     /// Those that can be behind a game.
-    pub const LEVELS: [Self; 5] = [
+    pub const LEVELS: [Self; 8] = [
         Self::Astrolabe,
         Self::Quadrature,
         Self::Armillary,
         Self::Rose,
         Self::Shaft,
+        Self::Nautilus,
+        Self::Corona,
+        Self::Guilloche,
     ];
 
     /// That of a level, which count from 1. Random, but always the same for a game with this `scenery`, and never
