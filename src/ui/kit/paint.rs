@@ -5,8 +5,8 @@ use super::{
     button::{Ink, Row, button, write_row},
     panel::{self, Panel},
     style::{
-        ACCENT, BLEED, INSET, LETTER, LINE, MUTED, NUMBER_SPACING, RULE, SQUARE, TITLE,
-        TITLE_SPACING,
+        ACCENT, BLEED, INSET, LABEL, LABEL_SPACING, LETTER, LINE, MUTED, NUMBER_SPACING, RULE,
+        SQUARE, TITLE, TITLE_SPACING,
     },
     text::text,
 };
@@ -187,10 +187,22 @@ impl<'a, 'w, 's> Painter<'a, 'w, 's> {
     /// Buttons that are each a strip, with a square before the label.
     pub fn strips(&mut self, rows: &[Row], grid: &Grid) {
         for (i, &row) in rows.iter().enumerate() {
-            self.panel(panel::button(grid.area(i)));
-            self.spawn(grid.middle(i), button(row.action, grid.size))
-                .with_children(|strip| fill_strip(strip, row, grid));
+            self.strip(row, grid, i);
         }
+    }
+
+    /// One of those.
+    pub fn strip(&mut self, row: Row, grid: &Grid, i: usize) {
+        self.panel(panel::button(grid.area(i)));
+        self.spawn(grid.middle(i), button(row.action, grid.size))
+            .with_children(|strip| fill_strip(strip, row, grid));
+    }
+
+    /// In place of one of those, where there is no button yet.
+    pub fn empty_strip(&mut self, label: &str, grid: &Grid, i: usize) {
+        self.panel(panel::strip(grid.area(i)));
+        let label = text(label, LABEL * grid.scale, LABEL_SPACING, MUTED);
+        self.spawn(grid.middle(i), label);
     }
 
     /// What looks like the first of those, but cannot be pressed.

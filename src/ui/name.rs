@@ -10,7 +10,7 @@ use bevy::{
 };
 
 /// How wide the name is. It must fit in portrait.
-const WIDTH: f32 = 940.0;
+pub(super) const WIDTH: f32 = 940.0;
 /// Room around it for the thickness of the lines.
 const MARGIN: f32 = 8.0;
 

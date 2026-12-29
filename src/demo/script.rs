@@ -17,15 +17,20 @@ const REPLAY: Spot = |places| places.replay.middle(0);
 const DEBUG: Spot = |places| places.debug.middle(0);
 const RESUME: Spot = |places| places.menu().buttons.middle(0);
 const MAIN_MENU: Spot = |places| places.menu().buttons.middle(2);
-const CLASSIC: Spot = |places| places.title_menu().middle(Variant::Classic as usize);
-const BLITZ: Spot = |places| places.title_menu().middle(Variant::Blitz as usize);
-const POKER: Spot = |places| places.title_menu().middle(Variant::Poker as usize);
-const ALCHEMY: Spot = |places| places.title_menu().middle(Variant::Alchemy as usize);
+const CLASSIC: Spot = |places| title_button(places, Action::Choose(Variant::Classic));
+const BLITZ: Spot = |places| title_button(places, Action::Choose(Variant::Blitz));
+const POKER: Spot = |places| title_button(places, Action::Choose(Variant::Poker));
+const ALCHEMY: Spot = |places| title_button(places, Action::Choose(Variant::Alchemy));
 /// In the dialog that comes up if there is a saved game.
 const CONTINUE: Spot = |places| places.choice().buttons.middle(0);
 const START_OVER: Spot = |places| places.choice().buttons.middle(1);
 const BACK: Spot = |places| places.choice().buttons.middle(2);
-const SETTINGS: Spot = |places| places.title_menu().middle(Variant::ALL.len());
+const SETTINGS: Spot = |places| title_button(places, Action::ToggleSettings);
+
+/// The middle of a button of the main menu.
+fn title_button(places: &Places, action: Action) -> Vec2 {
+    places.title_button(action).expect("there is one")
+}
 
 /// The middle of a button of the result, with this unfolded.
 fn result_button(
@@ -897,9 +902,15 @@ fn stratamax() -> Vec<Step> {
         Do(Action::MainMenu),
         WaitUntil(|g| g.is_at_title()),
         Wait(1.5),
-        PointAt(|places| places.title_menu().middle(Variant::Stratamax as usize)),
+        PointAt(|places| title_button(places, Action::Choose(Variant::Stratamax))),
         Wait(0.6),
         Shot("41i-title"),
+        // Where there is no button yet.
+        Press(|places| places.title_menu().middle(6)),
+        Wait(0.5),
+        Check("nothing happens", |g| {
+            g.is_at_title() && g.choosing().is_none() && !g.is_in_settings()
+        }),
         PointNowhere,
         Resize(450.0, 900.0),
         Wait(0.6),

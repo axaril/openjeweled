@@ -136,7 +136,7 @@ mod tests {
         };
         assert_eq!(count(|info| info.label), Variant::ALL.len());
         assert_eq!(count(|info| info.key), Variant::ALL.len());
-        // `SavedGame` and the demo find them by their place.
+        // `SavedGame` finds them by their place.
         for (place, variant) in Variant::ALL.into_iter().enumerate() {
             assert_eq!(variant as usize, place);
         }

@@ -14,17 +14,31 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// The buttons: the ways to play first, in their own order.
-fn rows() -> Vec<Row> {
-    let mut rows: Vec<Row> = (Variant::ALL.iter())
-        .map(|&variant| Row::new(variant.info().label, Action::Choose(variant)))
-        .collect();
-    rows.push(Row::new("SETTINGS", Action::ToggleSettings));
-    // A web page has nothing to quit to.
-    if cfg!(not(target_arch = "wasm32")) {
-        rows.push(Row::new("QUIT", Action::Quit));
+/// How many columns of buttons there are.
+const COLUMNS: usize = 2;
+
+/// What is in a cell of the menu that has no button yet.
+const NOTHING_YET: &str = "???";
+
+/// The cells of the menu, one column after the other: the ways to play without a clock, then those against it.
+/// None where there is no button yet.
+fn cells() -> Vec<Option<Row>> {
+    let play = |variant: Variant| Some(Row::new(variant.info().label, Action::Choose(variant)));
+    let settings = Some(Row::new("SETTINGS", Action::ToggleSettings));
+    let mut cells = vec![
+        play(Variant::Classic),
+        play(Variant::Stratamax),
+        play(Variant::Poker),
+    ];
+    // A web page has nothing to quit to. Without that, the others fill the columns.
+    if cfg!(target_arch = "wasm32") {
+        cells.extend([play(Variant::Blitz), play(Variant::Alchemy), settings]);
+    } else {
+        let quit = Some(Row::new("QUIT", Action::Quit));
+        cells.extend([settings, play(Variant::Blitz), play(Variant::Alchemy)]);
+        cells.extend([None, quit]);
     }
-    rows
+    cells
 }
 
 /// How many buttons there are to choose from if there is a saved game.
@@ -39,28 +53,38 @@ fn choices(variant: Variant) -> [Row; CHOICES] {
     ]
 }
 
-/// The size of a button, before scaling.
-const BUTTON: Vec2 = Vec2::new(460.0, 64.0);
+/// The height of a button, before scaling. Together, the columns are as wide as the name.
+const BUTTON: f32 = 64.0;
 
 /// The size of the text that says what a way to play is about, before scaling.
 const ABOUT: f32 = 20.0;
 
 /// How far things are above the middle of the view. For the menu, its top: it grows downwards.
-const NAME_ABOVE: f32 = 270.0;
-const ABOUT_ABOVE: f32 = 148.0;
-const MENU_ABOVE: f32 = 100.0;
+const NAME_ABOVE: f32 = 210.0;
+const ABOUT_ABOVE: f32 = 88.0;
+const MENU_ABOVE: f32 = 40.0;
 
 impl Places {
     /// The buttons of the main menu.
     pub fn title_menu(&self) -> Grid {
-        let size = BUTTON * self.scale;
+        let gaps = STRIP_GAP * (COLUMNS - 1) as f32;
+        let size = Vec2::new((name::WIDTH - gaps) / COLUMNS as f32, BUTTON * self.scale);
+        let corner = self.middle - Vec2::new(name::WIDTH / 2.0, MENU_ABOVE);
         Grid {
-            first: self.middle + Vec2::Y * (size.y / 2.0 - MENU_ABOVE),
+            first: corner + size / 2.0,
             size,
-            per_column: rows().len(),
-            gap: Vec2::new(0.0, STRIP_GAP),
+            per_column: cells().len().div_ceil(COLUMNS),
+            gap: Vec2::splat(STRIP_GAP),
             scale: self.scale,
         }
+    }
+
+    /// The middle of the button of the main menu that does this.
+    // Only the demo needs it, and the tests.
+    #[cfg_attr(any(not(debug_assertions), target_arch = "wasm32"), allow(dead_code))]
+    pub fn title_button(&self, action: Action) -> Option<Vec2> {
+        let is_it = |cell: &Option<Row>| cell.is_some_and(|row| row.action == action);
+        Some(self.title_menu().middle(cells().iter().position(is_it)?))
     }
 
     /// The middle of the name in the main menu.
@@ -101,7 +125,13 @@ fn setup(
     for (on, places) in Places::all() {
         let mut painter = Painter::new(&mut commands, When::Title.on(on), places.scale);
         painter.spawn(places.title_name(), (Name, name.clone()));
-        painter.strips(&rows(), &places.title_menu());
+        let menu = places.title_menu();
+        for (i, cell) in cells().into_iter().enumerate() {
+            match cell {
+                Some(row) => painter.strip(row, &menu, i),
+                None => painter.empty_strip(NOTHING_YET, &menu, i),
+            }
+        }
         for variant in Variant::ALL {
             let about = text(
                 variant.info().about,
@@ -150,6 +180,20 @@ mod tests {
         ui::kit::LETTER,
         window::layout::{BOARD_SIZE, Orientation},
     };
+
+    #[test]
+    fn every_way_to_play_has_a_button_on_the_screen() {
+        for (on, places) in Places::all() {
+            let menu = places.title_menu();
+            assert_eq!(cells().len(), COLUMNS * menu.per_column);
+            for i in 0..cells().len() {
+                let area = menu.area(i);
+                assert!(on.view(0.0).contains(area.min) && on.view(0.0).contains(area.max));
+            }
+            let buttons = Variant::ALL.map(|variant| places.title_button(Action::Choose(variant)));
+            assert!(buttons.iter().all(Option::is_some));
+        }
+    }
 
     #[test]
     fn what_each_is_about_fits_in_portrait() {

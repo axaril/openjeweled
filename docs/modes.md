@@ -65,9 +65,9 @@ The compiler asks for most of the later steps once the variant exists.
 
 1. **Rules.** Create `src/sim/modes/<mode>.rs` with a struct for the state only this mode has, and implement [`ModeRules`](../src/sim/modes/mod.rs). [Classic](../src/sim/modes/classic.rs) is a short example.
 2. **What it shares.** A game against the clock holds a `Timed` and passes calls on to it, as [Blitz](../src/sim/modes/blitz.rs) does. If two modes need the same thing, make it a part that both hold, instead of having one refer to the other.
-3. **The list.** Add it to `Variant`, `Variant::ALL` and `Rules` in [`variant.rs`](../src/sim/modes/variant.rs). `ALL` must have the order of the enum, and is also that of the title screen.
+3. **The list.** Add it to `Variant`, `Variant::ALL` and `Rules` in [`variant.rs`](../src/sim/modes/variant.rs). `ALL` must have the order of the enum.
 4. **Saves.** Add an entry to `SavedRules` in [`saving.rs`](../src/sim/saving.rs) and read it in `Rules::restore`. Leave the other entries as they are, because players have files like them.
-5. **Menus and screen.** Describe it in [`src/modes.rs`](../src/modes.rs), and add a file to [`src/ui/modes/`](../src/ui/modes/mod.rs) for its panels.
+5. **Menus and screen.** Describe it in [`src/modes.rs`](../src/modes.rs), give it a cell of the menu in [`title.rs`](../src/ui/title.rs), where one is still free, and add a file to [`src/ui/modes/`](../src/ui/modes/mod.rs) for its panels.
 6. **Leaderboard.** Add a list to `Scores` in [`scores.rs`](../src/game/scores.rs).
 7. **Tests.** The [shared tests](../src/sim/modes/tests.rs) and those of saves and replays cover every mode in `Variant::ALL`. Test its own rules in its file, and a damaged save in [`save.rs`](../src/game/save.rs).
 
